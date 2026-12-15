@@ -1,0 +1,104 @@
+// Package dbm creates and drops MariaDB databases and users.
+//
+// The panel connects as the MariaDB account "hpanel", which the installer
+// creates with ALL PRIVILEGES ... WITH GRANT OPTION. That is a database
+// superuser, not an operating-system root: it cannot touch files or run
+// programs outside MariaDB.
+package dbm
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	_ "github.com/go-sql-driver/mysql"
+
+	"github.com/vadikonline1/shared-hosting/internal/validate"
+)
+
+type Admin interface {
+	Create(ctx context.Context, name, user, password string) error
+	Drop(ctx context.Context, name, user string) error
+}
+
+type MariaDB struct{ db *sql.DB }
+
+func Open(dsn string) (*MariaDB, error) {
+	db, err := sql.Open("mysql", dsn+"?interpolateParams=true")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(4)
+	return &MariaDB{db: db}, nil
+}
+
+// quote returns a backtick-quoted identifier. Names are checked against a
+// strict pattern before they get here; the check is repeated as a guard.
+func quote(name string) (string, error) {
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+			return "", fmt.Errorf("identificator nepermis: %q", name)
+		}
+	}
+	if name == "" || len(name) > 64 {
+		return "", fmt.Errorf("identificator nepermis: %q", name)
+	}
+	return "`" + name + "`", nil
+}
+
+func (m *MariaDB) Create(ctx context.Context, name, user, password string) error {
+	qn, err := quote(name)
+	if err != nil {
+		return err
+	}
+	if _, err := quote(user); err != nil {
+		return err
+	}
+	conn, err := m.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	stmts := []struct {
+		q    string
+		args []any
+	}{
+		{"CREATE DATABASE " + qn + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci", nil},
+		{"CREATE USER ?@'localhost' IDENTIFIED BY ?", []any{user, password}},
+		{"GRANT ALL PRIVILEGES ON " + qn + ".* TO ?@'localhost'", []any{user}},
+	}
+	for i, s := range stmts {
+		if _, err := conn.ExecContext(ctx, s.q, s.args...); err != nil {
+			// Undo what was done so a retry starts clean.
+			if i > 0 {
+				_, _ = conn.ExecContext(ctx, "DROP DATABASE IF EXISTS "+qn)
+			}
+			if i > 1 {
+				_, _ = conn.ExecContext(ctx, "DROP USER IF EXISTS ?@'localhost'", user)
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *MariaDB) Drop(ctx context.Context, name, user string) error {
+	qn, err := quote(name)
+	if err != nil {
+		return err
+	}
+	if _, err := m.db.ExecContext(ctx, "DROP DATABASE IF EXISTS "+qn); err != nil {
+		return err
+	}
+	_, err = m.db.ExecContext(ctx, "DROP USER IF EXISTS ?@'localhost'", user)
+	return err
+}
+
+// Names builds the database and user names for a site: <slug>_<suffix>.
+func Names(siteSlug, suffix string) (string, error) {
+	s, err := validate.Ident(suffix)
+	if err != nil {
+		return "", err
+	}
+	return siteSlug + "_" + s, nil
+}

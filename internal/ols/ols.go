@@ -1,0 +1,349 @@
+// Package ols renders OpenLiteSpeed configuration for the panel and its sites
+// and asks for a graceful reload.
+//
+// The panel never edits httpd_config.conf. The installer adds one line to it,
+//
+//	include /usr/local/lsws/conf/hpanel/main.conf
+//
+// and the panel owns that directory. A reload is requested by writing to a
+// trigger file; a root systemd path unit (installed once) sees the change and
+// runs "lswsctrl restart". The panel holds no sudo rights for this.
+package ols
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"text/template"
+	"time"
+)
+
+// Site is everything the templates need to know about one site.
+type Site struct {
+	Domain     string
+	Slug       string
+	Kind       string // "php" or "static"
+	PanelAlias bool
+	SSL        bool
+}
+
+type Renderer struct {
+	ConfDir       string // panel-owned dir included from httpd_config.conf
+	SitesRoot     string // /home/hpsites
+	ChallengeDir  string
+	SSLDir        string
+	PanelHost     string
+	PanelUpstream string
+	PHPBinary     string
+	DefaultCert   string
+	DefaultKey    string
+	ReloadTrigger string
+}
+
+func (r *Renderer) SiteRoot(domain string) string { return filepath.Join(r.SitesRoot, domain) }
+
+// CertPaths returns where a site's (or the panel's) certificate lives.
+func (r *Renderer) CertPaths(domain string) (cert, key string) {
+	d := filepath.Join(r.SSLDir, domain)
+	return filepath.Join(d, "fullchain.pem"), filepath.Join(d, "key.pem")
+}
+
+// PanelHasCert reports whether a real certificate was issued for the panel host.
+func (r *Renderer) PanelHasCert() bool {
+	c, _ := r.CertPaths(r.PanelHost)
+	_, err := os.Stat(c)
+	return err == nil
+}
+
+// Hosts returns the hostnames a site answers on.
+func Hosts(s Site) []string { return []string{s.Domain, "www." + s.Domain} }
+
+// PanelHosts returns the panel alias hostnames of a site.
+func PanelHosts(s Site) []string { return []string{"panel." + s.Domain, "admin." + s.Domain} }
+
+type mapping struct {
+	VHost string
+	Hosts string
+}
+
+type vhostRef struct {
+	Name, Root, Conf string
+}
+
+// RenderAll writes every vhost file and main.conf atomically, then removes
+// vhost files that no longer belong to a site.
+func (r *Renderer) RenderAll(sites []Site) error {
+	vdir := filepath.Join(r.ConfDir, "vhosts")
+	if err := os.MkdirAll(vdir, 0o750); err != nil {
+		return err
+	}
+	want := map[string]bool{}
+
+	panelCert, panelKey := r.DefaultCert, r.DefaultKey
+	if r.PanelHasCert() {
+		panelCert, panelKey = r.CertPaths(r.PanelHost)
+	}
+
+	var refs []vhostRef
+	var httpMaps, httpsMaps []mapping
+
+	// Main panel vhost.
+	if err := r.writeVHost(vdir, "hpanel", panelTpl, map[string]any{
+		"R": r, "Cert": panelCert, "Key": panelKey,
+	}, want); err != nil {
+		return err
+	}
+	panelRoot := filepath.Join(r.ConfDir, "panel-root")
+	if err := os.MkdirAll(filepath.Join(panelRoot, "html"), 0o750); err != nil {
+		return err
+	}
+	refs = append(refs, vhostRef{"hpanel", panelRoot, filepath.Join(vdir, "hpanel.conf")})
+	httpMaps = append(httpMaps, mapping{"hpanel", r.PanelHost})
+	httpsMaps = append(httpsMaps, mapping{"hpanel", r.PanelHost})
+
+	for _, s := range sites {
+		name := "site_" + s.Slug
+		cert, key := r.CertPaths(s.Domain)
+		if err := r.writeVHost(vdir, name, siteTpl, map[string]any{
+			"R": r, "S": s, "Root": r.SiteRoot(s.Domain), "Cert": cert, "Key": key,
+		}, want); err != nil {
+			return err
+		}
+		refs = append(refs, vhostRef{name, r.SiteRoot(s.Domain), filepath.Join(vdir, name+".conf")})
+		hosts := strings.Join(Hosts(s), ", ")
+		httpMaps = append(httpMaps, mapping{name, hosts})
+		if s.SSL {
+			httpsMaps = append(httpsMaps, mapping{name, hosts})
+		}
+
+		if s.PanelAlias {
+			pname := "panel_" + s.Slug
+			// With a site certificate the alias gets its own vhost so SNI
+			// serves a certificate that matches panel.<domain>.
+			if err := r.writeVHost(vdir, pname, panelTpl, map[string]any{
+				"R": r, "Cert": cert, "Key": key, "SSL": s.SSL,
+			}, want); err != nil {
+				return err
+			}
+			refs = append(refs, vhostRef{pname, panelRoot, filepath.Join(vdir, pname+".conf")})
+			ph := strings.Join(PanelHosts(s), ", ")
+			httpMaps = append(httpMaps, mapping{pname, ph})
+			if s.SSL {
+				httpsMaps = append(httpsMaps, mapping{pname, ph})
+			}
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := mainTpl.Execute(&buf, map[string]any{
+		"R": r, "VHosts": refs, "HTTP": httpMaps, "HTTPS": httpsMaps,
+		"Generated": time.Now().UTC().Format(time.RFC3339),
+	}); err != nil {
+		return err
+	}
+	if err := writeAtomic(filepath.Join(r.ConfDir, "main.conf"), buf.Bytes()); err != nil {
+		return err
+	}
+
+	entries, err := os.ReadDir(vdir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !want[e.Name()] {
+			_ = os.Remove(filepath.Join(vdir, e.Name()))
+		}
+	}
+	return nil
+}
+
+func (r *Renderer) writeVHost(dir, name string, t *template.Template, data map[string]any, want map[string]bool) error {
+	var buf bytes.Buffer
+	if err := t.Execute(&buf, data); err != nil {
+		return fmt.Errorf("render %s: %w", name, err)
+	}
+	want[name+".conf"] = true
+	return writeAtomic(filepath.Join(dir, name+".conf"), buf.Bytes())
+}
+
+// Reload asks systemd (through the path unit) for a graceful OLS restart.
+func (r *Renderer) Reload() error {
+	return writeAtomicMode(r.ReloadTrigger, []byte(time.Now().UTC().Format(time.RFC3339Nano)+"\n"), 0o640, false)
+}
+
+func writeAtomic(path string, data []byte) error { return writeAtomicMode(path, data, 0o640, true) }
+
+func writeAtomicMode(path string, data []byte, mode os.FileMode, rename bool) error {
+	if !rename {
+		// The path unit watches this exact inode; write in place.
+		return os.WriteFile(path, data, mode)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+var funcs = template.FuncMap{"join": strings.Join}
+
+var mainTpl = template.Must(template.New("main").Funcs(funcs).Parse(`# Generated by hpanel at {{.Generated}}. Do not edit: changes are overwritten.
+{{range .VHosts}}
+virtualhost {{.Name}} {
+  vhRoot                  {{.Root}}
+  configFile              {{.Conf}}
+  allowSymbolLink         1
+  enableScript            1
+  restrained              1
+}
+{{end}}
+listener hpanel_http {
+  address                 *:80
+  secure                  0
+{{- range .HTTP}}
+  map                     {{.VHost}} {{.Hosts}}
+{{- end}}
+}
+
+listener hpanel_https {
+  address                 *:443
+  secure                  1
+  keyFile                 {{.R.DefaultKey}}
+  certFile                {{.R.DefaultCert}}
+  sslProtocol             24
+  enableSpdy              15
+{{- range .HTTPS}}
+  map                     {{.VHost}} {{.Hosts}}
+{{- end}}
+}
+`))
+
+const acmeContext = `
+context /.well-known/acme-challenge/ {
+  location                {{.R.ChallengeDir}}/
+  allowBrowse             1
+  addDefaultCharset       off
+}
+`
+
+var panelTpl = template.Must(template.New("panel").Funcs(funcs).Parse(`# hpanel: panel vhost (proxy to the panel process on loopback)
+docRoot                   $VH_ROOT/html
+enableGzip                1
+
+extprocessor hpanel_app {
+  type                    proxy
+  address                 {{.R.PanelUpstream}}
+  maxConns                100
+  initTimeout             60
+  retryTimeout            0
+  respBuffer              0
+}
+` + acmeContext + `
+context / {
+  type                    proxy
+  handler                 hpanel_app
+  addDefaultCharset       off
+}
+
+rewrite {
+  enable                  1
+  rules                   <<<END_rules
+RewriteCond %{HTTPS} !on
+RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+  END_rules
+}
+
+vhssl {
+  keyFile                 {{.Key}}
+  certFile                {{.Cert}}
+  certChain               1
+}
+`))
+
+var siteTpl = template.Must(template.New("site").Funcs(funcs).Parse(`# hpanel: {{.S.Domain}}
+docRoot                   $VH_ROOT/public_html
+enableGzip                1
+
+errorlog $VH_ROOT/logs/error.log {
+  useServer               0
+  logLevel                ERROR
+  rollingSize             10M
+}
+
+accesslog $VH_ROOT/logs/access.log {
+  useServer               0
+  rollingSize             10M
+  keepDays                30
+}
+
+index {
+  useServer               0
+  indexFiles              {{if eq .S.Kind "php"}}index.php, {{end}}index.html
+}
+{{if eq .S.Kind "php"}}
+extprocessor lsphp_{{.S.Slug}} {
+  type                    lsapi
+  address                 uds://tmp/lshttpd/lsphp_{{.S.Slug}}.sock
+  maxConns                10
+  env                     PHP_LSAPI_CHILDREN=10
+  env                     LSAPI_AVOID_FORK=200M
+  initTimeout             60
+  retryTimeout            0
+  persistConn             1
+  respBuffer              0
+  autoStart               2
+  path                    {{.R.PHPBinary}}
+  backlog                 100
+  instances               1
+  umask                   002
+  memSoftLimit            2047M
+  memHardLimit            2047M
+  procSoftLimit           400
+  procHardLimit           500
+}
+
+scripthandler {
+  add                     lsapi:lsphp_{{.S.Slug}} php
+}
+
+phpIniOverride {
+php_admin_value open_basedir "{{.Root}}/:/tmp/"
+php_admin_value upload_tmp_dir "{{.Root}}/tmp"
+php_admin_value session.save_path "{{.Root}}/tmp"
+php_admin_value sys_temp_dir "{{.Root}}/tmp"
+php_admin_value sendmail_path "/usr/sbin/sendmail -t -i"
+}
+{{end}}` + acmeContext + `
+rewrite {
+  enable                  1
+  autoLoadHtaccess        1
+{{- if .S.SSL}}
+  rules                   <<<END_rules
+RewriteCond %{HTTPS} !on
+RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+  END_rules
+{{- end}}
+}
+{{if .S.SSL}}
+vhssl {
+  keyFile                 {{.Key}}
+  certFile                {{.Cert}}
+  certChain               1
+}
+{{end}}`))

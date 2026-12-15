@@ -1,0 +1,92 @@
+// Package config loads the panel configuration written by the installer.
+//
+// The file lives at /etc/hpanel/config.json, owned root:hpanel with mode 0640:
+// the panel user can read it but cannot change it.
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
+type Config struct {
+	// Listen is the loopback address the panel binds to. OpenLiteSpeed
+	// terminates TLS on :443 and proxies to it.
+	Listen string `json:"listen"`
+	// Hostname is the main panel hostname, e.g. panel.example.com.
+	Hostname string `json:"hostname"`
+	// DataDir holds the SQLite database and runtime files (0700, panel user).
+	DataDir string `json:"data_dir"`
+	// SitesRoot is the parent of every site directory, e.g. /home/hpsites.
+	SitesRoot string `json:"sites_root"`
+	// SitesGroup is the Unix group OLS workers and PHP run as.
+	SitesGroup string `json:"sites_group"`
+
+	OLS  OLSConfig  `json:"ols"`
+	PHP  PHPConfig  `json:"php"`
+	DB   DBConfig   `json:"mariadb"`
+	ACME ACMEConfig `json:"acme"`
+	SMTP SMTPConfig `json:"smtp"`
+}
+
+type OLSConfig struct {
+	// ConfDir is the panel-owned directory included from httpd_config.conf.
+	ConfDir string `json:"conf_dir"`
+	// ReloadTrigger is a file watched by a root systemd path unit; writing to
+	// it makes systemd run a graceful OLS restart. No sudo involved.
+	ReloadTrigger string `json:"reload_trigger"`
+	// ChallengeDir is served at /.well-known/acme-challenge/ on every vhost.
+	ChallengeDir string `json:"challenge_dir"`
+	// SSLDir holds issued certificates.
+	SSLDir string `json:"ssl_dir"`
+	// PanelUpstream is the panel address OLS proxies to.
+	PanelUpstream string `json:"panel_upstream"`
+	// DefaultCert/DefaultKey is the self-signed fallback certificate.
+	DefaultCert string `json:"default_cert"`
+	DefaultKey  string `json:"default_key"`
+}
+
+type PHPConfig struct {
+	// Version is the version root installed, e.g. "8.5". It is the default
+	// for every new site.
+	Version string `json:"version"`
+	// Binary is the lsphp binary, e.g. /usr/local/lsws/lsphp85/bin/lsphp.
+	Binary string `json:"binary"`
+}
+
+type DBConfig struct {
+	DSN string `json:"dsn"` // e.g. hpanel:secret@unix(/run/mysqld/mysqld.sock)/
+}
+
+type ACMEConfig struct {
+	Home  string `json:"home"`  // acme.sh install dir, owned by the panel user
+	Email string `json:"email"` // account e-mail
+}
+
+type SMTPConfig struct {
+	Addr string `json:"addr"` // local Exim, 127.0.0.1:25
+	From string `json:"from"`
+	To   string `json:"to"` // admin notifications
+}
+
+func Load(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var c Config
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if c.Listen == "" {
+		c.Listen = "127.0.0.1:8090"
+	}
+	if c.OLS.PanelUpstream == "" {
+		c.OLS.PanelUpstream = c.Listen
+	}
+	if c.DataDir == "" || c.SitesRoot == "" || c.OLS.ConfDir == "" {
+		return nil, fmt.Errorf("config: data_dir, sites_root and ols.conf_dir are required")
+	}
+	return &c, nil
+}

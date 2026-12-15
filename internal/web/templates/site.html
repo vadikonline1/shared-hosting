@@ -1,0 +1,51 @@
+{{define "content"}}
+{{$s := .Data.Site}}
+<h1>{{$s.Domain}}</h1>
+<div class="card">
+  <table>
+    <tr><th>Director</th><td><code>{{.Data.Root}}</code> · <a href="/sites/{{$s.ID}}/files">File manager</a></td></tr>
+    <tr><th>Tip</th><td>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else}}HTML static{{end}}</td></tr>
+    <tr><th>Gazde</th><td>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.PanelAlias}} · panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}{{end}}</td></tr>
+    <tr><th>SSL</th><td>
+      {{if $s.SSL}}<span class="badge on">activ</span>{{else}}<span class="badge">nu</span>{{end}}
+      <form method="post" action="/sites/{{$s.ID}}/ssl" class="inline">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="ghost">{{if $s.SSL}}Reemite{{else}}Emite{{end}} Let's Encrypt</button>
+      </form>
+      <div class="mute">Toate gazdele de mai sus trebuie să aibă DNS spre acest server.</div>
+    </td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Baze de date MariaDB</h2>
+  {{if .Data.NewPass}}
+  <div class="flash ok">Bază: <code>{{.Data.NewDB.Name}}</code> · utilizator: <code>{{.Data.NewDB.User}}</code> · parolă: <code>{{.Data.NewPass}}</code> · host: <code>localhost</code></div>
+  {{end}}
+  <table>
+    <tr><th>Bază</th><th>Utilizator</th><th></th></tr>
+    {{range .Data.DBs}}
+    <tr><td><code>{{.Name}}</code></td><td><code>{{.User}}</code></td><td>
+      <form method="post" action="/sites/{{$s.ID}}/db/{{.ID}}/delete" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="danger">Șterge</button>
+      </form></td></tr>
+    {{else}}<tr><td colspan="3" class="mute">Nicio bază.</td></tr>{{end}}
+  </table>
+  <form method="post" action="/sites/{{$s.ID}}/db" class="row" style="margin-top:.8rem">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <span class="mute">{{$s.Slug}}_</span><input name="name" placeholder="wp" pattern="[a-z][a-z0-9_]{0,15}" required>
+    <button>Creează bază + utilizator</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Ștergere site</h2>
+  <p class="mute">Șterge fișierele, bazele de date, certificatul și configurația. Nu se poate anula.</p>
+  <form method="post" action="/sites/{{$s.ID}}/delete" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="confirm" placeholder="scrie {{$s.Domain}}" required>
+    <button class="danger">Șterge definitiv</button>
+  </form>
+</div>
+{{end}}

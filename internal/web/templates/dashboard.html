@@ -1,0 +1,40 @@
+{{define "content"}}
+<h1>Site-uri</h1>
+<div class="card">
+  <h2>Site nou</h2>
+  <form method="post" action="/sites" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="domain" placeholder="exemplu.ro" required>
+    <select name="kind">
+      <option value="php">PHP {{.Data.PHP}}</option>
+      <option value="static">HTML static</option>
+    </select>
+    <label><input type="checkbox" name="panel_alias" value="1" checked> panel.&lt;domeniu&gt; și admin.&lt;domeniu&gt;</label>
+    <button>Creează</button>
+  </form>
+</div>
+<div class="card">
+  <table>
+    <tr><th>Domeniu</th><th>Tip</th><th>SSL</th><th>Creat</th></tr>
+    {{range .Data.Sites}}
+    <tr>
+      <td><a href="/sites/{{.ID}}">{{.Domain}}</a></td>
+      <td>{{if eq .Kind "php"}}PHP {{.PHPVersion}}{{else}}static{{end}}</td>
+      <td>{{if .SSL}}<span class="badge on">activ</span>{{else}}<span class="badge">nu</span>{{end}}</td>
+      <td class="mute">{{time .CreatedAt}}</td>
+    </tr>
+    {{else}}
+    <tr><td colspan="4" class="mute">Niciun site încă.</td></tr>
+    {{end}}
+  </table>
+</div>
+<div class="card">
+  <h2>Panel</h2>
+  <p class="mute">Adresa principală: <code>{{.PanelHost}}</code>.
+  {{if .Data.PanelCert}}Are certificat Let's Encrypt.{{else}}Folosește încă certificatul self-signed de la instalare.{{end}}</p>
+  <form method="post" action="/panel/ssl" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button class="ghost">Emite / reînnoiește SSL pentru panel</button>
+  </form>
+</div>
+{{end}}

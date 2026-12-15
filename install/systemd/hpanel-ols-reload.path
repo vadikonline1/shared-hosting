@@ -1,0 +1,12 @@
+# Watches a file the panel user can write. When it changes, systemd (root)
+# runs hpanel-ols-reload.service. This is the panel's only path to an action
+# that needs root, and that action is fixed: it takes no input from the panel.
+[Unit]
+Description=Watch for hpanel OpenLiteSpeed reload requests
+
+[Path]
+PathModified=/var/lib/hpanel/run/ols-reload
+Unit=hpanel-ols-reload.service
+
+[Install]
+WantedBy=multi-user.target

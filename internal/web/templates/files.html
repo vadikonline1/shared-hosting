@@ -1,0 +1,50 @@
+{{define "content"}}
+{{$s := .Data.Site}}{{$dir := .Data.Dir}}
+<h1><a href="/sites/{{$s.ID}}">{{$s.Domain}}</a> · fișiere</h1>
+<div class="card">
+  <p class="crumbs"><a href="/sites/{{$s.ID}}/files">/</a>{{if ne $dir "."}} {{$dir}} · <a href="/sites/{{$s.ID}}/files?p={{parent $dir}}">↑ sus</a>{{end}}</p>
+  <div class="row">
+    <form method="post" action="/sites/{{$s.ID}}/files/upload" enctype="multipart/form-data" class="row">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
+      <input type="file" name="file" multiple required><button>Încarcă</button>
+    </form>
+    <form method="post" action="/sites/{{$s.ID}}/files/mkdir" class="row">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
+      <input name="name" placeholder="director nou" required><button class="ghost">Creează director</button>
+    </form>
+    <form method="post" action="/sites/{{$s.ID}}/files/newfile" class="row">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
+      <input name="name" placeholder="fisier.php" required><button class="ghost">Fișier nou</button>
+    </form>
+  </div>
+</div>
+<div class="card">
+  <table>
+    <tr><th>Nume</th><th>Mărime</th><th>Permisiuni</th><th>Modificat</th><th>Acțiuni</th></tr>
+    {{range .Data.Entries}}
+    <tr>
+      <td>{{if .IsDir}}📁 <a href="/sites/{{$s.ID}}/files?p={{.Path}}">{{.Name}}</a>{{else}}<a href="/sites/{{$s.ID}}/files/edit?p={{.Path}}">{{.Name}}</a>{{end}}{{if .IsLink}} <span class="mute">↪</span>{{end}}</td>
+      <td class="mute">{{if not .IsDir}}{{size .Size}}{{end}}</td>
+      <td>
+        <form method="post" action="/sites/{{$s.ID}}/files/chmod" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}"><input type="hidden" name="path" value="{{.Path}}">
+          <input name="mode" value="{{mode .Mode}}" size="4">
+        </form>
+      </td>
+      <td class="mute">{{time .ModTime}}</td>
+      <td class="row">
+        {{if not .IsDir}}<a href="/sites/{{$s.ID}}/files/download?p={{.Path}}">descarcă</a>{{end}}
+        <form method="post" action="/sites/{{$s.ID}}/files/rename" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}"><input type="hidden" name="path" value="{{.Path}}">
+          <input name="name" value="{{.Name}}" size="12"><button class="ghost">Redenumește</button>
+        </form>
+        <form method="post" action="/sites/{{$s.ID}}/files/delete" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}"><input type="hidden" name="path" value="{{.Path}}">
+          <button class="danger">Șterge</button>
+        </form>
+      </td>
+    </tr>
+    {{else}}<tr><td colspan="5" class="mute">Director gol.</td></tr>{{end}}
+  </table>
+</div>
+{{end}}
