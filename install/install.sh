@@ -11,7 +11,7 @@
 #   sudo ./install/install.sh --hostname panel.example.com --email you@example.com \
 #        [--ssh-port 22] [--sftp-port 2222] [--open-ports 8080] [--no-docker] [--no-mail]
 #        [--firewall auto|nftables|firewalld|none] [--no-auto-update] [--update-repo URL]
-#        [--php-extra 8.3,8.4]   (other PHP versions, selectable per site)
+#        [--php-extra 8.3,8.4]   (other PHP versions, selectable per site) [--no-antispam]
 #
 # Auto-update (default on): a root-owned clone in /opt/hpanel/src is checked
 # hourly; when main moves, this installer is re-run with the same arguments
@@ -32,6 +32,7 @@ FIREWALL=auto
 AUTO_UPDATE=1
 UPDATE_REPO=""
 PHP_EXTRA=""
+WITH_ANTISPAM=1
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 while [[ $# -gt 0 ]]; do
@@ -47,6 +48,7 @@ while [[ $# -gt 0 ]]; do
     --no-auto-update) AUTO_UPDATE=0; shift ;;
     --update-repo) UPDATE_REPO="$2"; shift 2 ;;
     --php-extra) PHP_EXTRA="$2"; shift 2 ;;
+    --no-antispam) WITH_ANTISPAM=0; shift ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
 done
@@ -273,7 +275,13 @@ if [[ $WITH_MAIL == 1 ]]; then
     alternatives --set mta /usr/sbin/sendmail.exim 2>/dev/null || true
     EXIM_SVC=exim
   fi
-  HOSTNAME_PANEL="$HOSTNAME_PANEL" ADMIN_EMAIL="$EMAIL" PANEL_USER="$PANEL_USER" FAMILY="$FAMILY" \
+  ANTISPAM=0
+  if [[ $WITH_ANTISPAM == 1 ]]; then
+    log "Antispam: rspamd + Redis (doar pe 127.0.0.1)"
+    if FAMILY="$FAMILY" bash "$REPO_DIR/install/mail/setup-antispam.sh"; then ANTISPAM=1
+    else warn "rspamd nu a putut fi instalat: e-mailul merge fără antispam (vezi mesajele de mai sus)"; fi
+  fi
+  ANTISPAM="$ANTISPAM" HOSTNAME_PANEL="$HOSTNAME_PANEL" ADMIN_EMAIL="$EMAIL" PANEL_USER="$PANEL_USER" FAMILY="$FAMILY" \
     TLS_CERT="$SSL_DIR/default.crt" TLS_KEY="$SSL_DIR/default.key" MAIL_DIR="$MAIL_DIR" VMAIL_DIR="$VMAIL_DIR" \
     bash "$REPO_DIR/install/mail/setup-mail.sh"
   touch "$DATA_DIR/run/mail-reload"; chown "$PANEL_USER:$PANEL_USER" "$DATA_DIR/run/mail-reload"
@@ -478,6 +486,7 @@ UPD_ARGS=(--hostname "$HOSTNAME_PANEL" --email "$EMAIL" --sftp-port "$SFTP_PORT"
 [[ $AUTO_UPDATE == 0 ]] && UPD_ARGS+=(--no-auto-update)
 [[ -n "$UPDATE_REPO" ]] && UPD_ARGS+=(--update-repo "$UPDATE_REPO")
 [[ -n "$PHP_EXTRA" ]] && UPD_ARGS+=(--php-extra "$PHP_EXTRA")
+[[ $WITH_ANTISPAM == 0 ]] && UPD_ARGS+=(--no-antispam)
 ( umask 077; printf 'ARGS=(%s)\n' "$(printf '%q ' "${UPD_ARGS[@]}")" > "$ETC/install.args" )
 chown root:root "$ETC/install.args"; chmod 0600 "$ETC/install.args"
 
@@ -568,6 +577,7 @@ cat <<DONE
  Firewall:   $FIREWALL ($FW_PORTS)
  SFTP:       port $SFTP_PORT (conturi create din panel, per site)
  Actualizare: $( [[ $AUTO_UPDATE == 1 ]] && echo "automată din main, la fiecare oră (log: /var/log/hpanel-update.log)" || echo "dezactivată (--no-auto-update)" )
+ Antispam:   $( [[ $WITH_MAIL == 1 && ${ANTISPAM:-0} == 1 ]] && echo "rspamd (respinge la scor 15, marchează X-Spam-Flag de la 6)" || echo "nu" )
  E-mail:     $( [[ $WITH_MAIL == 1 ]] && echo "IMAP 993, POP3 995, SMTP 587/465 la $HOSTNAME_PANEL (activare per site din panel)" || echo "doar SMTP local (--no-mail)" )
              Setează PTR (reverse DNS) pentru IP-ul serverului la $HOSTNAME_PANEL.
 

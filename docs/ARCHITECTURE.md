@@ -101,6 +101,17 @@ Implicit, fiecare site folosește cel mai nou lsphp instalat de root. Alte versi
 
 Procesele lsphp detașate supraviețuiesc unui restart grațios al OLS. De aceea numele socket-ului LSAPI conține un hash al binarului și al setărilor: la o schimbare, OLS pornește un proces nou, iar cel vechi se oprește când e inactiv. Cron-ul site-ului primește în PATH directorul aceleiași versiuni. Daemonul cron acceptă doar `/usr/local/lsws/lsphpNN/bin`.
 
+## Antispam
+
+rspamd rulează ca utilizatorul lui (`_rspamd`) și ascultă doar pe 127.0.0.1 (11333 pentru scanare, 11334 pentru interfață, cu parolă aleatorie). Folosește Redis/Valkey local pentru Bayes și greylisting. Exim îl întreabă la DATA doar pentru mailul primit (nu pentru clienții autentificați sau serviciile locale), în funcție de acțiunea rspamd:
+
+- `reject` (scor 15): mesajul e respins.
+- `soft reject` (greylisting, de la 4): serverul care trimite primește 451 și trebuie să încerce din nou.
+- `add header` (de la 6): mesajul primește `X-Spam-Flag: YES`.
+- Orice mesaj scanat primește `X-Spam-Score`, `X-Spam-Bar` și `X-Spam-Action`. Antetele cu aceste nume venite din afară sunt șterse.
+
+Dacă rspamd nu răspunde, mailul trece nescanat (`defer_ok`). Pragurile sunt în `/etc/rspamd/local.d/actions.conf`. Panelul nu are acces la rspamd.
+
 ## Firewall
 
 Totul e închis implicit (tabel nftables propriu `inet hpanel`, politică `drop` pe input). Tabelul nu atinge `/etc/nftables.conf` și nici tabelele Docker.
