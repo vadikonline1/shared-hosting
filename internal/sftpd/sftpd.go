@@ -29,6 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/guard"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -36,6 +37,8 @@ type Server struct {
 	Store       *store.Store
 	SitesRoot   string
 	HostKeyPath string
+	// Guard, when set, shares failures and bans with the panel login.
+	Guard *guard.Guard
 
 	mu       sync.Mutex
 	failures map[string][]time.Time
@@ -67,6 +70,21 @@ func HostKey(path string) (ssh.Signer, error) {
 		return nil, err
 	}
 	return ssh.NewSignerFromKey(priv)
+}
+
+func (s *Server) blocked(ip string) bool {
+	if s.Guard != nil {
+		return s.Guard.Check(ip) != nil
+	}
+	return s.limited(ip)
+}
+
+func (s *Server) failed(ip string) {
+	if s.Guard != nil {
+		s.Guard.Fail(ip, "sftp")
+		return
+	}
+	s.fail(ip)
 }
 
 func (s *Server) limited(ip string) bool {
@@ -108,19 +126,22 @@ func (s *Server) config(signer ssh.Signer) *ssh.ServerConfig {
 		ServerVersion: "SSH-2.0-hpanel",
 		PasswordCallback: func(c ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
 			ip := ipOf(c.RemoteAddr())
-			if s.limited(ip) {
+			if s.blocked(ip) {
 				return nil, errAuth
 			}
 			u, domain, err := s.Store.SFTPUserByName(c.User())
 			if err != nil || u.PasswordHash == "" || bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), pw) != nil {
-				s.fail(ip)
+				s.failed(ip)
 				return nil, errAuth
+			}
+			if s.Guard != nil {
+				s.Guard.Success(ip)
 			}
 			return perms(domain), nil
 		},
 		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			ip := ipOf(c.RemoteAddr())
-			if s.limited(ip) {
+			if s.blocked(ip) {
 				return nil, errAuth
 			}
 			u, domain, err := s.Store.SFTPUserByName(c.User())

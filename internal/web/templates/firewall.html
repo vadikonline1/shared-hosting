@@ -32,6 +32,22 @@
   <div class="card-foot"><p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Panelul (443) rămâne mereu accesibil, ca să poți adăuga IP-uri. IP-ul tău acum: <code>{{.MyIP}}</code>.</span></p></div>
 </section>
 
+<section class="card" id="bans">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield"/></svg>IP-uri blocate</h2>
+    <p>Login în panel și SFTP: 3 parole greșite în 10 minute blochează IP-ul 10 minute; 10 într-o oră îl blochează permanent, iar firewall-ul îi oprește tot traficul. IP-urile din regulile de mai sus nu sunt niciodată blocate permanent.</p></div></div>
+  {{if .Bans}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>IP</th><th>Blocat</th><th>Motiv</th><th></th></tr></thead>
+    <tbody>
+    {{range .Bans}}
+    <tr><td><code>{{.IP}}</code></td><td>{{if .Permanent}}<span class="badge warn">permanent</span>{{else}}până la {{time .Until}}{{end}}</td><td class="small">{{.Reason}}</td>
+      <td class="actions"><form method="post" action="/firewall/unban" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="ghost sm">Deblochează</button></form></td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{else}}<p class="mute small">Niciun IP blocat.</p>{{end}}
+</section>
+
 <dialog id="fw-add" aria-labelledby="fw-add-t">
   <form method="post" action="/firewall">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">

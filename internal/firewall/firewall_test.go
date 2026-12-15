@@ -99,3 +99,31 @@ func TestWriteStatusNoSymlink(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+func TestRenderDrop(t *testing.T) {
+	rules := []Rule{{Source: "203.0.113.5", Drop: true, Port: 22, Proto: "tcp"}, {Source: "2001:db8::1", Drop: true}, {Port: 22, Proto: "tcp", Source: "198.51.100.1"}}
+	for i := range rules {
+		if err := rules[i].Validate(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if (&Rule{Drop: true}).Validate() == nil {
+		t.Fatal("drop without a source accepted")
+	}
+	out, err := Render(Base{PublicTCP: []int{443}}, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`ip saddr 203.0.113.5/32 drop`, `ip6 saddr 2001:db8::1/128 drop`, `ip saddr 198.51.100.1/32 tcp dport 22`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	if strings.Index(out, "drop comment") > strings.Index(out, `comment "public"`) {
+		t.Error("drops must come before the public ports")
+	}
+	tcp, _ := Ports(Base{}, rules)
+	if len(tcp) != 1 || tcp[0] != 22 {
+		t.Errorf("ports: %v", tcp)
+	}
+}

@@ -165,6 +165,18 @@ CREATE TABLE IF NOT EXISTS firewall_rules (
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   UNIQUE(port, proto, source)
+);
+CREATE TABLE IF NOT EXISTS auth_failures (
+  ip TEXT NOT NULL,
+  service TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS auth_failures_ip ON auth_failures(ip, at);
+CREATE TABLE IF NOT EXISTS ip_bans (
+  ip TEXT PRIMARY KEY,
+  until INTEGER NOT NULL,      -- unix time; 0 = permanent
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL
 );`
 
 func Open(path string) (*Store, error) {

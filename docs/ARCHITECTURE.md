@@ -123,6 +123,15 @@ Roundcube (cea mai nouă versiune de pe GitHub, verificată la fiecare rulare a 
 - Roundcube vorbește cu Dovecot pe `ssl://127.0.0.1:993` și cu Exim pe `ssl://127.0.0.1:465`, cu adresa și parola căsuței. Expeditorul trebuie să fie căsuța autentificată, ca la orice client.
 - Adrese: `webmail.<hostname panel>` (certificat propriu, emis împreună cu cel al panelului, dar separat, ca un DNS lipsă să nu blocheze certificatul panelului) și `webmail.<domeniu>` pentru site-urile cu alias de panel (intră în certificatul și în DNS-ul site-ului, ca `panel.<domeniu>`).
 
+## Protecție la ghicirea parolelor
+
+Login-ul în panel (parolă și cod 2FA) și SFTP numără încercările greșite per IP în baza panelului, deci un restart nu le resetează (`internal/guard`):
+
+- 3 greșeli în 10 minute: IP-ul e blocat 10 minute.
+- 10 greșeli într-o oră: IP-ul e blocat permanent. Login-ul e refuzat, iar firewall-ul îi oprește tot traficul (`ip saddr … drop` în tabelul `inet hpanel`).
+- Un login reușit șterge numărătoarea. IP-urile din regulile firewall cu sursă (adresele administratorilor) și loopback pot fi blocate doar 10 minute, niciodată permanent.
+- Deblocare: panel → Firewall → IP-uri blocate, sau `sudo -u hpanel hpanel unban <ip>` (fără IP afișează lista).
+
 ## Firewall
 
 Totul e închis implicit (tabel nftables propriu `inet hpanel`, politică `drop` pe input). Tabelul nu atinge `/etc/nftables.conf` și nici tabelele Docker.

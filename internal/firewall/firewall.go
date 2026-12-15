@@ -49,6 +49,9 @@ type Rule struct {
 	Proto  string `json:"proto"`
 	Source string `json:"source"`
 	Note   string `json:"note,omitempty"`
+	// Drop blocks every packet from Source (a banned address); Port and
+	// Proto are not used.
+	Drop bool `json:"drop,omitempty"`
 }
 
 // NormalizeSource returns the canonical prefix for an address or CIDR. ""
@@ -77,6 +80,17 @@ func NormalizeSource(s string) (string, error) {
 
 // Validate checks and normalizes one rule.
 func (r *Rule) Validate() error {
+	if r.Drop {
+		src, err := NormalizeSource(r.Source)
+		if err != nil {
+			return err
+		}
+		if src == "" {
+			return fmt.Errorf("blocarea cere o adresă")
+		}
+		*r = Rule{Source: src, Drop: true}
+		return nil
+	}
 	if r.Port < 1 || r.Port > 65535 {
 		return fmt.Errorf("port invalid")
 	}
@@ -188,6 +202,9 @@ table inet hpanel {
     ct state established,related accept
     ct state invalid drop
     iif "lo" accept
+{{- range .Drops}}
+    {{.Family}} saddr {{.Source}} drop comment "banned"
+{{- end}}
 
     meta l4proto icmp accept
     meta l4proto ipv6-icmp accept
@@ -218,9 +235,24 @@ func joinPorts(p []int) string {
 
 // Render builds the nftables ruleset. Rules must be validated.
 func Render(b Base, rules []Rule) (string, error) {
-	var rs []nftRule
+	var rs, drops []nftRule
 	seen := map[nftRule]bool{}
 	for _, r := range rules {
+		if r.Drop {
+			p, err := netip.ParsePrefix(r.Source)
+			if err != nil {
+				return "", fmt.Errorf("sursă invalidă")
+			}
+			n := nftRule{Source: p.String(), Family: "ip", Proto: "drop"}
+			if p.Addr().Is6() {
+				n.Family = "ip6"
+			}
+			if !seen[n] {
+				seen[n] = true
+				drops = append(drops, n)
+			}
+			continue
+		}
 		n := nftRule{Proto: r.Proto, Port: r.Port}
 		if r.Source != "" {
 			p, err := netip.ParsePrefix(r.Source)
@@ -239,7 +271,7 @@ func Render(b Base, rules []Rule) (string, error) {
 		}
 	}
 	var buf bytes.Buffer
-	err := nftTpl.Execute(&buf, map[string]any{"TCP": joinPorts(b.PublicTCP), "UDP": joinPorts(b.PublicUDP), "Rules": rs})
+	err := nftTpl.Execute(&buf, map[string]any{"TCP": joinPorts(b.PublicTCP), "UDP": joinPorts(b.PublicUDP), "Rules": rs, "Drops": drops})
 	return buf.String(), err
 }
 
@@ -248,6 +280,9 @@ func Render(b Base, rules []Rule) (string, error) {
 func Ports(b Base, rules []Rule) (tcp, udp []int) {
 	tcp, udp = slices.Clone(b.PublicTCP), slices.Clone(b.PublicUDP)
 	for _, r := range rules {
+		if r.Drop {
+			continue
+		}
 		if r.Proto == "tcp" {
 			tcp = append(tcp, r.Port)
 		} else {
