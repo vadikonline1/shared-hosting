@@ -43,7 +43,7 @@ func TestRenderAll(t *testing.T) {
 		"virtualhost site_a_ro", "virtualhost site_b_ro", "virtualhost panel_a_ro", "virtualhost hpanel",
 		"map                     site_a_ro a.ro, www.a.ro",
 		"map                     panel_a_ro panel.a.ro, admin.a.ro",
-		"map                     hpanel panel.host.ro",
+		"map                     hpanel panel.host.ro, *",
 	} {
 		if !strings.Contains(main, want) {
 			t.Errorf("main.conf lacks %q", want)
