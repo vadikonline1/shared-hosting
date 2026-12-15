@@ -23,7 +23,26 @@ type Site struct {
 	PanelAlias bool // serve the panel at panel.<domain> and admin.<domain>
 	SSL        bool
 	CreatedAt  time.Time
+
+	// Apps (kind "node", "docker") and reverse proxies (kind "proxy").
+	Upstream      string // proxy: host:port to forward to
+	Image         string // node/docker: container image
+	Cmd           string // node/docker: command (empty = image default)
+	ContainerPort int    // port the app listens on inside the container
+	HostPort      int    // port published on 127.0.0.1
+	Env           string // KEY=VALUE lines
+	MountPath     string // docker: where the site's data/ dir is mounted
+
+	// Cloudflare
+	CFZone    string
+	CFProxied bool
 }
+
+// IsApp reports whether the site is served by a container.
+func (s *Site) IsApp() bool { return s.Kind == "node" || s.Kind == "docker" }
+
+// IsProxied reports whether OLS forwards the site to an upstream.
+func (s *Site) IsProxied() bool { return s.IsApp() || s.Kind == "proxy" }
 
 type Database struct {
 	ID     int64
@@ -54,6 +73,10 @@ CREATE TABLE IF NOT EXISTS sites (
   ssl INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS databases (
   id INTEGER PRIMARY KEY,
   site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
@@ -71,7 +94,64 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{db: db}, nil
+}
+
+// migrate adds columns introduced after the first release.
+func migrate(db *sql.DB) error {
+	cols := map[string]string{
+		"upstream":       "TEXT NOT NULL DEFAULT ''",
+		"image":          "TEXT NOT NULL DEFAULT ''",
+		"cmd":            "TEXT NOT NULL DEFAULT ''",
+		"container_port": "INTEGER NOT NULL DEFAULT 0",
+		"host_port":      "INTEGER NOT NULL DEFAULT 0",
+		"env":            "TEXT NOT NULL DEFAULT ''",
+		"mount_path":     "TEXT NOT NULL DEFAULT ''",
+		"cf_zone":        "TEXT NOT NULL DEFAULT ''",
+		"cf_proxied":     "INTEGER NOT NULL DEFAULT 0",
+	}
+	have := map[string]bool{}
+	rows, err := db.Query(`PRAGMA table_info(sites)`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		have[name] = true
+	}
+	rows.Close()
+	for name, def := range cols {
+		if !have[name] {
+			if _, err := db.Exec(`ALTER TABLE sites ADD COLUMN ` + name + ` ` + def); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// --- settings ---
+
+func (s *Store) Setting(key string) string {
+	var v string
+	_ = s.db.QueryRow(`SELECT value FROM settings WHERE key=?`, key).Scan(&v)
+	return v
+}
+
+func (s *Store) SetSetting(key, value string) error {
+	_, err := s.db.Exec(`INSERT INTO settings(key, value) VALUES(?, ?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -114,9 +194,27 @@ func (s *Store) DeleteSession(tokenHash string) error {
 
 // --- sites ---
 
+const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied`
+
+type scanner interface{ Scan(...any) error }
+
+func scanSite(r scanner) (*Site, error) {
+	var st Site
+	var created int64
+	err := r.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created,
+		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied)
+	if err != nil {
+		return nil, err
+	}
+	st.CreatedAt = time.Unix(created, 0)
+	return &st, nil
+}
+
 func (s *Store) CreateSite(site *Site) error {
-	res, err := s.db.Exec(`INSERT INTO sites(domain, slug, kind, php_version, panel_alias, ssl, created_at) VALUES(?,?,?,?,?,?,?)`,
-		site.Domain, site.Slug, site.Kind, site.PHPVersion, site.PanelAlias, site.SSL, time.Now().Unix())
+	res, err := s.db.Exec(`INSERT INTO sites(domain, slug, kind, php_version, panel_alias, ssl, created_at,
+		upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		site.Domain, site.Slug, site.Kind, site.PHPVersion, site.PanelAlias, site.SSL, time.Now().Unix(),
+		site.Upstream, site.Image, site.Cmd, site.ContainerPort, site.HostPort, site.Env, site.MountPath, site.CFZone, site.CFProxied)
 	if err != nil {
 		return err
 	}
@@ -125,34 +223,28 @@ func (s *Store) CreateSite(site *Site) error {
 }
 
 func (s *Store) Sites() ([]Site, error) {
-	rows, err := s.db.Query(`SELECT id, domain, slug, kind, php_version, panel_alias, ssl, created_at FROM sites ORDER BY domain`)
+	rows, err := s.db.Query(`SELECT ` + siteCols + ` FROM sites ORDER BY domain`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Site
 	for rows.Next() {
-		var st Site
-		var created int64
-		if err := rows.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created); err != nil {
+		st, err := scanSite(rows)
+		if err != nil {
 			return nil, err
 		}
-		st.CreatedAt = time.Unix(created, 0)
-		out = append(out, st)
+		out = append(out, *st)
 	}
 	return out, rows.Err()
 }
 
 func (s *Store) Site(id int64) (*Site, error) {
-	var st Site
-	var created int64
-	err := s.db.QueryRow(`SELECT id, domain, slug, kind, php_version, panel_alias, ssl, created_at FROM sites WHERE id=?`, id).
-		Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created)
+	st, err := scanSite(s.db.QueryRow(`SELECT `+siteCols+` FROM sites WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	st.CreatedAt = time.Unix(created, 0)
-	return &st, err
+	return st, err
 }
 
 func (s *Store) SlugTaken(slug string) (bool, error) {
@@ -164,6 +256,32 @@ func (s *Store) SlugTaken(slug string) (bool, error) {
 func (s *Store) SetSiteSSL(id int64, on bool) error {
 	_, err := s.db.Exec(`UPDATE sites SET ssl=? WHERE id=?`, on, id)
 	return err
+}
+
+// UpdateApp saves the editable app/proxy and Cloudflare fields.
+func (s *Store) UpdateApp(st *Site) error {
+	_, err := s.db.Exec(`UPDATE sites SET upstream=?, image=?, cmd=?, container_port=?, host_port=?, env=?, mount_path=?,
+		cf_zone=?, cf_proxied=? WHERE id=?`,
+		st.Upstream, st.Image, st.Cmd, st.ContainerPort, st.HostPort, st.Env, st.MountPath, st.CFZone, st.CFProxied, st.ID)
+	return err
+}
+
+// UsedHostPorts lists ports already given to apps.
+func (s *Store) UsedHostPorts() (map[int]bool, error) {
+	rows, err := s.db.Query(`SELECT host_port FROM sites WHERE host_port > 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	used := map[int]bool{}
+	for rows.Next() {
+		var p int
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		used[p] = true
+	}
+	return used, rows.Err()
 }
 
 func (s *Store) DeleteSite(id int64) error {

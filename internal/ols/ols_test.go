@@ -33,6 +33,7 @@ func TestRenderAll(t *testing.T) {
 	sites := []Site{
 		{Domain: "a.ro", Slug: "a_ro", Kind: "php", PanelAlias: true, SSL: true},
 		{Domain: "b.ro", Slug: "b_ro", Kind: "static"},
+		{Domain: "app.ro", Slug: "app_ro", Kind: "node", Upstream: "127.0.0.1:20001"},
 	}
 	if err := r.RenderAll(sites); err != nil {
 		t.Fatal(err)
@@ -66,6 +67,16 @@ func TestRenderAll(t *testing.T) {
 	static := read(t, filepath.Join(r.ConfDir, "vhosts", "site_b_ro.conf"))
 	if strings.Contains(static, "lsapi") || strings.Contains(static, "vhssl") {
 		t.Error("static vhost has PHP handler or SSL block")
+	}
+
+	app := read(t, filepath.Join(r.ConfDir, "vhosts", "site_app_ro.conf"))
+	for _, want := range []string{"extprocessor app_app_ro", "address                 127.0.0.1:20001", "handler                 app_app_ro", "websocket / {"} {
+		if !strings.Contains(app, want) {
+			t.Errorf("app vhost lacks %q", want)
+		}
+	}
+	if strings.Contains(app, "lsapi") || strings.Contains(app, "indexFiles") {
+		t.Error("app vhost has PHP handler or index")
 	}
 
 	// Removing a site removes its vhost files.

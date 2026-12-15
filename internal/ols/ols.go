@@ -24,9 +24,11 @@ import (
 type Site struct {
 	Domain     string
 	Slug       string
-	Kind       string // "php" or "static"
+	Kind       string // "php", "static", "proxy", "node", "docker"
 	PanelAlias bool
 	SSL        bool
+	// Upstream is host:port for proxied kinds (proxy/node/docker).
+	Upstream string
 }
 
 type Renderer struct {
@@ -120,19 +122,23 @@ func (r *Renderer) RenderAll(sites []Site) error {
 
 		if s.PanelAlias {
 			pname := "panel_" + s.Slug
-			// With a site certificate the alias gets its own vhost so SNI
-			// serves a certificate that matches panel.<domain>.
+			// The alias gets its own vhost so SNI serves the site's
+			// certificate for panel.<domain>. Until the site has one, the
+			// self-signed default keeps the panel reachable on :443 (the
+			// panel always redirects to HTTPS).
+			pc, pk := r.DefaultCert, r.DefaultKey
+			if s.SSL {
+				pc, pk = cert, key
+			}
 			if err := r.writeVHost(vdir, pname, panelTpl, map[string]any{
-				"R": r, "Cert": cert, "Key": key, "SSL": s.SSL,
+				"R": r, "Cert": pc, "Key": pk,
 			}, want); err != nil {
 				return err
 			}
 			refs = append(refs, vhostRef{pname, panelRoot, filepath.Join(vdir, pname+".conf")})
 			ph := strings.Join(PanelHosts(s), ", ")
 			httpMaps = append(httpMaps, mapping{pname, ph})
-			if s.SSL {
-				httpsMaps = append(httpsMaps, mapping{pname, ph})
-			}
+			httpsMaps = append(httpsMaps, mapping{pname, ph})
 		}
 	}
 
@@ -291,10 +297,31 @@ accesslog $VH_ROOT/logs/access.log {
   keepDays                30
 }
 
+{{if .S.Upstream}}
+extprocessor app_{{.S.Slug}} {
+  type                    proxy
+  address                 {{.S.Upstream}}
+  maxConns                100
+  initTimeout             60
+  retryTimeout            0
+  respBuffer              0
+}
+
+context / {
+  type                    proxy
+  handler                 app_{{.S.Slug}}
+  addDefaultCharset       off
+}
+
+websocket / {
+  address                 {{.S.Upstream}}
+}
+{{else}}
 index {
   useServer               0
   indexFiles              {{if eq .S.Kind "php"}}index.php, {{end}}index.html
 }
+{{end}}
 {{if eq .S.Kind "php"}}
 extprocessor lsphp_{{.S.Slug}} {
   type                    lsapi

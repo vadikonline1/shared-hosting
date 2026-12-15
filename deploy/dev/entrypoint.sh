@@ -1,0 +1,103 @@
+#!/bin/bash
+# Container stand-in for install/install.sh + systemd. Runs as root only to
+# set things up and to perform the fixed OLS reload, exactly like the
+# hpanel-ols-reload.path unit does on a real server. The panel itself runs
+# as the unprivileged hpanel user.
+set -euo pipefail
+
+HOST="${HPANEL_HOSTNAME:-panel.localhost}"
+ADMIN_PASS="${HPANEL_ADMIN_PASSWORD:-admin-dev-123}"
+LSWS=/usr/local/lsws
+DATA=/var/lib/hpanel
+# Outside $LSWS/conf on purpose: OLS re-owns that tree to lsadm:<server group>
+# on every start, which would make keys readable by PHP.
+OLS_CONF=$DATA/ols
+SSL=$DATA/ssl
+
+# Default OLS config on first start (the image keeps a pristine copy).
+[ -n "$(ls -A $LSWS/conf/ 2>/dev/null)" ] || cp -R $LSWS/.conf/* $LSWS/conf/
+[ -n "$(ls -A $LSWS/admin/conf/ 2>/dev/null)" ] || cp -R $LSWS/admin/.conf/* $LSWS/admin/conf/
+
+getent group hpsites >/dev/null || groupadd --system hpsites
+id hpsites >/dev/null 2>&1 || useradd --system -g hpsites -d /home/hpsites -M -s /usr/sbin/nologin hpsites
+getent group hpanel >/dev/null || groupadd --system hpanel
+id hpanel >/dev/null 2>&1 || useradd --system -g hpanel -G hpsites -d $DATA -M -s /bin/sh hpanel
+WORKER_USER="$(awk '/^workerUser/{print $2}' $LSWS/conf/httpd_config.conf)"
+[ -n "$WORKER_USER" ] && id "$WORKER_USER" >/dev/null 2>&1 && usermod -aG hpsites "$WORKER_USER"
+
+install -d -o root -g hpanel -m 0750 /etc/hpanel
+install -d -o hpanel -g hpanel -m 0700 $DATA $DATA/run
+install -d -o hpanel -g hpsites -m 2750 /home/hpsites /srv/hpanel /srv/hpanel/acme /srv/hpanel/acme/.well-known /srv/hpanel/acme/.well-known/acme-challenge
+install -d -o hpanel -g hpanel -m 0700 $OLS_CONF $OLS_CONF/vhosts $SSL
+touch $DATA/run/ols-reload && chown hpanel:hpanel $DATA/run/ols-reload
+
+if [ ! -f $SSL/default.crt ]; then
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+    -subj "/CN=$HOST" -keyout $SSL/default.key -out $SSL/default.crt 2>/dev/null
+  chown hpanel:hpanel $SSL/default.key $SSL/default.crt; chmod 0600 $SSL/default.key
+fi
+[ -f $OLS_CONF/main.conf ] || { echo "# rendered by hpanel" > $OLS_CONF/main.conf; chown hpanel:hpanel $OLS_CONF/main.conf; }
+OLD_GROUP="$(awk '$1=="group"{print $2}' $LSWS/conf/httpd_config.conf)"
+/opt/hpanel/bin/hpanel ols-prepare $LSWS/conf/httpd_config.conf hpsites $OLS_CONF/main.conf
+# OLS's own dirs (cgid socket dir, admin tmp/logs) were made for the old group.
+if [ -n "$OLD_GROUP" ] && [ "$OLD_GROUP" != hpsites ]; then
+  find $LSWS -xdev -group "$OLD_GROUP" -exec chgrp -h hpsites {} + 2>/dev/null || true
+fi
+
+PHP_BIN="$(ls -d $LSWS/lsphp*/bin/lsphp | sort -V | tail -1)"
+PHP_NUM="$(basename "$(dirname "$(dirname "$PHP_BIN")")")"; PHP_NUM="${PHP_NUM#lsphp}"
+cat > /etc/hpanel/config.json <<JSON
+{
+  "listen": "127.0.0.1:8090",
+  "hostname": "$HOST",
+  "data_dir": "$DATA",
+  "sites_root": "/home/hpsites",
+  "sites_group": "hpsites",
+  "ols": {
+    "conf_dir": "$OLS_CONF",
+    "reload_trigger": "$DATA/run/ols-reload",
+    "challenge_dir": "/srv/hpanel/acme/.well-known/acme-challenge",
+    "ssl_dir": "$SSL",
+    "default_cert": "$SSL/default.crt",
+    "default_key": "$SSL/default.key"
+  },
+  "php": { "version": "${PHP_NUM:0:1}.${PHP_NUM:1}", "binary": "$PHP_BIN" },
+  "mariadb": { "dsn": "hpanel:${HPANEL_DB_PASSWORD:-hpanel-dev}@tcp(${HPANEL_DB_HOST:-mariadb}:3306)/", "user_host": "%" },
+  "acme": { "home": "$DATA/acme", "email": "dev@localhost" },
+  "smtp": {},
+  "apps": {
+    "docker_socket": "$( [ -S /var/run/docker.sock ] && echo /var/run/docker.sock )",
+    "network_mode": "${HPANEL_APPS_NETWORK:-}",
+    "host_sites_root": "${HPANEL_HOST_SITES_ROOT:-}"
+  }
+}
+JSON
+chown root:hpanel /etc/hpanel/config.json && chmod 0640 /etc/hpanel/config.json
+
+# Dev only: the host's Docker daemon stands in for rootless Docker.
+if [ -S /var/run/docker.sock ]; then
+  SOCK_GID="$(stat -c %g /var/run/docker.sock)"
+  getent group "$SOCK_GID" >/dev/null || groupadd -g "$SOCK_GID" dockerhost
+  usermod -aG "$(getent group "$SOCK_GID" | cut -d: -f1)" hpanel
+fi
+
+if [ ! -f $DATA/panel.db ]; then
+  printf '%s\n' "$ADMIN_PASS" | runuser -u hpanel -- /opt/hpanel/bin/hpanel admin admin
+fi
+
+$LSWS/bin/lswsctrl start
+
+# Stand-in for hpanel-ols-reload.path: watch the trigger, run the fixed restart.
+(
+  last="$(stat -c %Y.%s $DATA/run/ols-reload)"
+  while sleep 1; do
+    now="$(stat -c %Y.%s $DATA/run/ols-reload 2>/dev/null || true)"
+    if [ "$now" != "$last" ]; then
+      last="$now"; echo "[hpanel-dev] reload OLS"; $LSWS/bin/lswsctrl restart >/dev/null
+    fi
+  done
+) &
+
+echo "[hpanel-dev] panel: https://$HOST (admin / $ADMIN_PASS)"
+cd $DATA
+exec runuser -u hpanel -- /opt/hpanel/bin/hpanel serve

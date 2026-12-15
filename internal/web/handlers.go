@@ -3,14 +3,17 @@ package web
 import (
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strconv"
 	"strings"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -59,11 +62,18 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "dashboard", "Site-uri", map[string]any{
 		"Sites": list, "PHP": s.PHP, "PanelCert": s.Sites.OLS.PanelHasCert(),
+		"NodeVersions": sites.NodeVersions, "CFReady": s.Store.Setting(sites.SettingCFToken) != "",
 	}, "", "")
 }
 
 func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
-	site, err := s.Sites.Create(r.FormValue("domain"), r.FormValue("kind"), r.FormValue("panel_alias") == "1")
+	port, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("container_port")))
+	site, err := s.Sites.Create(r.Context(), sites.CreateOpts{
+		Domain: r.FormValue("domain"), Kind: r.FormValue("kind"), PanelAlias: r.FormValue("panel_alias") == "1",
+		Upstream: r.FormValue("upstream"), NodeVersion: r.FormValue("node_version"), Image: r.FormValue("image"),
+		Cmd: r.FormValue("cmd"), ContainerPort: port, Env: r.FormValue("env"), MountPath: r.FormValue("mount_path"),
+		Cloudflare: r.FormValue("cloudflare") == "1", CFProxied: r.FormValue("cf_proxied") == "1",
+	})
 	if err != nil && site == nil {
 		back(w, r, "/", err, "")
 		return
@@ -81,9 +91,98 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	s.render(w, r, "site", site.Domain, map[string]any{
+	state, stateErr := s.Sites.AppState(r.Context(), site)
+	data := map[string]any{
 		"Site": site, "DBs": dbs, "Root": s.Sites.OLS.SiteRoot(site.Domain),
+		"State": state, "StateErr": stateErr, "CFReady": s.Store.Setting(sites.SettingCFToken) != "",
+	}
+	s.render(w, r, "site", site.Domain, data, "", "")
+}
+
+func (s *Server) appAction(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	action := r.PathValue("action")
+	err := s.Sites.AppAction(r.Context(), site.ID, action)
+	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Aplicație: "+action+" efectuat")
+}
+
+func (s *Server) appUpdate(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	port, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("container_port")))
+	err := s.Sites.UpdateApp(r.Context(), site.ID, sites.AppUpdate{
+		Upstream: r.FormValue("upstream"), Image: r.FormValue("image"), Cmd: r.FormValue("cmd"),
+		Env: r.FormValue("env"), MountPath: r.FormValue("mount_path"), ContainerPort: port,
+	})
+	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Setări salvate și aplicate")
+}
+
+func (s *Server) siteDNS(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	err := s.Sites.SyncDNS(r.Context(), site.ID, r.FormValue("cf_proxied") == "1")
+	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Înregistrările DNS din Cloudflare au fost actualizate")
+}
+
+func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	root := s.Sites.OLS.SiteRoot(site.Domain)
+	data := map[string]any{
+		"Site":   site,
+		"Error":  tailFile(path.Join(root, "logs", "error.log"), 200),
+		"Access": tailFile(path.Join(root, "logs", "access.log"), 200),
+	}
+	if site.IsApp() {
+		out, err := s.Sites.AppLogs(r.Context(), site)
+		if err != nil {
+			out = "eroare: " + err.Error()
+		}
+		data["App"] = out
+	}
+	s.render(w, r, "logs", site.Domain+" · loguri", data, "", "")
+}
+
+func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
+	tok := s.Store.Setting(sites.SettingCFToken)
+	masked := ""
+	if len(tok) > 8 {
+		masked = tok[:4] + strings.Repeat("•", 8) + tok[len(tok)-4:]
+	}
+	s.render(w, r, "settings", "Setări", map[string]any{
+		"CFToken": masked, "PublicIP": s.Sites.PublicIP(), "AppsEnabled": s.Sites.Apps != nil,
 	}, "", "")
+}
+
+func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
+	var err error
+	switch r.FormValue("section") {
+	case "cloudflare":
+		tok := strings.TrimSpace(r.FormValue("cf_token"))
+		if r.FormValue("remove") == "1" {
+			tok = ""
+		}
+		err = s.Sites.SaveCloudflareToken(r.Context(), tok)
+	case "ip":
+		ip := strings.TrimSpace(r.FormValue("public_ip"))
+		if ip != "" && net.ParseIP(ip) == nil {
+			err = fmt.Errorf("IP invalid")
+		} else {
+			err = s.Store.SetSetting(sites.SettingPublicIP, ip)
+		}
+	default:
+		err = fmt.Errorf("secțiune necunoscută")
+	}
+	back(w, r, "/settings", err, "Setări salvate")
 }
 
 func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
@@ -282,4 +381,31 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back(w, r, to, err, msg)
+}
+
+// tailFile returns the last n lines of a log file (reads at most 256 KiB).
+func tailFile(p string, n int) string {
+	f, err := os.Open(p)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return ""
+	}
+	const max = 256 << 10
+	off := int64(0)
+	if fi.Size() > max {
+		off = fi.Size() - max
+	}
+	b := make([]byte, fi.Size()-off)
+	if _, err := f.ReadAt(b, off); err != nil && err != io.EOF {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
 }

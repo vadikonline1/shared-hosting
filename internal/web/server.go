@@ -59,6 +59,7 @@ var funcs = template.FuncMap{
 	},
 	"mode": func(m fs.FileMode) string { return fmt.Sprintf("%04o", uint32(m.Perm())) },
 	"time": func(t time.Time) string { return t.Format("2006-01-02 15:04") },
+	"list": func(v ...string) []string { return v },
 	"parent": func(p string) string {
 		if i := strings.LastIndex(p, "/"); i > 0 {
 			return p[:i]
@@ -69,7 +70,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "dashboard", "site", "files", "edit"} {
+	for _, p := range []string{"login", "dashboard", "site", "files", "edit", "logs", "settings"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -93,6 +94,12 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/ssl", s.siteSSL)
 	authed.HandleFunc("POST /sites/{id}/db", s.createDB)
 	authed.HandleFunc("POST /sites/{id}/db/{db}/delete", s.deleteDB)
+	authed.HandleFunc("POST /sites/{id}/app", s.appUpdate)
+	authed.HandleFunc("POST /sites/{id}/app/{action}", s.appAction)
+	authed.HandleFunc("POST /sites/{id}/dns", s.siteDNS)
+	authed.HandleFunc("GET /sites/{id}/logs", s.logs)
+	authed.HandleFunc("GET /settings", s.settingsPage)
+	authed.HandleFunc("POST /settings", s.saveSettings)
 	authed.HandleFunc("GET /sites/{id}/files", s.files)
 	authed.HandleFunc("GET /sites/{id}/files/edit", s.editFile)
 	authed.HandleFunc("GET /sites/{id}/files/download", s.download)
@@ -161,6 +168,7 @@ func clientIP(r *http.Request) string {
 
 type page struct {
 	Title     string
+	Apps      bool
 	CSRF      string
 	PanelHost string
 	Flash     string
@@ -182,7 +190,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := s.pages[name].Execute(w, page{Title: title, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data}); err != nil {
+	if err := s.pages[name].Execute(w, page{Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }

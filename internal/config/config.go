@@ -16,6 +16,9 @@ type Config struct {
 	Listen string `json:"listen"`
 	// Hostname is the main panel hostname, e.g. panel.example.com.
 	Hostname string `json:"hostname"`
+	// PublicIP is the address DNS records point to (detected at install,
+	// editable in Settings).
+	PublicIP string `json:"public_ip"`
 	// DataDir holds the SQLite database and runtime files (0700, panel user).
 	DataDir string `json:"data_dir"`
 	// SitesRoot is the parent of every site directory, e.g. /home/hpsites.
@@ -28,6 +31,23 @@ type Config struct {
 	DB   DBConfig   `json:"mariadb"`
 	ACME ACMEConfig `json:"acme"`
 	SMTP SMTPConfig `json:"smtp"`
+	Apps AppsConfig `json:"apps"`
+}
+
+// AppsConfig is for Node.js / Docker sites, run by a rootless Docker daemon
+// that belongs to the unprivileged hpapps user.
+type AppsConfig struct {
+	// DockerSocket is the rootless daemon's socket; empty disables apps.
+	DockerSocket string `json:"docker_socket"`
+	// NetworkMode, when set (e.g. "container:hpanel-dev-panel-1"), makes app
+	// containers share that network namespace instead of publishing a port
+	// on 127.0.0.1. Used by the local development stack.
+	NetworkMode string `json:"network_mode"`
+	// HostSitesRoot is SitesRoot as the Docker daemon sees it, when the two
+	// differ (local dev stack: the panel runs in a container). Empty = same.
+	HostSitesRoot string `json:"host_sites_root"`
+	PortMin       int    `json:"port_min"`
+	PortMax       int    `json:"port_max"`
 }
 
 type OLSConfig struct {
@@ -57,6 +77,10 @@ type PHPConfig struct {
 
 type DBConfig struct {
 	DSN string `json:"dsn"` // e.g. hpanel:secret@unix(/run/mysqld/mysqld.sock)/
+	// UserHost is the host part of the MariaDB accounts made for sites:
+	// "localhost" on a normal server, "%" when MariaDB runs in another
+	// container (local development).
+	UserHost string `json:"user_host"`
 }
 
 type ACMEConfig struct {
@@ -81,6 +105,12 @@ func Load(path string) (*Config, error) {
 	}
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:8090"
+	}
+	if c.Apps.PortMin == 0 {
+		c.Apps.PortMin, c.Apps.PortMax = 20000, 29999
+	}
+	if c.DB.UserHost == "" {
+		c.DB.UserHost = "localhost"
 	}
 	if c.OLS.PanelUpstream == "" {
 		c.OLS.PanelUpstream = c.Listen

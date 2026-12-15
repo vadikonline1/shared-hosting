@@ -1,0 +1,27 @@
+{{define "content"}}
+<h1>Setări</h1>
+<div class="card">
+  <h2>Cloudflare</h2>
+  <p class="mute">Token API cu permisiunile <code>Zone:Read</code> și <code>DNS:Edit</code>. Se verifică la salvare. Se folosește pentru DNS automat și pentru SSL prin DNS-01.</p>
+  {{if .Data.CFToken}}<p>Token salvat: <code>{{.Data.CFToken}}</code></p>{{end}}
+  <form method="post" action="/settings" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="cloudflare">
+    <input name="cf_token" type="password" placeholder="token nou" size="44" autocomplete="off">
+    <button>Salvează</button>
+    {{if .Data.CFToken}}<button class="danger" name="remove" value="1">Șterge tokenul</button>{{end}}
+  </form>
+</div>
+<div class="card">
+  <h2>IP public</h2>
+  <p class="mute">Adresa spre care panelul creează înregistrările DNS.</p>
+  <form method="post" action="/settings" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="ip">
+    <input name="public_ip" value="{{.Data.PublicIP}}" placeholder="203.0.113.10">
+    <button>Salvează</button>
+  </form>
+</div>
+<div class="card">
+  <h2>Aplicații</h2>
+  <p>{{if .Data.AppsEnabled}}Docker rootless este activ: site-urile Node.js și Docker rulează ca utilizatorul <code>hpapps</code>, fără root.{{else}}Docker nu este configurat pe acest server (reinstalează fără <code>--no-docker</code>).{{end}}</p>
+</div>
+{{end}}

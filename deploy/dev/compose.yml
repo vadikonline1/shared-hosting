@@ -1,0 +1,45 @@
+# Local stack: docker compose -f deploy/dev/compose.yml up --build
+# Panel: https://panel.localhost:8443  (admin / admin-dev-123)
+# Sites: add "127.0.0.1 example.test www.example.test" to /etc/hosts,
+#        then http://example.test:8080
+# Run it from the repository root (site files land in ./.hpanel-dev/sites).
+# Node.js/Docker sites use the host's Docker daemon and share the panel
+# container's network, standing in for the rootless daemon of a real server.
+name: hpanel-dev
+services:
+  mariadb:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: root-dev
+    volumes:
+      - ./mariadb-init.sql:/docker-entrypoint-initdb.d/hpanel.sql:ro
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      retries: 30
+  panel:
+    build:
+      context: ../..
+      dockerfile: deploy/dev/Dockerfile
+      args:
+        BIN_STAGE: ${HPANEL_BIN_STAGE:-build}
+    container_name: hpanel-dev-panel
+    environment:
+      HPANEL_HOSTNAME: panel.localhost
+      HPANEL_ADMIN_PASSWORD: admin-dev-123
+      HPANEL_APPS_NETWORK: container:hpanel-dev-panel
+      HPANEL_HOST_SITES_ROOT: ${PWD}/.hpanel-dev/sites
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+      - "8443:443"
+    volumes:
+      - ${PWD}/.hpanel-dev/sites:/home/hpsites
+      - data:/var/lib/hpanel
+      - /var/run/docker.sock:/var/run/docker.sock
+volumes:
+  db:
+  data:

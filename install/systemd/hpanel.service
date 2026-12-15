@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 User=hpanel
 Group=hpanel
-SupplementaryGroups=hpsites
+SupplementaryGroups=hpsites hpapps
 ExecStart=/opt/hpanel/bin/hpanel -config /etc/hpanel/config.json serve
 Restart=on-failure
 RestartSec=3
@@ -17,7 +17,7 @@ NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
 ProtectSystem=strict
-ReadWritePaths=/var/lib/hpanel /home/hpsites /srv/hpanel /usr/local/lsws/conf/hpanel
+ReadWritePaths=/var/lib/hpanel /home/hpsites /srv/hpanel
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

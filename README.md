@@ -1,13 +1,13 @@
 # hpanel
 
-Panel de hosting propriu pe OpenLiteSpeed: site-uri PHP/HTML, SSL Let's Encrypt, MariaDB, file manager, panel pe 443 la `panel.<domeniu>`.
+Panel de hosting propriu pe OpenLiteSpeed: site-uri PHP/HTML, aplicații Node.js și Docker, reverse proxy, SSL Let's Encrypt, DNS Cloudflare, MariaDB, file manager, panel pe 443 la `panel.<domeniu>`.
 
 Rulează ca root **doar la instalare**. După aceea panelul rulează ca utilizatorul `hpanel`, fără sudo, iar site-urile ca `hpsites`.
 
 - Arhitectură și model de securitate: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Plan pe etape: [docs/ROADMAP.md](docs/ROADMAP.md)
 
-## Instalare (VPS curat, Ubuntu 22.04/24.04 sau Debian 12/13)
+## Instalare (VPS curat: Ubuntu 22.04/24.04, Debian 12/13, Rocky/Alma 9/10)
 
 ```bash
 git clone https://github.com/vadikonline1/shared-hosting.git
@@ -15,7 +15,21 @@ cd shared-hosting
 sudo ./install/install.sh --hostname panel.exemplu.ro --email tu@exemplu.ro
 ```
 
+Opțiuni: `--ssh-port 2222`, `--open-ports 25,587`, `--firewall auto|nftables|firewalld|none`, `--no-docker`.
+
 DNS-ul pentru `panel.exemplu.ro` trebuie să indice serverul înainte de emiterea certificatului. Instalatorul afișează parola contului `admin` la final.
+
+## Rulare locală (Docker)
+
+Stiva din `deploy/dev` pornește OpenLiteSpeed real + MariaDB, cu aceiași utilizatori și aceleași directoare ca pe un server:
+
+```bash
+docker compose -f deploy/dev/compose.yml up -d --build      # din rădăcina repo-ului
+```
+
+- Panel: <https://panel.localhost:8443> (`admin` / `admin-dev-123`, certificat self-signed)
+- Site-uri: adaugă în `/etc/hosts` `127.0.0.1 exemplu.test`, apoi <http://exemplu.test:8080>
+- Aplicațiile Node.js/Docker folosesc daemonul Docker al mașinii tale (doar local; pe server e Docker rootless).
 
 ## Dezvoltare
 

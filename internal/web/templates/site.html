@@ -3,8 +3,8 @@
 <h1>{{$s.Domain}}</h1>
 <div class="card">
   <table>
-    <tr><th>Director</th><td><code>{{.Data.Root}}</code> · <a href="/sites/{{$s.ID}}/files">File manager</a></td></tr>
-    <tr><th>Tip</th><td>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else}}HTML static{{end}}</td></tr>
+    <tr><th>Director</th><td><code>{{.Data.Root}}</code> · <a href="/sites/{{$s.ID}}/files">File manager</a> · <a href="/sites/{{$s.ID}}/logs">Loguri</a></td></tr>
+    <tr><th>Tip</th><td>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}</td></tr>
     <tr><th>Gazde</th><td>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.PanelAlias}} · panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}{{end}}</td></tr>
     <tr><th>SSL</th><td>
       {{if $s.SSL}}<span class="badge on">activ</span>{{else}}<span class="badge">nu</span>{{end}}
@@ -12,10 +12,65 @@
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <button class="ghost">{{if $s.SSL}}Reemite{{else}}Emite{{end}} Let's Encrypt</button>
       </form>
-      <div class="mute">Toate gazdele de mai sus trebuie să aibă DNS spre acest server.</div>
+      <div class="mute">{{if $s.CFZone}}Validare prin DNS Cloudflare.{{else}}Toate gazdele de mai sus trebuie să aibă DNS spre acest server.{{end}}</div>
+    </td></tr>
+    <tr><th>DNS</th><td>
+      {{if $s.CFZone}}<span class="badge on">Cloudflare</span> {{if $s.CFProxied}}proxied{{else}}doar DNS{{end}}{{else}}<span class="mute">gestionat manual</span>{{end}}
+      {{if .Data.CFReady}}
+      <form method="post" action="/sites/{{$s.ID}}/dns" class="inline">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label><input type="checkbox" name="cf_proxied" value="1" {{if $s.CFProxied}}checked{{end}}> nor portocaliu</label>
+        <button class="ghost">Sincronizează DNS</button>
+      </form>
+      {{end}}
     </td></tr>
   </table>
 </div>
+
+{{if $s.IsApp}}
+<div class="card">
+  <h2>Aplicație</h2>
+  <p>Stare:
+    {{if .Data.StateErr}}<span class="badge">eroare: {{.Data.StateErr}}</span>
+    {{else if not .Data.State.Exists}}<span class="badge">neinstalată</span>
+    {{else if eq .Data.State.Status "running"}}<span class="badge on">rulează</span> <span class="mute">din {{time .Data.State.StartedAt}}</span>
+    {{else}}<span class="badge">{{.Data.State.Status}}</span>{{end}}
+    · <span class="mute">port local {{if $s.HostPort}}{{$s.HostPort}}{{end}}</span>
+  </p>
+  <div class="row">
+    {{range $a := (list "start" "stop" "restart" "deploy")}}
+    <form method="post" action="/sites/{{$s.ID}}/app/{{$a}}" class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button class="ghost">{{if eq $a "start"}}Pornește{{else if eq $a "stop"}}Oprește{{else if eq $a "restart"}}Repornește{{else}}Reinstalează (pull + recreare){{end}}</button>
+    </form>
+    {{end}}
+  </div>
+  <form method="post" action="/sites/{{$s.ID}}/app" class="stack" style="margin-top:1rem">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if eq $s.Kind "docker"}}
+    <div class="row">
+      <label>Imagine <input name="image" value="{{$s.Image}}" size="34"></label>
+      <label>Port container <input name="container_port" value="{{$s.ContainerPort}}" size="6"></label>
+      <label>Montare data/ <input name="mount_path" value="{{$s.MountPath}}" size="14"></label>
+    </div>
+    {{else}}<p class="mute">Codul aplicației: <a href="/sites/{{$s.ID}}/files?p=app">app/</a>. Ascultă pe <code>$PORT</code> ({{$s.ContainerPort}}).</p>{{end}}
+    <label>Comandă <input name="cmd" value="{{$s.Cmd}}" size="60"></label>
+    <label>Variabile de mediu<textarea name="env" class="small">{{$s.Env}}</textarea></label>
+    <div><button>Salvează și reinstalează</button></div>
+  </form>
+</div>
+{{end}}
+
+{{if eq $s.Kind "proxy"}}
+<div class="card">
+  <h2>Reverse proxy</h2>
+  <form method="post" action="/sites/{{$s.ID}}/app" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Upstream <input name="upstream" value="{{$s.Upstream}}" size="30"></label>
+    <button>Salvează</button>
+  </form>
+</div>
+{{end}}
 
 <div class="card">
   <h2>Baze de date MariaDB</h2>
@@ -41,7 +96,7 @@
 
 <div class="card">
   <h2>Ștergere site</h2>
-  <p class="mute">Șterge fișierele, bazele de date, certificatul și configurația. Nu se poate anula.</p>
+  <p class="mute">Șterge fișierele, bazele de date, containerul, înregistrările DNS create de panel, certificatul și configurația. Nu se poate anula.</p>
   <form method="post" action="/sites/{{$s.ID}}/delete" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input name="confirm" placeholder="scrie {{$s.Domain}}" required>

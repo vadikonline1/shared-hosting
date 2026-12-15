@@ -1,0 +1,266 @@
+// Package docker is a minimal client for the Docker Engine API over a unix
+// socket: just what hpanel needs to run one container per app site. The
+// daemon on the other end is rootless and belongs to the hpapps user.
+package docker
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+var ErrNoSuchContainer = errors.New("containerul nu există")
+
+type Client struct {
+	hc   *http.Client
+	base string
+}
+
+// New returns a client for the daemon at socket (a unix socket path).
+func New(socket string) *Client {
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", socket)
+		},
+	}
+	return &Client{hc: &http.Client{Transport: tr}, base: "http://docker/v1.43"}
+}
+
+// NewHTTP is for tests: talk to an HTTP server instead of a socket.
+func NewHTTP(baseURL string) *Client {
+	return &Client{hc: http.DefaultClient, base: strings.TrimRight(baseURL, "/") + "/v1.43"}
+}
+
+func (c *Client) do(ctx context.Context, method, path string, q url.Values, body any) (*http.Response, error) {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		rd = bytes.NewReader(b)
+	}
+	u := c.base + path
+	if len(q) > 0 {
+		u += "?" + q.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, rd)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("docker: %w", err)
+	}
+	if resp.StatusCode == http.StatusNotFound && strings.HasPrefix(path, "/containers/") {
+		resp.Body.Close()
+		return nil, ErrNoSuchContainer
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode != http.StatusNotModified {
+		defer resp.Body.Close()
+		var e struct{ Message string }
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if json.Unmarshal(b, &e) == nil && e.Message != "" {
+			return nil, fmt.Errorf("docker: %s", e.Message)
+		}
+		return nil, fmt.Errorf("docker: %s %s: %s", method, path, resp.Status)
+	}
+	return resp, nil
+}
+
+func (c *Client) Ping(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.base, "/v1.43")+"/_ping", nil)
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
+}
+
+// Pull downloads image (name[:tag]) and waits for the pull to finish.
+func (c *Client) Pull(ctx context.Context, image string) error {
+	name, tag := image, "latest"
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		name, tag = image[:i], image[i+1:]
+	}
+	resp, err := c.do(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {name}, "tag": {tag}}, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	dec := json.NewDecoder(resp.Body)
+	for {
+		var m struct {
+			Error string `json:"error"`
+		}
+		if err := dec.Decode(&m); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if m.Error != "" {
+			return fmt.Errorf("docker pull %s: %s", image, m.Error)
+		}
+	}
+}
+
+// Spec describes the container of one app site.
+type Spec struct {
+	Name          string
+	Image         string
+	Cmd           []string
+	Env           []string
+	WorkingDir    string
+	Binds         []string // host:container[:ro]
+	ContainerPort int
+	HostPort      int    // published on 127.0.0.1 (ignored with NetworkMode)
+	NetworkMode   string // e.g. "container:<name>" (dev); empty = default bridge
+	Labels        map[string]string
+	MemoryBytes   int64
+	PidsLimit     int64
+}
+
+func (c *Client) Create(ctx context.Context, s Spec) (string, error) {
+	port := fmt.Sprintf("%d/tcp", s.ContainerPort)
+	hc := map[string]any{
+		"Binds":         s.Binds,
+		"RestartPolicy": map[string]any{"Name": "unless-stopped"},
+		"SecurityOpt":   []string{"no-new-privileges:true"},
+		"LogConfig":     map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "10m", "max-file": "3"}},
+	}
+	if s.MemoryBytes > 0 {
+		hc["Memory"] = s.MemoryBytes
+	}
+	if s.PidsLimit > 0 {
+		hc["PidsLimit"] = s.PidsLimit
+	}
+	body := map[string]any{
+		"Image":      s.Image,
+		"Env":        s.Env,
+		"Labels":     s.Labels,
+		"HostConfig": hc,
+	}
+	if len(s.Cmd) > 0 {
+		body["Cmd"] = s.Cmd
+	}
+	if s.WorkingDir != "" {
+		body["WorkingDir"] = s.WorkingDir
+	}
+	if s.NetworkMode != "" {
+		hc["NetworkMode"] = s.NetworkMode
+	} else if s.ContainerPort > 0 {
+		body["ExposedPorts"] = map[string]any{port: struct{}{}}
+		hc["PortBindings"] = map[string]any{port: []map[string]string{{"HostIp": "127.0.0.1", "HostPort": fmt.Sprint(s.HostPort)}}}
+	}
+	resp, err := c.do(ctx, http.MethodPost, "/containers/create", url.Values{"name": {s.Name}}, body)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var out struct{ Id string }
+	return out.Id, json.NewDecoder(resp.Body).Decode(&out)
+}
+
+func (c *Client) simple(ctx context.Context, method, path string, q url.Values) error {
+	resp, err := c.do(ctx, method, path, q, nil)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
+}
+
+func (c *Client) Start(ctx context.Context, name string) error {
+	return c.simple(ctx, http.MethodPost, "/containers/"+url.PathEscape(name)+"/start", nil)
+}
+
+func (c *Client) Stop(ctx context.Context, name string) error {
+	return c.simple(ctx, http.MethodPost, "/containers/"+url.PathEscape(name)+"/stop", url.Values{"t": {"10"}})
+}
+
+func (c *Client) Restart(ctx context.Context, name string) error {
+	return c.simple(ctx, http.MethodPost, "/containers/"+url.PathEscape(name)+"/restart", url.Values{"t": {"10"}})
+}
+
+// Remove force-removes the container; a missing container is not an error.
+func (c *Client) Remove(ctx context.Context, name string) error {
+	err := c.simple(ctx, http.MethodDelete, "/containers/"+url.PathEscape(name), url.Values{"force": {"1"}})
+	if errors.Is(err, ErrNoSuchContainer) {
+		return nil
+	}
+	return err
+}
+
+type State struct {
+	Exists    bool
+	Status    string // created, running, exited, restarting...
+	StartedAt time.Time
+	Image     string
+}
+
+func (c *Client) Inspect(ctx context.Context, name string) (State, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(name)+"/json", nil, nil)
+	if errors.Is(err, ErrNoSuchContainer) {
+		return State{}, nil
+	}
+	if err != nil {
+		return State{}, err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		State struct {
+			Status    string
+			StartedAt time.Time
+		}
+		Config struct{ Image string }
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return State{}, err
+	}
+	return State{Exists: true, Status: out.State.Status, StartedAt: out.State.StartedAt, Image: out.Config.Image}, nil
+}
+
+// Logs returns the last lines of stdout+stderr.
+func (c *Client) Logs(ctx context.Context, name string, tail int) (string, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(name)+"/logs",
+		url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {fmt.Sprint(tail)}, "timestamps": {"1"}}, nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return "", err
+	}
+	return Demux(raw), nil
+}
+
+// Demux strips the 8-byte stream headers Docker puts on non-TTY logs.
+func Demux(raw []byte) string {
+	var b strings.Builder
+	for len(raw) >= 8 && (raw[0] == 1 || raw[0] == 2) && raw[1] == 0 && raw[2] == 0 && raw[3] == 0 {
+		n := int(binary.BigEndian.Uint32(raw[4:8]))
+		raw = raw[8:]
+		if n > len(raw) {
+			n = len(raw)
+		}
+		b.Write(raw[:n])
+		raw = raw[n:]
+	}
+	b.Write(raw)
+	return b.String()
+}
