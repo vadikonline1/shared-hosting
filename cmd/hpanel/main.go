@@ -4,6 +4,7 @@
 //	hpanel serve              run the web panel
 //	hpanel admin <user>       create or reset an admin: password on stdin, 2FA off
 //	hpanel captcha-off        turn the login captcha off (if wrong keys lock you out)
+//	hpanel unban [<ip>]       remove a login ban (and its firewall drop); no ip: list bans
 //	hpanel firewall-seed <ip>...  allow SSH/SFTP from these IPs (installer, once)
 //	hpanel apply              re-render the OLS config and request a reload
 //	hpanel reload             request a graceful OLS reload (used by acme.sh)
@@ -23,6 +24,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -40,6 +42,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
 	"github.com/vadikonline1/shared-hosting/internal/docker"
 	"github.com/vadikonline1/shared-hosting/internal/firewall"
+	"github.com/vadikonline1/shared-hosting/internal/guard"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/notify"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
@@ -107,6 +110,8 @@ func main() {
 		adminCmd(cfg, flag.Arg(1))
 	case "firewall-seed":
 		firewallSeed(cfg, *cfgPath, flag.Args()[1:])
+	case "unban":
+		unbanCmd(cfg, flag.Arg(1))
 	case "captcha-off":
 		// Recovery when wrong captcha keys block the login page.
 		st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
@@ -247,10 +252,24 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	if m.Backups != nil {
 		go m.BackupScheduler(ctx)
 	}
+	fwRules := filepath.Join(cfg.DataDir, "run", "firewall-rules.json")
+	fwTrigger := filepath.Join(cfg.DataDir, "run", "firewall-apply")
+	if _, err := os.Stat(filepath.Join(filepath.Dir(cfgPath), "firewall.json")); err != nil {
+		fwRules = ""
+	}
+	gd := &guard.Guard{
+		Store:  m.Store,
+		Exempt: func(ip netip.Addr) bool { return web.FirewallAllows(m.Store, ip) },
+		OnBan: func() {
+			if err := web.SyncFirewall(m.Store, fwRules, fwTrigger); err != nil {
+				log.Printf("firewall după blocare: %v", err)
+			}
+		},
+	}
 	if cfg.SFTP.Listen != "" {
 		ln, err := net.Listen("tcp", cfg.SFTP.Listen)
 		must(err)
-		sd := &sftpd.Server{Store: m.Store, SitesRoot: cfg.SitesRoot, HostKeyPath: filepath.Join(cfg.DataDir, "sftp_host_ed25519")}
+		sd := &sftpd.Server{Store: m.Store, SitesRoot: cfg.SitesRoot, HostKeyPath: filepath.Join(cfg.DataDir, "sftp_host_ed25519"), Guard: gd}
 		go func() {
 			log.Printf("SFTP ascultă pe %s", cfg.SFTP.Listen)
 			if err := sd.Serve(ctx, ln); err != nil {
@@ -258,8 +277,10 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 			}
 		}()
 	}
+	au := auth.New(m.Store)
+	au.Guard = gd
 	srv := &web.Server{
-		Auth: auth.New(m.Store), Sites: m, Store: m.Store,
+		Auth: au, Sites: m, Store: m.Store,
 		PanelHost: cfg.Hostname, PHP: cfg.PHP.Version, Secure: true, SFTPListen: cfg.SFTP.Listen,
 		UpdateStatus:    filepath.Join(stateDir, "update-status"),
 		UpdateTrigger:   filepath.Join(cfg.DataDir, "run", "update-trigger"),
@@ -342,6 +363,38 @@ func groupID(name string) int {
 // firewallSeed allows SSH and SFTP from the given addresses, once: the
 // installer passes the admin's current addresses so closing SSH by default
 // does not lock them out. Later runs (updates) change nothing.
+func unbanCmd(cfg *config.Config, ip string) {
+	st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
+	must(err)
+	defer st.Close()
+	if ip == "" {
+		// No address: list the bans.
+		bans, err := st.IPBans(time.Now())
+		must(err)
+		for _, b := range bans {
+			until := "permanent"
+			if !b.Permanent() {
+				until = "până la " + b.Until.Format("2006-01-02 15:04")
+			}
+			fmt.Printf("%s\t%s\t%s\n", b.IP, until, b.Reason)
+		}
+		if len(bans) == 0 {
+			fmt.Println("niciun IP blocat")
+		}
+		return
+	}
+	a, err := netip.ParseAddr(strings.TrimSpace(ip))
+	if err != nil {
+		log.Fatal("folosire: hpanel unban [<ip>] (fără IP: lista blocărilor)")
+	}
+	must(st.UnbanIP(a.Unmap().String()))
+	rules := filepath.Join(cfg.DataDir, "run", "firewall-rules.json")
+	if _, err := os.Stat(rules); err == nil {
+		must(web.SyncFirewall(st, rules, filepath.Join(cfg.DataDir, "run", "firewall-apply")))
+	}
+	fmt.Printf("%s deblocat\n", a.Unmap())
+}
+
 func firewallSeed(cfg *config.Config, cfgPath string, ips []string) {
 	st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
 	must(err)

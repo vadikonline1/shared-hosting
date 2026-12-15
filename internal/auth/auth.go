@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/vadikonline1/shared-hosting/internal/guard"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -37,6 +38,10 @@ type Auth struct {
 
 	// Now is the clock for TOTP checks (replaced in tests).
 	Now func() time.Time
+
+	// Guard, when set, keeps failures and bans in the database (see
+	// package guard); otherwise a simple in-memory limit applies.
+	Guard *guard.Guard
 }
 
 func New(st *store.Store) *Auth {
@@ -81,19 +86,17 @@ type pending struct {
 // CompleteTOTP. Five failures from one IP within 10 minutes (password or
 // code) lock that IP out for the rest of the window.
 func (a *Auth) Login(ip, username, password string) (token, pendingToken string, err error) {
-	if a.limited(ip) {
-		return "", "", ErrRateLimited
+	if err := a.check(ip); err != nil {
+		return "", "", err
 	}
 	u, err := a.st.UserByName(username)
 	if err != nil {
 		// Spend the same time as a real check so usernames can't be probed.
 		bcrypt.CompareHashAndPassword(a.dummy, []byte(password))
-		a.fail(ip)
-		return "", "", ErrBadLogin
+		return "", "", a.failed(ip, ErrBadLogin)
 	}
 	if bcrypt.CompareHashAndPassword([]byte(u.Hash), []byte(password)) != nil {
-		a.fail(ip)
-		return "", "", ErrBadLogin
+		return "", "", a.failed(ip, ErrBadLogin)
 	}
 	if u.TOTPSecret != "" {
 		p := RandomToken(32)
@@ -107,6 +110,7 @@ func (a *Auth) Login(ip, username, password string) (token, pendingToken string,
 		a.mu.Unlock()
 		return "", p, nil
 	}
+	a.succeeded(ip)
 	token, err = a.newSession(u.ID)
 	return token, "", err
 }
@@ -116,8 +120,8 @@ var ErrBadCode = errors.New("cod greșit sau expirat")
 // CompleteTOTP finishes a 2FA login with an authenticator code or a
 // recovery code.
 func (a *Auth) CompleteTOTP(ip, pendingToken, code string) (string, error) {
-	if a.limited(ip) {
-		return "", ErrRateLimited
+	if err := a.check(ip); err != nil {
+		return "", err
 	}
 	key := hashToken(pendingToken)
 	a.mu.Lock()
@@ -135,18 +139,20 @@ func (a *Auth) CompleteTOTP(ip, pendingToken, code string) (string, error) {
 		return "", ErrBadLogin
 	}
 	if step, ok := CheckTOTP(u.TOTPSecret, code, a.Now(), u.TOTPLast); ok && a.st.UseTOTPStep(u.ID, step) == nil {
+		a.succeeded(ip)
 		return a.finish(key, u.ID)
 	}
 	if rest, ok := UseRecoveryCode(u.Recovery, code); ok && a.st.SetRecovery(u.ID, u.Recovery, rest) == nil {
+		a.succeeded(ip)
 		return a.finish(key, u.ID)
 	}
-	a.fail(ip)
+	err = a.failed(ip, ErrBadCode)
 	a.mu.Lock()
 	if p.tries++; p.tries >= 5 {
 		delete(a.pending, key)
 	}
 	a.mu.Unlock()
-	return "", ErrBadCode
+	return "", err
 }
 
 func (a *Auth) finish(pendingKey string, userID int64) (string, error) {
@@ -192,6 +198,35 @@ func (a *Auth) Logout(token string) { _ = a.st.DeleteSession(hashToken(token)) }
 
 func CSRFValid(expected, got string) bool {
 	return expected != "" && subtle.ConstantTimeCompare([]byte(expected), []byte(got)) == 1
+}
+
+func (a *Auth) check(ip string) error {
+	if a.Guard != nil {
+		return a.Guard.Check(ip)
+	}
+	if a.limited(ip) {
+		return ErrRateLimited
+	}
+	return nil
+}
+
+// failed records a failure and returns the error to show: the block when
+// this failure locked the IP out, else err.
+func (a *Auth) failed(ip string, err error) error {
+	if a.Guard != nil {
+		if b := a.Guard.Fail(ip, "panel"); b != nil {
+			return b
+		}
+		return err
+	}
+	a.fail(ip)
+	return err
+}
+
+func (a *Auth) succeeded(ip string) {
+	if a.Guard != nil {
+		a.Guard.Success(ip)
+	}
 }
 
 func (a *Auth) limited(ip string) bool {

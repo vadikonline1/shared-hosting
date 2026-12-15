@@ -178,6 +178,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /settings/update", adminOnly(s.checkUpdate))
 	authed.HandleFunc("GET /firewall", adminOnly(s.firewallPage))
 	authed.HandleFunc("POST /firewall", adminOnly(s.firewallAdd))
+	authed.HandleFunc("POST /firewall/unban", adminOnly(s.unbanIP))
 	authed.HandleFunc("POST /firewall/{id}/delete", adminOnly(s.firewallDelete))
 	authed.HandleFunc("GET /account", s.accountPage)
 	authed.HandleFunc("GET /account/totp.png", s.totpQR)

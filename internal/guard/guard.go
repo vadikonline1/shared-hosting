@@ -1,0 +1,127 @@
+// Package guard stops password guessing on the panel login and on SFTP.
+//
+// Failures are counted per client IP in the panel database, so a restart
+// does not reset them:
+//
+//   - 3 failures within 10 minutes lock the IP out for 10 minutes;
+//   - 10 failures within an hour ban it permanently: logins are refused and
+//     the firewall drops all its traffic (until an admin removes the ban in
+//     panel → Firewall, or with "hpanel unban <ip>").
+//
+// Exempt addresses (loopback and the IPs allowed in the firewall, i.e. the
+// admins' own) are only ever locked for 10 minutes, never banned, so an
+// admin cannot lock themselves out of the server.
+package guard
+
+import (
+	"fmt"
+	"log"
+	"net/netip"
+	"time"
+
+	"github.com/vadikonline1/shared-hosting/internal/store"
+)
+
+const (
+	ShortWindow = 10 * time.Minute
+	ShortMax    = 3
+	LockFor     = 10 * time.Minute
+	LongWindow  = time.Hour
+	LongMax     = 10
+)
+
+type Guard struct {
+	Store *store.Store
+	// Exempt reports addresses that may be locked but never banned.
+	Exempt func(ip netip.Addr) bool
+	// OnBan runs after a permanent ban (rewrite the firewall rules).
+	OnBan func()
+	Now   func() time.Time
+}
+
+func (g *Guard) now() time.Time {
+	if g.Now != nil {
+		return g.Now()
+	}
+	return time.Now()
+}
+
+// Blocked is returned while an IP is locked or banned.
+type Blocked struct {
+	Until time.Time // zero = permanent
+}
+
+func (b *Blocked) Error() string {
+	if b.Until.IsZero() {
+		return "acces blocat permanent pentru acest IP după prea multe încercări greșite; cere administratorului deblocarea"
+	}
+	m := int(time.Until(b.Until).Round(time.Minute).Minutes())
+	if m < 1 {
+		m = 1
+	}
+	return fmt.Sprintf("prea multe încercări greșite: încearcă din nou peste %d minute", m)
+}
+
+// Check returns a *Blocked error when ip may not try to log in now.
+func (g *Guard) Check(ip string) error {
+	b, err := g.Store.IPBanOf(ip)
+	if err != nil {
+		log.Printf("guard: %v", err)
+		return nil
+	}
+	if b == nil {
+		return nil
+	}
+	if b.Permanent() || b.Until.After(g.now()) {
+		return &Blocked{Until: b.Until}
+	}
+	return nil
+}
+
+// Fail records a failed login and locks or bans the IP when it crossed a
+// limit. It returns the resulting block, if any.
+func (g *Guard) Fail(ip, service string) error {
+	now := g.now()
+	if err := g.Store.AddAuthFailure(ip, service, now); err != nil {
+		log.Printf("guard: %v", err)
+		return nil
+	}
+	_ = g.Store.PruneAuthFailures(now.Add(-2 * LongWindow))
+	hour, _ := g.Store.CountAuthFailures(ip, now.Add(-LongWindow))
+	if hour >= LongMax && !g.exempt(ip) {
+		if err := g.Store.BanIP(ip, time.Time{}, fmt.Sprintf("%d încercări greșite într-o oră (%s)", hour, service)); err != nil {
+			log.Printf("guard: %v", err)
+			return nil
+		}
+		log.Printf("guard: %s blocat permanent (%d eșecuri într-o oră, %s)", ip, hour, service)
+		if g.OnBan != nil {
+			g.OnBan()
+		}
+		return &Blocked{}
+	}
+	short, _ := g.Store.CountAuthFailures(ip, now.Add(-ShortWindow))
+	if short >= ShortMax {
+		until := now.Add(LockFor)
+		if err := g.Store.BanIP(ip, until, fmt.Sprintf("%d încercări greșite în 10 minute (%s)", short, service)); err != nil {
+			log.Printf("guard: %v", err)
+			return nil
+		}
+		return &Blocked{Until: until}
+	}
+	return nil
+}
+
+// Success forgets the failures of ip after a correct login.
+func (g *Guard) Success(ip string) { _ = g.Store.ClearAuthFailures(ip) }
+
+func (g *Guard) exempt(ip string) bool {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	a = a.Unmap()
+	if a.IsLoopback() {
+		return true
+	}
+	return g.Exempt != nil && g.Exempt(a)
+}

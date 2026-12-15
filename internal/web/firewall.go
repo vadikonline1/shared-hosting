@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -27,7 +28,9 @@ func (s *Server) firewallPage(w http.ResponseWriter, r *http.Request) {
 	if berr != nil {
 		baseErr = berr.Error()
 	}
+	bans, _ := s.Store.IPBans(time.Now())
 	s.render(w, r, "firewall", "Firewall", map[string]any{
+		"Bans": bans,
 		"Base": base, "BaseErr": baseErr, "Rules": rules, "MyIP": clientIP(r),
 		"Status":    firewall.ReadStatus(s.FirewallStatus),
 		"PublicTCP": joinInts(base.PublicTCP), "PublicUDP": joinInts(base.PublicUDP),
@@ -110,5 +113,60 @@ func SyncFirewallRules(st *store.Store, path string) error {
 	for _, r := range list {
 		rules = append(rules, firewall.Rule{Port: r.Port, Proto: r.Proto, Source: r.Source})
 	}
+	// Permanently banned addresses (brute force, see package guard).
+	bans, err := st.IPBans(time.Now())
+	if err != nil {
+		return err
+	}
+	for _, b := range bans {
+		if b.Permanent() {
+			rules = append(rules, firewall.Rule{Source: b.IP, Drop: true})
+		}
+	}
 	return firewall.WriteRules(path, rules)
+}
+
+// SyncFirewall writes the rules and asks root to apply them (also used by
+// the login guard after a permanent ban).
+func SyncFirewall(st *store.Store, rulesPath, trigger string) error {
+	if rulesPath == "" {
+		return nil
+	}
+	if err := SyncFirewallRules(st, rulesPath); err != nil {
+		return err
+	}
+	if trigger == "" {
+		return nil
+	}
+	return os.WriteFile(trigger, []byte(time.Now().UTC().Format(time.RFC3339Nano)+"\n"), 0o640)
+}
+
+// FirewallAllows reports whether ip is in a firewall rule restricted to
+// specific sources (the admins' addresses): those are never banned.
+func FirewallAllows(st *store.Store, ip netip.Addr) bool {
+	list, err := st.FirewallRules()
+	if err != nil {
+		return false
+	}
+	for _, r := range list {
+		if r.Source == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(r.Source); err == nil && p.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) unbanIP(w http.ResponseWriter, r *http.Request) {
+	ip := strings.TrimSpace(r.FormValue("ip"))
+	a, err := netip.ParseAddr(ip)
+	if err == nil {
+		err = s.Store.UnbanIP(a.String())
+	}
+	if err == nil && s.FirewallRules != "" {
+		err = s.syncFirewall()
+	}
+	back(w, r, "/firewall#bans", err, "IP deblocat: "+ip)
 }
