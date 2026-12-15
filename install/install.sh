@@ -456,8 +456,10 @@ log "Pornire"
 rm -rf /tmp/lshttpd   # recreated by OLS for the new worker user
 systemctl enable lsws
 systemctl restart lsws
-systemctl enable --now hpanel
-systemctl enable --now hpanel-cron
+systemctl enable hpanel
+systemctl restart hpanel   # also picks up a new binary when the installer is re-run to update
+systemctl enable hpanel-cron
+systemctl restart hpanel-cron
 sleep 2
 systemctl --no-pager --lines=0 status hpanel || die "hpanel nu a pornit: journalctl -u hpanel"
 
