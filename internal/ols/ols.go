@@ -40,6 +40,10 @@ type Site struct {
 	PHPBinary string
 	// DisableFunctions is a validated comma list for disable_functions.
 	DisableFunctions string
+	// Suspended sites serve only the suspended page (Renderer.SuspendedDir).
+	Suspended bool
+	// Restart is bumped to start a fresh lsphp process.
+	Restart int
 }
 
 // PHPKey changes with the site's PHP binary and settings. It is part of the
@@ -47,7 +51,7 @@ type Site struct {
 // restart, so a new socket makes OLS start a fresh process with the new
 // version and php.ini values (the old one exits when idle).
 func (s Site) PHPKey() string {
-	h := sha256.Sum256([]byte(s.PHPBinary + "\x00" + s.DisableFunctions))
+	h := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d", s.PHPBinary, s.DisableFunctions, s.Restart)))
 	return hex.EncodeToString(h[:4])
 }
 
@@ -69,6 +73,10 @@ type Renderer struct {
 	WebmailRoot string
 	WebmailData string
 	WebmailUser string
+
+	// SuspendedDir holds the page served for suspended sites (written by
+	// the panel, readable by the OLS workers).
+	SuspendedDir string
 }
 
 // WebmailOn reports whether Roundcube is installed.
@@ -226,7 +234,11 @@ func (r *Renderer) RenderAll(sites []Site) error {
 			log.Printf("ols: %s: certificat lipsă, site-ul rămâne pe HTTP", s.Domain)
 			s.SSL = false
 		}
-		if err := r.writeVHost(vdir, name, siteTpl, map[string]any{
+		tpl := siteTpl
+		if s.Suspended {
+			tpl = suspendedTpl
+		}
+		if err := r.writeVHost(vdir, name, tpl, map[string]any{
 			"R": r, "S": s, "Root": r.SiteRoot(s.Domain), "Cert": cert, "Key": key,
 		}, want); err != nil {
 			return err
@@ -271,6 +283,18 @@ func (r *Renderer) RenderAll(sites []Site) error {
 				httpMaps = append(httpMaps, mapping{wname, WebmailHost(s.Domain)})
 				httpsMaps = append(httpsMaps, mapping{wname, WebmailHost(s.Domain)})
 			}
+		}
+	}
+
+	for _, st := range sites {
+		if st.Suspended {
+			if r.SuspendedDir == "" {
+				return fmt.Errorf("%s: lipsește directorul paginii de suspendare", st.Domain)
+			}
+			if err := r.WriteSuspendedPage(); err != nil {
+				return err
+			}
+			break
 		}
 	}
 
@@ -583,3 +607,84 @@ vhssl {
   certChain               1
 }
 `))
+
+var suspendedTpl = template.Must(template.New("suspended").Funcs(funcs).Parse(`# hpanel: {{.S.Domain}} (suspendat)
+docRoot                   {{.R.SuspendedDir}}
+enableGzip                1
+
+index {
+  useServer               0
+  indexFiles              index.html
+}
+` + acmeContext + `
+rewrite {
+  enable                  1
+  autoLoadHtaccess        0
+  rules                   <<<END_rules
+{{- if .S.SSL}}
+RewriteCond %{HTTPS} !on
+RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+{{- end}}
+RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+RewriteCond %{REQUEST_URI} !^/index\.html$
+RewriteRule ^ /index.html [L]
+  END_rules
+}
+{{if .S.SSL}}
+vhssl {
+  keyFile                 {{.Key}}
+  certFile                {{.Cert}}
+  certChain               1
+}
+{{end}}`))
+
+// SuspendedPage is served for every URL of a suspended site.
+const SuspendedPage = `<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Site suspendat temporar</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7fb;--card:#fff;--text:#0f172a;--mute:#64748b;--line:#e2e8f0;--accent:#2563eb}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1120;--card:#111827;--text:#e5e7eb;--mute:#94a3b8;--line:#1f2937;--accent:#60a5fa}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--text);
+font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif}
+main{max-width:520px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:40px 36px;text-align:center;
+box-shadow:0 10px 30px rgba(15,23,42,.08)}
+.icon{width:64px;height:64px;margin:0 auto 20px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+h1{font-size:1.5rem;margin:0 0 8px;letter-spacing:-.01em}
+p{margin:0 0 6px;color:var(--mute)}
+.host{margin-top:22px;padding-top:18px;border-top:1px solid var(--line);font-size:.875rem;color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<div class="icon" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg></div>
+<h1>Site suspendat temporar</h1>
+<p>Acest site nu este disponibil în acest moment.</p>
+<p>Vă rugăm să reveniți puțin mai târziu.</p>
+<div class="host" id="h"></div>
+</main>
+<script>document.getElementById("h").textContent=location.hostname</script>
+</body>
+</html>
+`
+
+// WriteSuspendedPage makes sure the suspended page is in place.
+func (r *Renderer) WriteSuspendedPage() error {
+	if r.SuspendedDir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(r.SuspendedDir, 0o750); err != nil {
+		return err
+	}
+	p := filepath.Join(r.SuspendedDir, "index.html")
+	if b, err := os.ReadFile(p); err == nil && string(b) == SuspendedPage {
+		return nil
+	}
+	return writeAtomic(p, []byte(SuspendedPage))
+}

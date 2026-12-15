@@ -122,6 +122,29 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Site creat: "+site.Domain)
 }
 
+func (s *Server) siteSuspend(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	on := r.FormValue("on") == "1"
+	err := s.Sites.Suspend(r.Context(), site.ID, on)
+	msg := site.Domain + " a pornit din nou"
+	if on {
+		msg = site.Domain + " e oprit: vizitatorii văd pagina „suspendat temporar”"
+	}
+	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, msg)
+}
+
+func (s *Server) siteRestart(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	err := s.Sites.Restart(r.Context(), site.ID)
+	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, site.Domain+" a fost repornit")
+}
+
 func (s *Server) siteWildcard(w http.ResponseWriter, r *http.Request) {
 	site, ok := s.siteFromPath(w, r)
 	if !ok {

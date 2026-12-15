@@ -24,7 +24,11 @@ type Site struct {
 	DisableFunctions string
 	// Wildcard: the site also answers on *.<domain>, with a wildcard
 	// certificate (DNS-01 through Cloudflare).
-	Wildcard   bool
+	Wildcard bool
+	// Suspended: the site serves only the "temporarily suspended" page.
+	Suspended bool
+	// RestartGen changes on every restart (new lsphp process).
+	RestartGen int
 	PanelAlias bool // serve the panel at panel.<domain> and admin.<domain>
 	SSL        bool
 	CreatedAt  time.Time
@@ -194,6 +198,8 @@ func migrate(db *sql.DB) error {
 		"cf_proxied":        "INTEGER NOT NULL DEFAULT 0",
 		"disable_functions": "TEXT NOT NULL DEFAULT ''",
 		"wildcard":          "INTEGER NOT NULL DEFAULT 0",
+		"suspended":         "INTEGER NOT NULL DEFAULT 0",
+		"restart_gen":       "INTEGER NOT NULL DEFAULT 0",
 	}); err != nil {
 		return err
 	}
@@ -285,7 +291,7 @@ func (s *Store) DeleteSession(tokenHash string) error {
 
 // --- sites ---
 
-const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard`
+const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen`
 
 type scanner interface{ Scan(...any) error }
 
@@ -293,7 +299,7 @@ func scanSite(r scanner) (*Site, error) {
 	var st Site
 	var created int64
 	err := r.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created,
-		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard)
+		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen)
 	if err != nil {
 		return nil, err
 	}
@@ -347,6 +353,16 @@ func (s *Store) SlugTaken(slug string) (bool, error) {
 // SetSitePHP changes a PHP site's version and disable_functions.
 func (s *Store) SetSitePHP(id int64, version, disable string) error {
 	_, err := s.db.Exec(`UPDATE sites SET php_version=?, disable_functions=? WHERE id=?`, version, disable, id)
+	return err
+}
+
+func (s *Store) SetSiteSuspended(id int64, on bool) error {
+	_, err := s.db.Exec(`UPDATE sites SET suspended=? WHERE id=?`, on, id)
+	return err
+}
+
+func (s *Store) BumpSiteRestart(id int64) error {
+	_, err := s.db.Exec(`UPDATE sites SET restart_gen=restart_gen+1 WHERE id=?`, id)
 	return err
 }
 

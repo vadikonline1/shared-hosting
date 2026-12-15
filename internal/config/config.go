@@ -110,6 +110,9 @@ type OLSConfig struct {
 	// DefaultCert/DefaultKey is the self-signed fallback certificate.
 	DefaultCert string `json:"default_cert"`
 	DefaultKey  string `json:"default_key"`
+	// SuspendedDir holds the page of suspended sites (readable by the OLS
+	// workers). Empty: <challenge_dir>/../../../suspended.
+	SuspendedDir string `json:"suspended_dir"`
 }
 
 type PHPConfig struct {

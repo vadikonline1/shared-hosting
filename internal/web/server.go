@@ -95,9 +95,9 @@ var funcs = template.FuncMap{
 		}
 		return fmt.Sprintf("%d B", n)
 	},
-	"mode": func(m fs.FileMode) string { return fmt.Sprintf("%04o", uint32(m.Perm())) },
-	"time": func(t time.Time) string { return t.Format("2006-01-02 15:04") },
-	"list": func(v ...string) []string { return v },
+	"mode":      func(m fs.FileMode) string { return fmt.Sprintf("%04o", uint32(m.Perm())) },
+	"time":      func(t time.Time) string { return t.Format("2006-01-02 15:04") },
+	"list":      func(v ...string) []string { return v },
 	"hasPrefix": strings.HasPrefix,
 	"uptime":    sysinfo.Uptime,
 	// initial is the first letter of a name, upper-cased, for avatars.
@@ -151,6 +151,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /sites/{id}", s.site)
 	authed.HandleFunc("POST /sites/{id}/php", adminOnly(s.sitePHP))
 	authed.HandleFunc("POST /sites/{id}/wildcard", adminOnly(s.siteWildcard))
+	authed.HandleFunc("POST /sites/{id}/suspend", s.siteSuspend)
+	authed.HandleFunc("POST /sites/{id}/restart", s.siteRestart)
 	authed.HandleFunc("POST /sites/{id}/delete", adminOnly(s.deleteSite))
 	authed.HandleFunc("POST /sites/{id}/ssl", s.siteSSL)
 	authed.HandleFunc("POST /sites/{id}/db", s.createDB)

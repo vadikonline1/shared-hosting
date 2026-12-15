@@ -210,3 +210,32 @@ func TestValidateServerProcessor(t *testing.T) {
 		t.Errorf("server-level processor rejected: %v", err)
 	}
 }
+
+func TestRenderSuspended(t *testing.T) {
+	r := newRenderer(t)
+	r.SuspendedDir = filepath.Join(t.TempDir(), "suspended")
+	sites := []Site{{Domain: "a.ro", Slug: "a_ro", Kind: "php", Suspended: true}}
+	if err := r.RenderAll(sites); err != nil {
+		t.Fatal(err)
+	}
+	vh := read(t, filepath.Join(r.ConfDir, "vhosts", "site_a_ro.conf"))
+	for _, want := range []string{"docRoot                   " + r.SuspendedDir, "RewriteRule ^ /index.html [L]", "autoLoadHtaccess        0"} {
+		if !strings.Contains(vh, want) {
+			t.Errorf("suspended vhost lacks %q", want)
+		}
+	}
+	if strings.Contains(vh, "lsphp") {
+		t.Error("suspended site still runs PHP")
+	}
+	if !strings.Contains(read(t, filepath.Join(r.SuspendedDir, "index.html")), "Site suspendat temporar") {
+		t.Error("suspended page missing")
+	}
+
+	// Restart changes the LSAPI socket (fresh lsphp process).
+	a := Site{Domain: "a.ro", Slug: "a_ro", Kind: "php"}
+	b := a
+	b.Restart = 1
+	if a.PHPKey() == b.PHPKey() {
+		t.Error("restart does not change the PHP key")
+	}
+}
