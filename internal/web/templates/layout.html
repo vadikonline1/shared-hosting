@@ -12,8 +12,10 @@
 <header>
   <a class="brand" href="/">hpanel</a>
   <a href="/">Site-uri</a>
-  <a href="/backups">Backup</a>
+  {{if .Admin}}<a href="/backups">Backup</a>
   <a href="/settings">Setări</a>
+  <a href="/users">Utilizatori</a>{{end}}
+  <a href="/account">{{.User}}</a>
   <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost" style="color:#fff">Ieșire</button></form>
 </header>
 {{end}}

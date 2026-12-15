@@ -126,6 +126,18 @@ CREATE TABLE IF NOT EXISTS mail_aliases (
   dest TEXT NOT NULL,
   UNIQUE(site_id, local)
 );
+CREATE TABLE IF NOT EXISTS user_sites (
+  user_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, site_id)
+);
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  username TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  action TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -156,7 +168,7 @@ func Open(path string) (*Store, error) {
 
 // migrate adds columns introduced after the first release.
 func migrate(db *sql.DB) error {
-	cols := map[string]string{
+	if err := addColumns(db, "sites", map[string]string{
 		"upstream":       "TEXT NOT NULL DEFAULT ''",
 		"image":          "TEXT NOT NULL DEFAULT ''",
 		"cmd":            "TEXT NOT NULL DEFAULT ''",
@@ -166,9 +178,21 @@ func migrate(db *sql.DB) error {
 		"mount_path":     "TEXT NOT NULL DEFAULT ''",
 		"cf_zone":        "TEXT NOT NULL DEFAULT ''",
 		"cf_proxied":     "INTEGER NOT NULL DEFAULT 0",
+	}); err != nil {
+		return err
 	}
+	return addColumns(db, "admins", map[string]string{
+		"role":         "TEXT NOT NULL DEFAULT 'admin'",
+		"totp_secret":  "TEXT NOT NULL DEFAULT ''",
+		"totp_pending": "TEXT NOT NULL DEFAULT ''",
+		"totp_last":    "INTEGER NOT NULL DEFAULT 0",
+		"recovery":     "TEXT NOT NULL DEFAULT ''",
+	})
+}
+
+func addColumns(db *sql.DB, table string, cols map[string]string) error {
 	have := map[string]bool{}
-	rows, err := db.Query(`PRAGMA table_info(sites)`)
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
 	if err != nil {
 		return err
 	}
@@ -185,7 +209,7 @@ func migrate(db *sql.DB) error {
 	rows.Close()
 	for name, def := range cols {
 		if !have[name] {
-			if _, err := db.Exec(`ALTER TABLE sites ADD COLUMN ` + name + ` ` + def); err != nil {
+			if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + name + ` ` + def); err != nil {
 				return err
 			}
 		}
@@ -211,18 +235,16 @@ func (s *Store) Close() error { return s.db.Close() }
 
 // --- admins & sessions ---
 
+// CreateAdmin creates an admin or, for an existing user, resets the
+// password, makes it an admin and turns 2FA off (the CLI recovery path).
 func (s *Store) CreateAdmin(username, hash string) error {
-	_, err := s.db.Exec(`INSERT INTO admins(username, password_hash) VALUES(?, ?)
-		ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash`, username, hash)
-	return err
-}
-
-func (s *Store) AdminByName(username string) (id int64, hash string, err error) {
-	err = s.db.QueryRow(`SELECT id, password_hash FROM admins WHERE username=?`, username).Scan(&id, &hash)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = ErrNotFound
+	_, err := s.db.Exec(`INSERT INTO admins(username, password_hash, role) VALUES(?, ?, 'admin')
+		ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash, role='admin',
+		totp_secret='', totp_pending='', recovery=''`, username, hash)
+	if err == nil {
+		_, err = s.db.Exec(`DELETE FROM sessions WHERE admin_id=(SELECT id FROM admins WHERE username=?)`, username)
 	}
-	return
+	return err
 }
 
 func (s *Store) CreateSession(tokenHash string, adminID int64, csrf string, exp time.Time) error {

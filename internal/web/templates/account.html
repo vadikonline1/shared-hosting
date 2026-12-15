@@ -1,0 +1,41 @@
+{{define "content"}}
+{{$u := .Data.U}}
+<h1>Contul meu: {{$u.Name}}</h1>
+<div class="card">
+  <h2>Parolă</h2>
+  <form method="post" action="/account/password" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="current" type="password" placeholder="parola actuală" autocomplete="current-password" required>
+    <input name="new" type="password" placeholder="parola nouă (min. 10)" autocomplete="new-password" required>
+    <button>Schimbă parola</button>
+  </form>
+</div>
+<div class="card" id="2fa">
+  <h2>Autentificare în doi pași (TOTP)</h2>
+  {{if .Data.RecoveryCodes}}
+  <p><strong>Coduri de rezervă</strong> (fiecare merge o singură dată, dacă pierzi telefonul). Nu vor mai fi afișate:</p>
+  <pre>{{range .Data.RecoveryCodes}}{{.}}
+{{end}}</pre>
+  {{end}}
+  {{if $u.TOTPSecret}}
+  <p><span class="badge on">activă</span> Coduri de rezervă rămase: {{.Data.RecoveryLeft}}.</p>
+  <form method="post" action="/account/totp-disable" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="current" type="password" placeholder="parola actuală" autocomplete="current-password" required>
+    <button class="danger">Dezactivează</button>
+  </form>
+  {{else if $u.TOTPPending}}
+  <p>Scanează codul cu Google Authenticator, Aegis, 1Password sau altă aplicație TOTP, apoi introdu codul afișat.</p>
+  <p><img src="/account/totp.png" alt="cod QR" width="246"></p>
+  <p class="mute">Sau introdu manual cheia: <code>{{$u.TOTPPending}}</code></p>
+  <form method="post" action="/account/totp-confirm" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="code" placeholder="cod din aplicație" inputmode="numeric" autocomplete="one-time-code" required>
+    <button>Confirmă și activează</button>
+  </form>
+  {{else}}
+  <p class="mute">La autentificare se cere, pe lângă parolă, un cod din aplicația de pe telefon.</p>
+  <form method="post" action="/account/totp-start"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Configurează</button></form>
+  {{end}}
+</div>
+{{end}}

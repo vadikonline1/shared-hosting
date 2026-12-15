@@ -1,9 +1,10 @@
 // Package dbm creates and drops MariaDB databases and users.
 //
-// The panel connects as the MariaDB account "hpanel", which the installer
-// creates with ALL PRIVILEGES ... WITH GRANT OPTION. That is a database
-// superuser, not an operating-system root: it cannot touch files or run
-// programs outside MariaDB.
+// The panel connects as the MariaDB account "hpanel". The installer grants
+// it database-level privileges on every database (WITH GRANT OPTION, to
+// give each site its own user), CREATE USER and SET USER, and revokes FILE,
+// SUPER and the other server-level ones: it cannot read or write files,
+// stop the server or change global settings.
 package dbm
 
 import (

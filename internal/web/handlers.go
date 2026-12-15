@@ -30,13 +30,43 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "login", "Autentificare", nil, "", "")
 }
 
+const pendingCookie = "hpanel_2fa"
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	token, err := s.Auth.Login(clientIP(r), r.FormValue("username"), r.FormValue("password"))
+	token, pending, err := s.Auth.Login(clientIP(r), r.FormValue("username"), r.FormValue("password"))
 	if err != nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		s.render(w, r, "login", "Autentificare", nil, "", err.Error())
 		return
 	}
+	if pending != "" {
+		http.SetCookie(w, &http.Cookie{
+			Name: pendingCookie, Value: pending, Path: "/login", HttpOnly: true,
+			Secure: s.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 300,
+		})
+		s.render(w, r, "login2fa", "Cod de verificare", nil, "", "")
+		return
+	}
+	s.startSession(w, r, token)
+}
+
+func (s *Server) login2FA(w http.ResponseWriter, r *http.Request) {
+	c, _ := r.Cookie(pendingCookie)
+	if c == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	token, err := s.Auth.CompleteTOTP(clientIP(r), c.Value, r.FormValue("code"))
+	if err != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		s.render(w, r, "login2fa", "Cod de verificare", nil, "", err.Error())
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: pendingCookie, Value: "", Path: "/login", MaxAge: -1})
+	s.startSession(w, r, token)
+}
+
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name: auth.CookieName, Value: token, Path: "/", HttpOnly: true,
 		Secure: s.Secure, SameSite: http.SameSiteStrictMode, MaxAge: int(auth.SessionTTL.Seconds()),
@@ -59,6 +89,15 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
+	}
+	if u := user(r); !u.IsAdmin() {
+		var mine []store.Site
+		for _, st := range list {
+			if s.Store.CanAccess(u.ID, st.ID) {
+				mine = append(mine, st)
+			}
+		}
+		list = mine
 	}
 	s.render(w, r, "dashboard", "Site-uri", map[string]any{
 		"Sites": list, "PHP": s.PHP, "PanelCert": s.Sites.OLS.PanelHasCert(),

@@ -1,0 +1,55 @@
+{{define "content"}}
+<h1>Utilizatori</h1>
+<div class="card">
+  <p class="mute"><strong>Administrator</strong>: acces complet. <strong>Client</strong>: vede și administrează doar site-urile bifate (fișiere, baze de date, e-mail, cron, SFTP, backup); nu poate crea sau șterge site-uri și nu vede setările serverului.</p>
+  <table>
+    <tr><th>Utilizator</th><th>Rol</th><th>2FA</th><th>Site-uri</th><th></th></tr>
+    {{range $u := .Data.Users}}
+    <tr><td><code>{{$u.Name}}</code></td><td>{{if $u.IsAdmin}}administrator{{else}}client{{end}}</td>
+      <td>{{if $u.TOTPSecret}}<span class="badge on">activ</span>{{else}}<span class="badge">nu</span>{{end}}</td>
+      <td>{{if $u.IsAdmin}}<span class="mute">toate</span>{{else}}{{range $.Data.Sites}}{{if index $u.Sites .ID}}{{.Domain}} {{end}}{{end}}{{end}}</td>
+      <td>
+        <details><summary>Modifică</summary>
+          <form method="post" action="/users/{{$u.ID}}/password" class="row">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input name="password" type="password" placeholder="parolă nouă (min. 10)" autocomplete="new-password" required>
+            <button>Setează parola</button>
+          </form>
+          {{if not $u.IsAdmin}}
+          <form method="post" action="/users/{{$u.ID}}/sites" class="stack">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <div>{{range $.Data.Sites}}<label style="margin-right:1rem"><input type="checkbox" name="sites" value="{{.ID}}" {{if index $u.Sites .ID}}checked{{end}}> {{.Domain}}</label>{{end}}</div>
+            <div><button>Salvează site-urile</button></div>
+          </form>
+          {{end}}
+          {{if $u.TOTPSecret}}<form method="post" action="/users/{{$u.ID}}/reset2fa" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost">Dezactivează 2FA (telefon pierdut)</button></form>{{end}}
+          {{if ne $u.ID $.Data.Me}}<form method="post" action="/users/{{$u.ID}}/delete" class="inline" data-confirm="Ștergi utilizatorul {{$u.Name}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Șterge</button></form>{{end}}
+        </details>
+      </td></tr>
+    {{end}}
+  </table>
+</div>
+<div class="card">
+  <h2>Utilizator nou</h2>
+  <form method="post" action="/users" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="row">
+      <input name="username" placeholder="nume (ex. ion)" required>
+      <input name="password" type="password" placeholder="parolă (min. 10)" autocomplete="new-password" required>
+      <select name="role"><option value="client">client</option><option value="admin">administrator</option></select>
+    </div>
+    <div class="mute">Site-uri (pentru client):</div>
+    <div>{{range .Data.Sites}}<label style="margin-right:1rem"><input type="checkbox" name="sites" value="{{.ID}}"> {{.Domain}}</label>{{end}}</div>
+    <div><button>Creează</button></div>
+  </form>
+</div>
+<div class="card">
+  <h2>Jurnal de acțiuni</h2>
+  <p class="mute">Ultimele 200 de modificări (cine, de unde, ce). Valorile din formulare, inclusiv parolele, nu se salvează.</p>
+  <table>
+    <tr><th>Când</th><th>Utilizator</th><th>IP</th><th>Acțiune</th></tr>
+    {{range .Data.Audit}}<tr><td class="mute">{{time .At}}</td><td>{{.User}}</td><td>{{.IP}}</td><td><code>{{.Action}}</code></td></tr>
+    {{else}}<tr><td colspan="4" class="mute">Nimic încă.</td></tr>{{end}}
+  </table>
+</div>
+{{end}}

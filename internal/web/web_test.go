@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/backup"
@@ -150,6 +151,7 @@ esac
 `
 
 type env struct {
+	srv      *Server
 	mailDir  string
 	vmail    string
 	cronFile string
@@ -203,6 +205,7 @@ func newEnv(t *testing.T) *env {
 		DNS:  func(string) sites.DNSProvider { return e.dns },
 		Mail: &mail.Dir{Path: e.mailDir, VmailDir: e.vmail, ReloadTrigger: filepath.Join(d, "mail-reload")}, MailHost: "panel.host.ro"}
 	s := &Server{Auth: auth.New(st), Sites: m, Store: st, PanelHost: "panel.host.ro", PHP: "8.5", SFTPListen: ":2222"}
+	e.srv = s
 	h, err := s.Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -610,5 +613,157 @@ func TestMail(t *testing.T) {
 		if strings.Contains(k, "posta.ro") {
 			t.Fatalf("DNS left: %s", k)
 		}
+	}
+}
+
+// as returns a client with its own cookies, for a second user.
+func (e *env) as() *env {
+	o := *e
+	jar, _ := cookiejar.New(nil)
+	o.c = &http.Client{Jar: jar}
+	o.csrf = ""
+	return &o
+}
+
+var secretRe = regexp.MustCompile(`cheia: <code>([A-Z2-7]+)</code>`)
+var recoveryRe = regexp.MustCompile(`(?s)<pre>(.*?)</pre>`)
+
+func TestUsersRolesAnd2FA(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	e.post("/sites", url.Values{"domain": {"al-meu.ro"}, "kind": {"php"}})
+	e.post("/sites", url.Values{"domain": {"strain.ro"}, "kind": {"php"}})
+	e.get("/users")
+	if _, body := e.post("/users", url.Values{"username": {"ion"}, "password": {"parola-ion-123"}, "role": {"client"}, "sites": {"1"}}); !strings.Contains(body, "Utilizator creat: ion") {
+		t.Fatalf("create user: %s", body)
+	}
+	if _, body := e.post("/users", url.Values{"username": {"Ion Rău"}, "password": {"parola-ion-123"}, "role": {"client"}}); !strings.Contains(body, "invalid") {
+		t.Fatal("bad username accepted")
+	}
+
+	ion := e.as()
+	if code, body := ion.post("/login", url.Values{"username": {"ion"}, "password": {"parola-ion-123"}}); code != 200 || !strings.Contains(body, "al-meu.ro") || strings.Contains(body, "strain.ro") || strings.Contains(body, "Site nou") {
+		t.Fatalf("client dashboard: %d %s", code, body)
+	}
+	if code, _ := ion.get("/sites/2"); code != 404 {
+		t.Fatalf("other site visible to client: %d", code)
+	}
+	if code, _ := ion.get("/sites/2/files"); code != 404 {
+		t.Fatalf("other site files visible: %d", code)
+	}
+	_, body := ion.get("/sites/1")
+	if strings.Contains(body, "Șterge definitiv") || strings.Contains(body, "/mail/enable\"") || strings.Contains(body, "/sites/1/dns\"") {
+		t.Fatal("client sees admin-only actions")
+	}
+	for _, p := range []string{"/sites", "/sites/1/delete", "/sites/1/dns", "/settings", "/users", "/backups/schedule", "/sites/1/mail/enable", "/panel/ssl"} {
+		if code, _ := ion.post(p, url.Values{"domain": {"x.ro"}, "kind": {"php"}, "confirm": {"al-meu.ro"}}); code != 403 {
+			t.Errorf("client POST %s: %d", p, code)
+		}
+	}
+	for _, p := range []string{"/settings", "/users", "/backups"} {
+		if code, _ := ion.get(p); code != 403 {
+			t.Errorf("client GET %s: %d", p, code)
+		}
+	}
+	ion.get("/sites/1")
+	if _, body := ion.post("/sites/1/db", url.Values{"name": {"blog"}}); !strings.Contains(body, "al_meu_ro_blog") {
+		t.Fatalf("client cannot manage own site: %s", body)
+	}
+	if _, err := os.Stat(filepath.Join(e.root, "al-meu.ro")); err != nil {
+		t.Fatal("site gone")
+	}
+
+	// 2FA for ion.
+	ion.get("/account")
+	_, body = ion.post("/account/totp-start", url.Values{})
+	m := secretRe.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no secret shown: %s", body)
+	}
+	secret := m[1]
+	if resp, err := ion.c.Get(ion.url + "/account/totp.png"); err != nil || resp.Header.Get("Content-Type") != "image/png" {
+		t.Fatal("no QR image")
+	}
+	t0 := time.Now()
+	timeNow = func() time.Time { return t0 }
+	defer func() { timeNow = time.Now }()
+	if _, body := ion.post("/account/totp-confirm", url.Values{"code": {"000000"}}); !strings.Contains(body, "cod greșit") {
+		t.Fatalf("bad code accepted: %s", body)
+	}
+	_, body = ion.post("/account/totp-confirm", url.Values{"code": {auth.TOTPCode(secret, t0)}})
+	rm := recoveryRe.FindStringSubmatch(body)
+	if !strings.Contains(body, "doi pași e activă") || rm == nil {
+		t.Fatalf("confirm: %s", body)
+	}
+	recovery := strings.Fields(rm[1])
+	if len(recovery) != 8 {
+		t.Fatalf("recovery codes: %v", recovery)
+	}
+
+	// Log in again: password alone is not enough.
+	ion2 := e.as()
+	if code, body := ion2.post("/login", url.Values{"username": {"ion"}, "password": {"parola-ion-123"}}); code != 200 || !strings.Contains(body, "aplicația de autentificare") {
+		t.Fatalf("2FA step not shown: %d", code)
+	}
+	if code, _ := ion2.get("/"); code != 200 {
+		t.Fatal()
+	}
+	if _, body := ion2.get("/"); strings.Contains(body, "al-meu.ro") {
+		t.Fatal("logged in without code")
+	}
+	ion2.post("/login", url.Values{"username": {"ion"}, "password": {"parola-ion-123"}})
+	// The code used to confirm cannot be replayed.
+	e.srv.Auth.Now = func() time.Time { return t0 }
+	if code, _ := ion2.post("/login/2fa", url.Values{"code": {auth.TOTPCode(secret, t0)}}); code != 401 {
+		t.Fatalf("replayed code accepted: %d", code)
+	}
+	t1 := t0.Add(30 * time.Second)
+	e.srv.Auth.Now = func() time.Time { return t1 }
+	if code, body := ion2.post("/login/2fa", url.Values{"code": {auth.TOTPCode(secret, t1)}}); code != 200 || !strings.Contains(body, "al-meu.ro") {
+		t.Fatalf("TOTP login: %d", code)
+	}
+	// A recovery code works once.
+	ion3 := e.as()
+	ion3.post("/login", url.Values{"username": {"ion"}, "password": {"parola-ion-123"}})
+	if code, body := ion3.post("/login/2fa", url.Values{"code": {recovery[0]}}); code != 200 || !strings.Contains(body, "al-meu.ro") {
+		t.Fatalf("recovery login: %d", code)
+	}
+	ion4 := e.as()
+	ion4.post("/login", url.Values{"username": {"ion"}, "password": {"parola-ion-123"}})
+	if code, _ := ion4.post("/login/2fa", url.Values{"code": {recovery[0]}}); code != 401 {
+		t.Fatal("recovery code reused")
+	}
+
+	// Admin: audit log, reset 2FA, guard rails.
+	_, body = e.get("/users")
+	for _, want := range []string{"/sites/1/db", "/account/totp-confirm", "ion"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("audit lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "parola-ion-123") {
+		t.Fatal("password in audit")
+	}
+	if _, body := e.post("/users/1/delete", url.Values{}); !strings.Contains(body, "propriul cont") {
+		t.Fatalf("self delete: %s", body)
+	}
+	e.post("/users/2/reset2fa", url.Values{})
+	ion5 := e.as()
+	if code, body := ion5.post("/login", url.Values{"username": {"ion"}, "password": {"parola-ion-123"}}); code != 200 || !strings.Contains(body, "al-meu.ro") {
+		t.Fatalf("login after 2FA reset: %d", code)
+	}
+	// Password change by the user ends other sessions.
+	ion5.get("/account")
+	if _, body := ion5.post("/account/password", url.Values{"current": {"parola-ion-123"}, "new": {"parola-noua-456"}}); !strings.Contains(body, "Parola a fost schimbată") {
+		t.Fatalf("change password: %s", body)
+	}
+	if _, body := ion2.get("/"); strings.Contains(body, "al-meu.ro") {
+		t.Fatal("old session survived password change")
+	}
+	if _, body := ion5.get("/"); !strings.Contains(body, "al-meu.ro") {
+		t.Fatal("current session ended by own password change")
+	}
+	if _, body := e.post("/users/2/delete", url.Values{}); !strings.Contains(body, "a fost șters") {
+		t.Fatalf("delete user: %s", body)
 	}
 }
