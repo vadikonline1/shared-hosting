@@ -115,6 +115,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /panel/ssl", adminOnly(s.panelSSL))
 	authed.HandleFunc("GET /sites/{id}", s.site)
 	authed.HandleFunc("POST /sites/{id}/php", adminOnly(s.sitePHP))
+	authed.HandleFunc("POST /sites/{id}/wildcard", adminOnly(s.siteWildcard))
 	authed.HandleFunc("POST /sites/{id}/delete", adminOnly(s.deleteSite))
 	authed.HandleFunc("POST /sites/{id}/ssl", s.siteSSL)
 	authed.HandleFunc("POST /sites/{id}/db", s.createDB)

@@ -13,13 +13,17 @@
         <label><input type="checkbox" name="hardened" value="1"> recomandat: <code>{{.Data.DisableHardened}}</code></label>
         <div><button>Salvează</button></div>
       </form></details>{{end}}{{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}</td></tr>
-    <tr><th>Gazde</th><td>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.PanelAlias}} · panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}{{end}}</td></tr>
+    <tr><th>Gazde</th><td>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.Wildcard}}, *.{{$s.Domain}}{{end}}{{if $s.PanelAlias}} · panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}{{end}}</td></tr>
     <tr><th>SSL</th><td>
       {{if $s.SSL}}<span class="badge on">activ</span>{{else}}<span class="badge">nu</span>{{end}}
       <form method="post" action="/sites/{{$s.ID}}/ssl" class="inline">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <button class="ghost">{{if $s.SSL}}Reemite{{else}}Emite{{end}} Let's Encrypt</button>
       </form>
+      {{if and .Admin $s.CFZone}}<form method="post" action="/sites/{{$s.ID}}/wildcard" class="inline">
+        <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="{{if $s.Wildcard}}0{{else}}1{{end}}">
+        <button class="ghost">{{if $s.Wildcard}}Oprește *.{{$s.Domain}}{{else}}Wildcard *.{{$s.Domain}}{{end}}</button>
+      </form>{{end}}
       <div class="mute">{{if $s.CFZone}}Validare prin DNS Cloudflare.{{else}}Toate gazdele de mai sus trebuie să aibă DNS spre acest server.{{end}}</div>
     </td></tr>
     <tr><th>DNS</th><td>

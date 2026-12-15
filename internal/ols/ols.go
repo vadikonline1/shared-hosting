@@ -33,6 +33,9 @@ type Site struct {
 	SSL        bool
 	// Upstream is host:port for proxied kinds (proxy/node/docker).
 	Upstream string
+	// Wildcard maps *.<domain> to the site too (exact hosts, such as the
+	// panel aliases, still match first).
+	Wildcard bool
 	// PHPBinary overrides Renderer.PHPBinary (per-site PHP version).
 	PHPBinary string
 	// DisableFunctions is a validated comma list for disable_functions.
@@ -120,7 +123,13 @@ func (r *Renderer) PanelHasCert() bool {
 }
 
 // Hosts returns the hostnames a site answers on.
-func Hosts(s Site) []string { return []string{s.Domain, "www." + s.Domain} }
+func Hosts(s Site) []string {
+	h := []string{s.Domain, "www." + s.Domain}
+	if s.Wildcard {
+		h = append(h, "*."+s.Domain)
+	}
+	return h
+}
 
 // PanelHosts returns the panel alias hostnames of a site.
 func PanelHosts(s Site) []string { return []string{"panel." + s.Domain, "admin." + s.Domain} }

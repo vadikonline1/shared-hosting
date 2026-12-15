@@ -42,7 +42,7 @@ func (m *Manager) PublicIP() string {
 }
 
 func dnsNames(site *store.Site) []string {
-	o := ols.Site{Domain: site.Domain}
+	o := ols.Site{Domain: site.Domain, Wildcard: site.Wildcard}
 	names := ols.Hosts(o)
 	if site.PanelAlias {
 		names = append(names, ols.PanelHosts(o)...)

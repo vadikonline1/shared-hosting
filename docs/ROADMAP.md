@@ -22,7 +22,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Cloudflare: token în Setări, A/AAAA automat, proxy on/off, ștergere doar a înregistrărilor proprii
 - [x] SSL prin DNS-01 Cloudflare pentru site-urile din Cloudflare
 - [x] Loguri: aplicație, erori și acces OLS (vizualizare în panel)
-- [ ] Certificate wildcard (opțiune în UI)
+- [x] Subdomenii și certificate wildcard (`*.<domeniu>`, din pagina site-ului; cere DNS în Cloudflare: înregistrare `*` + certificat DNS-01)
 
 ## Etapa 3: backup, cron, loguri, SFTP
 
