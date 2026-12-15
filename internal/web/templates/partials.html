@@ -89,10 +89,15 @@
     <span class="site-icon"><svg class="i i-lg"><use href="/static/icons.svg#{{template "kindicon" $s}}"/></svg></span>
     <div>
       <h1>{{$s.Domain}}</h1>
-      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if $s.SSL}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}</p>
+      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if $s.SSL}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if $s.Suspended}}<span class="badge warn">oprit</span>{{end}}</p>
     </div>
   </div>
-  <div class="actions"><a class="btn ghost" href="https://{{$s.Domain}}" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#external"/></svg>Deschide site-ul</a></div>
+  <div class="actions">
+    {{if not $s.Suspended}}<form method="post" action="/sites/{{$s.ID}}/restart" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost" title="Pornește din nou procesele site-ului (PHP / container)"><svg><use href="/static/icons.svg#refresh"/></svg>Repornește</button></form>{{end}}
+    <form method="post" action="/sites/{{$s.ID}}/suspend" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="{{if $s.Suspended}}0{{else}}1{{end}}">
+      {{if $s.Suspended}}<button><svg><use href="/static/icons.svg#play"/></svg>Pornește site-ul</button>{{else}}<button class="ghost" title="Vizitatorii văd pagina „suspendat temporar”"><svg><use href="/static/icons.svg#stop"/></svg>Oprește</button>{{end}}</form>
+    <a class="btn ghost" href="https://{{$s.Domain}}" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#external"/></svg>Deschide site-ul</a>
+  </div>
 </div>
 {{end}}
 

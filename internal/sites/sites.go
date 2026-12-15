@@ -82,7 +82,8 @@ func (m *Manager) upstream(s *store.Site) string {
 }
 
 func (m *Manager) toOLS(s store.Site) ols.Site {
-	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard}
+	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard,
+		Suspended: s.Suspended, Restart: s.RestartGen}
 	if s.Kind == "php" {
 		o.PHPBinary = m.phpBinary(s.PHPVersion)
 		if disableOK(s.DisableFunctions) {
@@ -445,6 +446,52 @@ func (m *Manager) IssueSSL(ctx context.Context, id int64) error {
 // SetWildcard turns *.<domain> on or off for a site. Turning it on needs the
 // site in Cloudflare; the wildcard DNS record is published and, when the
 // site already has HTTPS, the certificate is reissued to cover it.
+// Suspend stops a site (only the "suspended temporarily" page is served,
+// an app container is stopped) or starts it again.
+func (m *Manager) Suspend(ctx context.Context, id int64, on bool) error {
+	site, err := m.Store.Site(id)
+	if err != nil {
+		return err
+	}
+	if err := m.Store.SetSiteSuspended(id, on); err != nil {
+		return err
+	}
+	if site.IsApp() && m.Apps != nil {
+		name := containerName(site)
+		if on {
+			if err := m.Apps.Stop(ctx, name); err != nil {
+				log.Printf("%s: oprire container: %v", site.Domain, err)
+			}
+		} else if err := m.Apps.Start(ctx, name); err != nil {
+			return fmt.Errorf("pornire container: %w", err)
+		}
+	}
+	return m.Apply()
+}
+
+// Restart starts a site's processes again: a fresh lsphp for PHP sites, a
+// container restart for apps, a graceful OLS reload for the rest.
+func (m *Manager) Restart(ctx context.Context, id int64) error {
+	site, err := m.Store.Site(id)
+	if err != nil {
+		return err
+	}
+	if site.Suspended {
+		return errors.New("site-ul e oprit: pornește-l mai întâi")
+	}
+	if site.IsApp() && m.Apps != nil {
+		if err := m.Apps.Restart(ctx, containerName(site)); err != nil {
+			return err
+		}
+	}
+	if site.Kind == "php" {
+		if err := m.Store.BumpSiteRestart(id); err != nil {
+			return err
+		}
+	}
+	return m.Apply()
+}
+
 func (m *Manager) SetWildcard(ctx context.Context, id int64, on bool) error {
 	site, err := m.Store.Site(id)
 	if err != nil {

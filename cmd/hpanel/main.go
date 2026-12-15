@@ -158,6 +158,7 @@ func renderer(cfg *config.Config) *ols.Renderer {
 		PHPBinary: cfg.PHP.Binary, DefaultCert: cfg.OLS.DefaultCert, DefaultKey: cfg.OLS.DefaultKey,
 		ReloadTrigger: cfg.OLS.ReloadTrigger,
 		WebmailRoot:   cfg.Webmail.Root, WebmailData: cfg.Webmail.Data, WebmailUser: cfg.Webmail.User,
+		SuspendedDir: suspendedDir(cfg),
 	}
 }
 
@@ -376,4 +377,17 @@ func lswsDir(phpBin string) string {
 		return ""
 	}
 	return filepath.Dir(filepath.Dir(filepath.Dir(phpBin)))
+}
+
+// suspendedDir is where the "suspended temporarily" page lives: next to the
+// ACME challenge dir (/srv/hpanel), which the OLS workers can read.
+func suspendedDir(cfg *config.Config) string {
+	if cfg.OLS.SuspendedDir != "" {
+		return cfg.OLS.SuspendedDir
+	}
+	const tail = "/acme/.well-known/acme-challenge"
+	if d := strings.TrimSuffix(filepath.Clean(cfg.OLS.ChallengeDir), tail); d != filepath.Clean(cfg.OLS.ChallengeDir) {
+		return filepath.Join(d, "suspended")
+	}
+	return ""
 }
