@@ -20,6 +20,31 @@
     <button>Salvează</button>
   </form>
 </div>
+<div class="card" id="captcha">
+  <h2>Captcha la autentificare</h2>
+  <p class="mute">Cloudflare Turnstile sau Google reCAPTCHA v2 (căsuța „Nu sunt robot”). Cheile pot veni și din <code>/etc/hpanel/hpanel.env</code> (<code>TURNSTILE_SITE_KEY</code>, <code>TURNSTILE_SECRET</code>, <code>RECAPTCHA_SITE_KEY</code>, <code>RECAPTCHA_SECRET</code>); cele salvate aici au prioritate.
+  Acum: {{if .Data.Captcha.On}}<span class="badge on">{{.Data.Captcha.Kind}}</span>{{else}}<span class="badge">oprit</span>{{end}}.
+  Dacă rămâi blocat: <code>sudo -u hpanel /opt/hpanel/bin/hpanel captcha-off</code>.</p>
+  <form method="post" action="/settings" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="captcha">
+    <label>Furnizor
+      <select name="provider">
+        <option value="" {{if eq .Data.CaptchaProvider ""}}selected{{end}}>automat (cel care are chei, întâi Turnstile)</option>
+        <option value="turnstile" {{if eq .Data.CaptchaProvider "turnstile"}}selected{{end}}>Cloudflare Turnstile</option>
+        <option value="recaptcha" {{if eq .Data.CaptchaProvider "recaptcha"}}selected{{end}}>Google reCAPTCHA v2</option>
+        <option value="off" {{if eq .Data.CaptchaProvider "off"}}selected{{end}}>oprit</option>
+      </select></label>
+    <div class="row">
+      <input name="turnstile_site_key" value="{{.Data.TSSite}}" placeholder="TURNSTILE_SITE_KEY" size="34" autocomplete="off">
+      <input name="turnstile_secret" type="password" placeholder="{{if .Data.TSSecret}}TURNSTILE_SECRET salvat (gol = neschimbat){{else}}TURNSTILE_SECRET{{end}}" size="34" autocomplete="off">
+    </div>
+    <div class="row">
+      <input name="recaptcha_site_key" value="{{.Data.RCSite}}" placeholder="RECAPTCHA_SITE_KEY" size="34" autocomplete="off">
+      <input name="recaptcha_secret" type="password" placeholder="{{if .Data.RCSecret}}RECAPTCHA_SECRET salvat (gol = neschimbat){{else}}RECAPTCHA_SECRET{{end}}" size="34" autocomplete="off">
+    </div>
+    <div><button>Salvează</button></div>
+  </form>
+</div>
 <div class="card">
   <h2>Aplicații</h2>
   <p>{{if .Data.AppsEnabled}}Docker rootless este activ: site-urile Node.js și Docker rulează ca utilizatorul <code>hpapps</code>, fără root.{{else}}Docker nu este configurat pe acest server (reinstalează fără <code>--no-docker</code>).{{end}}</p>

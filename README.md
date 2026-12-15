@@ -1,6 +1,6 @@
 # hpanel
 
-Panel de hosting propriu pe OpenLiteSpeed: site-uri PHP/HTML, aplicații Node.js și Docker, reverse proxy, SSL Let's Encrypt, DNS Cloudflare, MariaDB, file manager, cron, SFTP, backup (local/S3/Google Drive), e-mail (Exim + Dovecot, DKIM), utilizatori admin/client cu 2FA, panel pe 443 la `panel.<domeniu>`.
+Panel de hosting propriu pe OpenLiteSpeed: site-uri PHP/HTML, aplicații Node.js și Docker, reverse proxy, SSL Let's Encrypt, DNS Cloudflare, MariaDB, file manager, cron, SFTP, backup (local/S3/Google Drive), e-mail (Exim + Dovecot, DKIM), utilizatori admin/client cu 2FA, captcha la login (Turnstile/reCAPTCHA), panel pe 443 la `panel.<domeniu>`.
 
 Rulează ca root **doar la instalare**. După aceea panelul rulează ca utilizatorul `hpanel`, fără sudo, iar site-urile ca `hpsites`.
 

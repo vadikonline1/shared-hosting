@@ -4,6 +4,8 @@
   <form method="post" action="/login">
     <input name="username" placeholder="Utilizator" autocomplete="username" required autofocus>
     <input name="password" type="password" placeholder="Parolă" autocomplete="current-password" required>
+    {{with .Data}}{{if .Captcha.On}}<div class="{{.Captcha.WidgetClass}}" data-sitekey="{{.Captcha.SiteKey}}"></div>
+    <script src="{{.Captcha.Script}}" async defer></script>{{end}}{{end}}
     <button>Intră</button>
   </form>
 </div>

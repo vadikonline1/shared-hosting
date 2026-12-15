@@ -381,6 +381,19 @@ cat > "$ETC/config.json" <<JSON
 JSON
 chown root:"$PANEL_USER" "$ETC/config.json"; chmod 0640 "$ETC/config.json"
 
+# Captcha keys for the login page (also editable in Settings). Kept on reinstall.
+if [ ! -f "$ETC/hpanel.env" ]; then
+  cat > "$ETC/hpanel.env" <<ENV
+# Captcha la login: completează o pereche și repornește hpanel (systemctl restart hpanel).
+# Turnstile are prioritate dacă ambele perechi sunt completate.
+RECAPTCHA_SITE_KEY=${RECAPTCHA_SITE_KEY:-}
+RECAPTCHA_SECRET=${RECAPTCHA_SECRET:-}
+TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY:-}
+TURNSTILE_SECRET=${TURNSTILE_SECRET:-}
+ENV
+fi
+chown root:"$PANEL_USER" "$ETC/hpanel.env"; chmod 0640 "$ETC/hpanel.env"
+
 # ---------------------------------------------------------------- firewall
 log "Firewall"
 FW_PORTS="${SSH_PORT:-$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | head -1)}"

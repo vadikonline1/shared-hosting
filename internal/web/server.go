@@ -13,11 +13,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
+	"github.com/vadikonline1/shared-hosting/internal/captcha"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
@@ -39,6 +41,8 @@ type Server struct {
 	Secure bool
 	// SFTPListen is shown on site pages (e.g. ":2222").
 	SFTPListen string
+	// Getenv reads captcha keys from the environment (os.Getenv when nil).
+	Getenv func(string) string
 
 	pages map[string]*template.Template
 }
@@ -249,6 +253,15 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	if err := s.pages[name].Execute(w, page{User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
+}
+
+// captcha returns the login captcha settings (off when no keys are set).
+func (s *Server) captcha() captcha.Config {
+	env := s.Getenv
+	if env == nil {
+		env = os.Getenv
+	}
+	return captcha.Resolve(s.Store.Setting, env)
 }
 
 // timeNow is replaced in tests.
