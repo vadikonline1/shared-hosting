@@ -9,6 +9,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,7 +28,11 @@ const (
 var (
 	ErrBadLogin    = errors.New("utilizator sau parolă greșită")
 	ErrRateLimited = errors.New("prea multe încercări, așteaptă câteva minute")
+	ErrUseEmail    = errors.New("contul tău intră prin link pe e-mail: apasă „Intră cu link pe e-mail”")
 )
+
+// LinkTTL is how long an e-mail login link works.
+const LinkTTL = 15 * time.Minute
 
 type Auth struct {
 	st *store.Store
@@ -34,6 +40,7 @@ type Auth struct {
 	mu       sync.Mutex
 	failures map[string][]time.Time // by client IP
 	pending  map[string]*pending    // 2FA logins waiting for a code, by token hash
+	links    map[string][]time.Time // e-mail link requests, by "ip:" / "user:" key
 	dummy    []byte
 
 	// Now is the clock for TOTP checks (replaced in tests).
@@ -48,7 +55,7 @@ func New(st *store.Store) *Auth {
 	// A real hash of a random password, compared against when the username
 	// does not exist, so both paths cost the same bcrypt time.
 	dummy, _ := bcrypt.GenerateFromPassword([]byte(RandomToken(16)), 12)
-	return &Auth{st: st, failures: map[string][]time.Time{}, pending: map[string]*pending{}, dummy: dummy, Now: time.Now}
+	return &Auth{st: st, failures: map[string][]time.Time{}, links: map[string][]time.Time{}, pending: map[string]*pending{}, dummy: dummy, Now: time.Now}
 }
 
 func HashPassword(pw string) (string, error) {
@@ -98,6 +105,15 @@ func (a *Auth) Login(ip, username, password string) (token, pendingToken string,
 	if bcrypt.CompareHashAndPassword([]byte(u.Hash), []byte(password)) != nil {
 		return "", "", a.failed(ip, ErrBadLogin)
 	}
+	if !u.IsAdmin() && u.Email != "" {
+		return "", "", ErrUseEmail
+	}
+	return a.primaryOK(ip, u)
+}
+
+// primaryOK continues a login after the password or e-mail link: a 2FA
+// code when enabled, else a session.
+func (a *Auth) primaryOK(ip string, u *store.User) (token, pendingToken string, err error) {
 	if u.TOTPSecret != "" {
 		p := RandomToken(32)
 		a.mu.Lock()
@@ -198,6 +214,67 @@ func (a *Auth) Logout(token string) { _ = a.st.DeleteSession(hashToken(token)) }
 
 func CSRFValid(expected, got string) bool {
 	return expected != "" && subtle.ConstantTimeCompare([]byte(expected), []byte(got)) == 1
+}
+
+// RequestLink makes a single-use login link token for the user with this
+// e-mail. Unknown addresses return no token and no error, so the answer
+// does not reveal who has an account. At most 3 links per user every 15
+// minutes and 10 per IP per hour.
+func (a *Auth) RequestLink(ip, email string) (*store.User, string, error) {
+	if err := a.check(ip); err != nil {
+		return nil, "", err
+	}
+	if !a.allowLink("ip:"+ip, 10, time.Hour) {
+		return nil, "", ErrRateLimited
+	}
+	u, err := a.st.UserByEmail(strings.TrimSpace(email))
+	if err != nil {
+		return nil, "", nil
+	}
+	if !a.allowLink(fmt.Sprintf("user:%d", u.ID), 3, LinkTTL) {
+		return nil, "", ErrRateLimited
+	}
+	tok := RandomToken(32)
+	if err := a.st.CreateLoginToken(hashToken(tok), u.ID, time.Now().Add(LinkTTL)); err != nil {
+		return nil, "", err
+	}
+	return u, tok, nil
+}
+
+func (a *Auth) allowLink(key string, max int, window time.Duration) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	cut := time.Now().Add(-window)
+	var keep []time.Time
+	for _, t := range a.links[key] {
+		if t.After(cut) {
+			keep = append(keep, t)
+		}
+	}
+	if len(keep) >= max {
+		a.links[key] = keep
+		return false
+	}
+	a.links[key] = append(keep, time.Now())
+	return true
+}
+
+var ErrBadLink = errors.New("linkul de autentificare e invalid, a fost deja folosit sau a expirat (15 minute)")
+
+// LoginWithLink consumes an e-mail link; 2FA still applies.
+func (a *Auth) LoginWithLink(ip, token string) (string, string, error) {
+	if err := a.check(ip); err != nil {
+		return "", "", err
+	}
+	id, err := a.st.UseLoginToken(hashToken(token))
+	if err != nil {
+		return "", "", a.failed(ip, ErrBadLink)
+	}
+	u, err := a.st.User(id)
+	if err != nil {
+		return "", "", ErrBadLink
+	}
+	return a.primaryOK(ip, u)
 }
 
 func (a *Auth) check(ip string) error {

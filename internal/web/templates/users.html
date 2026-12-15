@@ -20,6 +20,13 @@
               <label class="field">Parolă nouă<input name="password" type="password" placeholder="min. 10 caractere" autocomplete="new-password" required></label>
               <div class="form-actions"><button class="sm">Setează parola</button></div>
             </form>
+            <hr class="divider">
+            <form method="post" action="/users/{{$u.ID}}/email" class="stack">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <label class="field">E-mail pentru login prin link<input name="email" type="email" value="{{$u.Email}}" placeholder="gol = fără link pe e-mail" autocomplete="off"></label>
+              <span class="hint">{{if $u.IsAdmin}}Administratorul poate intra și cu parola.{{else}}Cu e-mail setat, clientul intră doar prin link pe e-mail.{{end}}</span>
+              <div class="form-actions"><button class="sm">Salvează e-mailul</button></div>
+            </form>
             {{if not $u.IsAdmin}}
             <hr class="divider">
             <form method="post" action="/users/{{$u.ID}}/sites" class="stack">
@@ -62,6 +69,7 @@
       <div class="form-grid">
         <label class="field">Nume<input name="username" placeholder="ion" required autocomplete="off"></label>
         <label class="field">Parolă<input name="password" type="password" placeholder="min. 10 caractere" autocomplete="new-password" required></label>
+        <label class="field">E-mail <span class="hint">opțional: login prin link pe e-mail</span><input name="email" type="email" placeholder="ion@exemplu.ro" autocomplete="off"></label>
       </div>
       <div class="field"><span>Rol</span>
         <div class="kinds" role="radiogroup" aria-label="Rol">

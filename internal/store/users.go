@@ -23,19 +23,67 @@ type User struct {
 	TOTPPending string // secret being set up, not yet confirmed
 	TOTPLast    int64  // step of the last accepted code (no replay)
 	Recovery    string // hashes of unused recovery codes
+	// Email receives login links. A client with an e-mail logs in only
+	// through a link; an admin can use the link or the password.
+	Email string
 }
 
 func (u User) IsAdmin() bool { return u.Role == RoleAdmin }
 
-const userCols = `id, username, password_hash, role, totp_secret, totp_pending, totp_last, recovery`
+const userCols = `id, username, password_hash, role, totp_secret, totp_pending, totp_last, recovery, email`
 
 func scanUser(r scanner) (*User, error) {
 	var u User
-	err := r.Scan(&u.ID, &u.Name, &u.Hash, &u.Role, &u.TOTPSecret, &u.TOTPPending, &u.TOTPLast, &u.Recovery)
+	err := r.Scan(&u.ID, &u.Name, &u.Hash, &u.Role, &u.TOTPSecret, &u.TOTPPending, &u.TOTPLast, &u.Recovery, &u.Email)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	return &u, err
+}
+
+// UserByEmail finds the user with this e-mail (case-insensitive).
+func (s *Store) UserByEmail(email string) (*User, error) {
+	if email == "" {
+		return nil, ErrNotFound
+	}
+	return scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM admins WHERE email != '' AND lower(email)=lower(?)`, email))
+}
+
+// SetEmail sets a user's login e-mail ("" removes it). Two users cannot
+// share one address.
+func (s *Store) SetEmail(id int64, email string) error {
+	if email != "" {
+		if u, err := s.UserByEmail(email); err == nil && u.ID != id {
+			return errors.New("adresa de e-mail aparține altui utilizator")
+		}
+	}
+	_, err := s.db.Exec(`UPDATE admins SET email=? WHERE id=?`, email, id)
+	return err
+}
+
+// CreateLoginToken stores a single-use e-mail login link (by hash).
+func (s *Store) CreateLoginToken(hash string, userID int64, exp time.Time) error {
+	if _, err := s.db.Exec(`DELETE FROM login_tokens WHERE expires_at < ?`, time.Now().Unix()); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO login_tokens(token_hash, user_id, expires_at) VALUES(?,?,?)`, hash, userID, exp.Unix())
+	return err
+}
+
+// UseLoginToken consumes a login link and returns its user.
+func (s *Store) UseLoginToken(hash string) (int64, error) {
+	var id, exp int64
+	err := s.db.QueryRow(`DELETE FROM login_tokens WHERE token_hash=? RETURNING user_id, expires_at`, hash).Scan(&id, &exp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	if time.Now().Unix() > exp {
+		return 0, ErrNotFound
+	}
+	return id, nil
 }
 
 func (s *Store) UserByName(name string) (*User, error) {

@@ -123,6 +123,15 @@ Roundcube (cea mai nouă versiune de pe GitHub, verificată la fiecare rulare a 
 - Roundcube vorbește cu Dovecot pe `ssl://127.0.0.1:993` și cu Exim pe `ssl://127.0.0.1:465`, cu adresa și parola căsuței. Expeditorul trebuie să fie căsuța autentificată, ca la orice client.
 - Adrese: `webmail.<hostname panel>` (certificat propriu, emis împreună cu cel al panelului, dar separat, ca un DNS lipsă să nu blocheze certificatul panelului) și `webmail.<domeniu>` pentru site-urile cu alias de panel (intră în certificatul și în DNS-ul site-ului, ca `panel.<domeniu>`).
 
+## Login prin link pe e-mail
+
+Fiecare utilizator poate avea un e-mail (panel → Utilizatori). Pe pagina de login, „Intră cu link pe e-mail” trimite un link valabil 15 minute, de unică folosință (salvat doar ca hash). Linkul deschide o pagină cu un buton, ca scannerele de e-mail care deschid linkuri să nu îl consume. 2FA se cere în continuare.
+
+- Un client cu e-mail intră doar prin link. Un administrator poate folosi și parola.
+- Răspunsul e identic pentru adrese necunoscute. Limite: 3 linkuri la 15 minute per utilizator, 10 pe oră per IP, plus protecția la ghicire de mai jos.
+- Linkul folosește gazda cererii doar dacă e panelul sau un alias `panel.`/`admin.` al unui site; altfel hostname-ul panelului, ca un `Host` falsificat să nu poată fura linkul.
+- E-mailul pleacă prin Exim local (127.0.0.1:25).
+
 ## Protecție la ghicirea parolelor
 
 Login-ul în panel (parolă și cod 2FA) și SFTP numără încercările greșite per IP în baza panelului, deci un restart nu le resetează (`internal/guard`):

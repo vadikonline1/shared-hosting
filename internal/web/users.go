@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/mail"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"rsc.io/qr"
 
@@ -145,9 +147,18 @@ func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		email, err := normEmail(r.FormValue("email"))
+		if err != nil {
+			return err
+		}
 		id, err := s.Store.CreateUser(name, h, role)
 		if err != nil {
 			return err
+		}
+		if email != "" {
+			if err := s.Store.SetEmail(id, email); err != nil {
+				return err
+			}
 		}
 		if role == store.RoleClient {
 			return s.Store.SetUserSites(id, siteIDs(r))
@@ -175,6 +186,11 @@ func (s *Server) userOp(w http.ResponseWriter, r *http.Request) {
 		if h, err = auth.HashPassword(r.FormValue("password")); err == nil {
 			err, msg = s.Store.SetPassword(id, h, ""), "Parola lui "+target.Name+" a fost schimbată"
 		}
+	case "email":
+		var email string
+		if email, err = normEmail(r.FormValue("email")); err == nil {
+			err, msg = s.Store.SetEmail(id, email), "E-mailul lui "+target.Name+" a fost salvat"
+		}
 	case "sites":
 		err, msg = s.Store.SetUserSites(id, siteIDs(r)), "Site-urile lui "+target.Name+" au fost actualizate"
 	case "reset2fa":
@@ -193,4 +209,17 @@ func (s *Server) userOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back(w, r, "/users", err, msg)
+}
+
+// normEmail checks a login e-mail ("" = none).
+func normEmail(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", nil
+	}
+	a, err := mail.ParseAddress(v)
+	if err != nil || a.Address != v || len(v) > 200 || strings.ContainsAny(v, "\r\n<>") {
+		return "", errors.New("adresă de e-mail invalidă")
+	}
+	return strings.ToLower(v), nil
 }

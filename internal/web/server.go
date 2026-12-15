@@ -20,6 +20,7 @@ import (
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/captcha"
+	"github.com/vadikonline1/shared-hosting/internal/notify"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/sysinfo"
@@ -54,6 +55,8 @@ type Server struct {
 	// SysInfo reads the server's resources for the dashboard (the real
 	// /proc and / when nil).
 	SysInfo func() sysinfo.Info
+	// Mailer sends e-mail login links (nil: links are not offered).
+	Mailer *notify.Mailer
 
 	pages map[string]*template.Template
 }
@@ -127,7 +130,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -141,6 +144,10 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("POST /login/2fa", s.login2FA)
+	mux.HandleFunc("GET /login/email", s.loginEmailPage)
+	mux.HandleFunc("POST /login/email", s.loginEmail)
+	mux.HandleFunc("GET /login/link", s.loginLinkPage)
+	mux.HandleFunc("POST /login/link", s.loginLink)
 
 	authed := http.NewServeMux()
 	authed.HandleFunc("POST /logout", s.logout)
