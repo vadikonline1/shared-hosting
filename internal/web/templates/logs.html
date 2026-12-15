@@ -1,10 +1,12 @@
+{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Loguri</span>{{end}}
 {{define "content"}}
 {{$s := .Data.Site}}
-<h1><a href="/sites/{{$s.ID}}">{{$s.Domain}}</a> · loguri</h1>
+{{template "siteHead" .}}
+{{template "siteTabs" .}}
 {{if $s.IsApp}}
-<div class="card"><h2>Aplicație (ultimele 300 de linii)</h2><pre class="log">{{.Data.App}}</pre></div>
+<section class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#box"/></svg>Aplicație</h2><span class="mute small">ultimele 300 de linii</span></div><pre class="log">{{.Data.App}}</pre></section>
 {{end}}
-<div class="card"><h2>Erori web server</h2><pre class="log">{{or .Data.Error "— gol —"}}</pre></div>
-<div class="card"><h2>Cron</h2><pre class="log">{{or .Data.Cron "— gol —"}}</pre></div>
-<div class="card"><h2>Acces</h2><pre class="log">{{or .Data.Access "— gol —"}}</pre></div>
+<section class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#alert"/></svg>Erori web server</h2><span class="mute small">logs/error.log</span></div><pre class="log">{{or .Data.Error "— gol —"}}</pre></section>
+<section class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#clock"/></svg>Cron</h2><span class="mute small">logs/cron.log</span></div><pre class="log">{{or .Data.Cron "— gol —"}}</pre></section>
+<section class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Acces</h2><span class="mute small">logs/access.log</span></div><pre class="log">{{or .Data.Access "— gol —"}}</pre></section>
 {{end}}

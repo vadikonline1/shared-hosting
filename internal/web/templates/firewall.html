@@ -1,48 +1,59 @@
 {{define "content"}}
-<h1>Firewall</h1>
 {{with .Data}}
+<div class="page-head">
+  <div><h1>Firewall</h1><p>Totul e închis implicit. Deschizi SSH, SFTP sau alte porturi doar pentru IP-urile tale.</p></div>
+  <div class="actions"><button type="button" data-open="fw-add"><svg><use href="/static/icons.svg#plus"/></svg>Adaugă acces</button></div>
+</div>
 {{if .BaseErr}}<p class="error">Configurația de bază lipsește sau e invalidă (/etc/hpanel/firewall.json): {{.BaseErr}}</p>{{end}}
-<div class="card">
-  <h2>Regula de bază: totul închis</h2>
-  <p>Deschise pentru oricine (fixate la instalare): TCP <code>{{.PublicTCP}}</code>{{if .PublicUDP}}, UDP <code>{{.PublicUDP}}</code>{{end}}.
-  Orice alt port, inclusiv SSH (<code>{{.Base.SSHPort}}</code>) și SFTP (<code>{{.Base.SFTPPort}}</code>), e închis și se deschide doar pentru IP-urile de mai jos.</p>
-  <p class="mute">Backend: {{.Base.Backend}}.
-  {{with .Status}}{{if .result}}Ultima aplicare: {{.checked}} · {{if eq .result "ok"}}<span class="badge on">ok</span>{{else}}<span class="badge">eșuat</span> {{.message}}{{end}}{{end}}{{end}}
-  Panelul (443) rămâne mereu accesibil, ca să poți adăuga IP-uri.</p>
+<div class="stats">
+  <div class="stat"><span class="stat-icon green"><svg class="i"><use href="/static/icons.svg#globe"/></svg></span><div><div class="stat-label">Publice TCP</div><div class="stat-value small mono">{{.PublicTCP}}</div><div class="stat-meta">fixate la instalare</div></div></div>
+  <div class="stat"><span class="stat-icon blue"><svg class="i"><use href="/static/icons.svg#globe"/></svg></span><div><div class="stat-label">Publice UDP</div><div class="stat-value small mono">{{or .PublicUDP "—"}}</div><div class="stat-meta">fixate la instalare</div></div></div>
+  <div class="stat"><span class="stat-icon amber"><svg class="i"><use href="/static/icons.svg#key"/></svg></span><div><div class="stat-label">Reguli de acces</div><div class="stat-value">{{len .Rules}}</div><div class="stat-meta">SSH {{.Base.SSHPort}} · SFTP {{.Base.SFTPPort}}</div></div></div>
+  <div class="stat"><span class="stat-icon"><svg class="i"><use href="/static/icons.svg#shield-check"/></svg></span><div><div class="stat-label">Ultima aplicare</div>
+    <div class="stat-value small">{{with .Status}}{{if .result}}{{if eq .result "ok"}}<span class="badge on">ok</span>{{else}}<span class="badge err">eșuat</span>{{end}}{{else}}—{{end}}{{else}}—{{end}}</div>
+    <div class="stat-meta">{{.Base.Backend}}{{with .Status}}{{if .checked}} · {{.checked}}{{end}}{{end}}</div></div></div>
 </div>
-<div class="card">
-  <h2>Acces permis</h2>
-  {{if .Rules}}<table>
-    <tr><th>Port</th><th>Sursă</th><th>Notă</th><th></th></tr>
+{{with .Status}}{{if and .result (ne .result "ok")}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.message}}</div></div>{{end}}{{end}}
+
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield"/></svg>Acces permis</h2>
+    <p>Deschise pentru oricine: TCP <code>{{.PublicTCP}}</code>{{if .PublicUDP}}, UDP <code>{{.PublicUDP}}</code>{{end}}. Orice alt port, inclusiv SSH (<code>{{.Base.SSHPort}}</code>) și SFTP (<code>{{.Base.SFTPPort}}</code>), se deschide doar pentru sursele de mai jos.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Port</th><th>Sursă</th><th>Notă</th><th></th></tr></thead>
+    <tbody>
     {{range .Rules}}<tr>
-      <td>{{.Port}}/{{.Proto}}{{if eq .Port $.Data.Base.SSHPort}} (SSH){{else if eq .Port $.Data.Base.SFTPPort}} (SFTP){{end}}</td>
-      <td>{{if .Source}}<code>{{.Source}}</code>{{else}}<strong>oricine</strong>{{end}}</td>
+      <td><span class="cell-main"><code>{{.Port}}/{{.Proto}}</code>{{if eq .Port $.Data.Base.SSHPort}}<span class="tag">SSH</span>{{else if eq .Port $.Data.Base.SFTPPort}}<span class="tag">SFTP</span>{{end}}</span></td>
+      <td>{{if .Source}}<code>{{.Source}}</code>{{else}}<span class="badge warn">oricine</span>{{end}}</td>
       <td>{{.Note}}</td>
-      <td><form method="post" action="/firewall/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Șterge</button></form></td>
-    </tr>{{end}}
-  </table>{{else}}<p class="mute">Nicio regulă: SSH și SFTP sunt închise pentru toată lumea.</p>{{end}}
-</div>
-<div class="card">
-  <h2>Adaugă acces</h2>
-  <form method="post" action="/firewall" class="stack">
+      <td class="actions"><form method="post" action="/firewall/{{.ID}}/delete" class="inline" data-confirm="Ștergi regula pentru {{.Port}}/{{.Proto}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm"><svg><use href="/static/icons.svg#trash"/></svg>Șterge</button></form></td>
+    </tr>{{else}}<tr><td colspan="4" class="empty">Nicio regulă: SSH și SFTP sunt închise pentru toată lumea.</td></tr>{{end}}
+    </tbody>
+  </table></div>
+  <div class="card-foot"><p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Panelul (443) rămâne mereu accesibil, ca să poți adăuga IP-uri. IP-ul tău acum: <code>{{.MyIP}}</code>.</span></p></div>
+</section>
+
+<dialog id="fw-add" aria-labelledby="fw-add-t">
+  <form method="post" action="/firewall">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
-    <label>Serviciu
-      <select name="service">
-        <option value="ssh">SSH (port {{.Base.SSHPort}})</option>
-        <option value="sftp">SFTP (port {{.Base.SFTPPort}})</option>
-        <option value="custom">alt port</option>
-      </select></label>
-    <div class="row">
-      <input name="port" placeholder="port (doar pentru „alt port”)" size="22" inputmode="numeric">
-      <select name="proto"><option value="tcp">TCP</option><option value="udp">UDP</option></select>
+    <div class="dialog-head"><h2 id="fw-add-t">Adaugă acces</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <label class="field">Serviciu
+        <select name="service">
+          <option value="ssh">SSH (port {{.Base.SSHPort}})</option>
+          <option value="sftp">SFTP (port {{.Base.SFTPPort}})</option>
+          <option value="custom">alt port</option>
+        </select></label>
+      <div class="form-grid">
+        <label class="field">Port <span class="hint">doar pentru „alt port”</span><input name="port" inputmode="numeric" placeholder="8080"></label>
+        <label class="field">Protocol<select name="proto"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+      </div>
+      <label class="field">IP sau rețea (CIDR)<input name="source" placeholder="203.0.113.7 sau 203.0.113.0/24" value="{{.MyIP}}" class="mono">
+        <span class="hint">Precompletat cu IP-ul tău: <code>{{.MyIP}}</code></span></label>
+      <label class="check"><input type="checkbox" name="everyone" value="1"> oricine (doar dacă lași IP-ul gol)</label>
+      <label class="field">Notă <span class="hint">opțional</span><input name="note" placeholder="birou" maxlength="100"></label>
     </div>
-    <label>IP sau rețea (CIDR)
-      <input name="source" placeholder="ex. 203.0.113.7 sau 203.0.113.0/24" value="{{.MyIP}}" size="40"></label>
-    <p class="mute">IP-ul tău acum: <code>{{.MyIP}}</code></p>
-    <label><input type="checkbox" name="everyone" value="1"> oricine (doar dacă lași IP-ul gol)</label>
-    <input name="note" placeholder="notă (opțional), ex. birou" size="40" maxlength="100">
-    <div><button>Adaugă</button></div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#plus"/></svg>Adaugă</button></div>
   </form>
-</div>
+</dialog>
 {{end}}
 {{end}}

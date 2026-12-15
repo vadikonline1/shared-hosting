@@ -1,221 +1,290 @@
+{{define "crumbs"}}{{template "siteCrumbs"}}<span>{{.Data.Site.Domain}}</span>{{end}}
 {{define "content"}}
 {{$s := .Data.Site}}
-<h1>{{$s.Domain}}</h1>
-<div class="card">
-  <table>
-    <tr><th>Director</th><td><code>{{.Data.Root}}</code> · <a href="/sites/{{$s.ID}}/files">File manager</a> · <a href="/sites/{{$s.ID}}/logs">Loguri</a> · <a href="/sites/{{$s.ID}}/backups">Backup</a></td></tr>
-    <tr><th>Tip</th><td>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}</td></tr>
-    <tr><th>Gazde</th><td>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.PanelAlias}} · panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}{{end}}</td></tr>
-    <tr><th>SSL</th><td>
-      {{if $s.SSL}}<span class="badge on">activ</span>{{else}}<span class="badge">nu</span>{{end}}
-      <form method="post" action="/sites/{{$s.ID}}/ssl" class="inline">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button class="ghost">{{if $s.SSL}}Reemite{{else}}Emite{{end}} Let's Encrypt</button>
-      </form>
-      <div class="mute">{{if $s.CFZone}}Validare prin DNS Cloudflare.{{else}}Toate gazdele de mai sus trebuie să aibă DNS spre acest server.{{end}}</div>
-    </td></tr>
-    <tr><th>DNS</th><td>
-      {{if $s.CFZone}}<span class="badge on">Cloudflare</span> {{if $s.CFProxied}}proxied{{else}}doar DNS{{end}}{{else}}<span class="mute">gestionat manual</span>{{end}}
-      {{if and .Admin .Data.CFReady}}
-      <form method="post" action="/sites/{{$s.ID}}/dns" class="inline">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <label><input type="checkbox" name="cf_proxied" value="1" {{if $s.CFProxied}}checked{{end}}> nor portocaliu</label>
-        <button class="ghost">Sincronizează DNS</button>
-      </form>
-      {{end}}
-    </td></tr>
-  </table>
-</div>
+{{template "siteHead" .}}
+{{template "siteTabs" .}}
+
+<section id="overview" data-tab>
+  <div class="grid grid-side">
+    <div class="card">
+      <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#info"/></svg>Detalii</h2></div>
+      <dl class="kv">
+        <dt>Director</dt><dd><code>{{.Data.Root}}</code></dd>
+        <dt>Tip</dt><dd>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy → <code>{{$s.Upstream}}</code>{{else}}HTML static{{end}}</dd>
+        <dt>Gazde</dt><dd>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.PanelAlias}}<div class="mute small">panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}</div>{{end}}</dd>
+        {{if $s.HostPort}}<dt>Port local</dt><dd><code>127.0.0.1:{{$s.HostPort}}</code></dd>{{end}}
+        <dt>Creat</dt><dd>{{time $s.CreatedAt}}</dd>
+      </dl>
+      <div class="card-foot row">
+        <a class="btn ghost sm" href="/sites/{{$s.ID}}/files"><svg><use href="/static/icons.svg#folder"/></svg>File manager</a>
+        <a class="btn ghost sm" href="/sites/{{$s.ID}}/logs"><svg><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
+        <a class="btn ghost sm" href="/sites/{{$s.ID}}/backups"><svg><use href="/static/icons.svg#archive"/></svg>Backup</a>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#lock"/></svg>SSL</h2>{{if $s.SSL}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</div>
+        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if $s.CFZone}}Validare prin DNS Cloudflare.{{else}}Toate gazdele site-ului trebuie să aibă DNS spre acest server.{{end}}</span></p>
+        <form method="post" action="/sites/{{$s.ID}}/ssl">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <button class="{{if $s.SSL}}ghost{{end}}"><svg><use href="/static/icons.svg#refresh"/></svg>{{if $s.SSL}}Reemite{{else}}Emite{{end}} Let's Encrypt</button>
+        </form>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>DNS</h2>{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{else}}<span class="badge">manual</span>{{end}}</div>
+        <p class="small">{{if $s.CFZone}}{{if $s.CFProxied}}Trafic prin proxy Cloudflare (nor portocaliu).{{else}}Doar DNS (nor gri).{{end}}{{else}}<span class="mute">Înregistrările DNS sunt gestionate la furnizorul tău.</span>{{end}}</p>
+        {{if and .Admin .Data.CFReady}}
+        <form method="post" action="/sites/{{$s.ID}}/dns" class="row">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <label class="check"><input type="checkbox" name="cf_proxied" value="1" {{if $s.CFProxied}}checked{{end}}> nor portocaliu</label>
+          <button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Sincronizează DNS</button>
+        </form>
+        {{end}}
+      </div>
+    </div>
+  </div>
+</section>
 
 {{if $s.IsApp}}
-<div class="card">
-  <h2>Aplicație</h2>
-  <p>Stare:
-    {{if .Data.StateErr}}<span class="badge">eroare: {{.Data.StateErr}}</span>
-    {{else if not .Data.State.Exists}}<span class="badge">neinstalată</span>
-    {{else if eq .Data.State.Status "running"}}<span class="badge on">rulează</span> <span class="mute">din {{time .Data.State.StartedAt}}</span>
-    {{else}}<span class="badge">{{.Data.State.Status}}</span>{{end}}
-    · <span class="mute">port local {{if $s.HostPort}}{{$s.HostPort}}{{end}}</span>
-  </p>
-  <div class="row">
-    {{range $a := (list "start" "stop" "restart" "deploy")}}
-    <form method="post" action="/sites/{{$s.ID}}/app/{{$a}}" class="inline">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <button class="ghost">{{if eq $a "start"}}Pornește{{else if eq $a "stop"}}Oprește{{else if eq $a "restart"}}Repornește{{else}}Reinstalează (pull + recreare){{end}}</button>
-    </form>
-    {{end}}
-  </div>
-  <form method="post" action="/sites/{{$s.ID}}/app" class="stack" style="margin-top:1rem">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    {{if eq $s.Kind "docker"}}
+<section id="app" data-tab>
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#box"/></svg>Aplicație</h2><p>Container rootless, publicat pe 127.0.0.1{{if $s.HostPort}}:{{$s.HostPort}}{{end}}</p></div>
+      <div>
+      {{if .Data.StateErr}}<span class="badge err">eroare: {{.Data.StateErr}}</span>
+      {{else if not .Data.State.Exists}}<span class="badge">neinstalată</span>
+      {{else if eq .Data.State.Status "running"}}<span class="badge on">rulează</span> <span class="mute small">din {{time .Data.State.StartedAt}}</span>
+      {{else}}<span class="badge warn">{{.Data.State.Status}}</span>{{end}}
+      </div></div>
     <div class="row">
-      <label>Imagine <input name="image" value="{{$s.Image}}" size="34"></label>
-      <label>Port container <input name="container_port" value="{{$s.ContainerPort}}" size="6"></label>
-      <label>Montare data/ <input name="mount_path" value="{{$s.MountPath}}" size="14"></label>
+      {{range $a := (list "start" "stop" "restart" "deploy")}}
+      <form method="post" action="/sites/{{$s.ID}}/app/{{$a}}" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="ghost sm">{{if eq $a "start"}}<svg><use href="/static/icons.svg#play"/></svg>Pornește{{else if eq $a "stop"}}<svg><use href="/static/icons.svg#stop"/></svg>Oprește{{else if eq $a "restart"}}<svg><use href="/static/icons.svg#refresh"/></svg>Repornește{{else}}<svg><use href="/static/icons.svg#download"/></svg>Reinstalează (pull + recreare){{end}}</button>
+      </form>
+      {{end}}
     </div>
-    {{else}}<p class="mute">Codul aplicației: <a href="/sites/{{$s.ID}}/files?p=app">app/</a>. Ascultă pe <code>$PORT</code> ({{$s.ContainerPort}}).</p>{{end}}
-    <label>Comandă <input name="cmd" value="{{$s.Cmd}}" size="60"></label>
-    <label>Variabile de mediu<textarea name="env" class="small">{{$s.Env}}</textarea></label>
-    <div><button>Salvează și reinstalează</button></div>
-  </form>
-</div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Configurație</h2></div>
+    <form method="post" action="/sites/{{$s.ID}}/app" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{if eq $s.Kind "docker"}}
+      <div class="form-grid">
+        <label class="field span-all">Imagine <input name="image" value="{{$s.Image}}"></label>
+        <label class="field">Port container <input name="container_port" value="{{$s.ContainerPort}}" inputmode="numeric"></label>
+        <label class="field">Montare data/ <input name="mount_path" value="{{$s.MountPath}}"></label>
+      </div>
+      {{else}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Codul aplicației: <a href="/sites/{{$s.ID}}/files?p=app">app/</a>. Ascultă pe <code>$PORT</code> ({{$s.ContainerPort}}).</span></p>{{end}}
+      <label class="field">Comandă <input name="cmd" value="{{$s.Cmd}}" placeholder="implicit din imagine"></label>
+      <label class="field">Variabile de mediu <textarea name="env" class="small code" placeholder="CHEIE=valoare">{{$s.Env}}</textarea></label>
+      <div class="form-actions"><button><svg><use href="/static/icons.svg#check"/></svg>Salvează și reinstalează</button></div>
+    </form>
+  </div>
+</section>
 {{end}}
 
 {{if eq $s.Kind "proxy"}}
-<div class="card">
-  <h2>Reverse proxy</h2>
-  <form method="post" action="/sites/{{$s.ID}}/app" class="row">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label>Upstream <input name="upstream" value="{{$s.Upstream}}" size="30"></label>
-    <button>Salvează</button>
-  </form>
-</div>
+<section id="app" data-tab>
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Reverse proxy</h2><p>OpenLiteSpeed trimite tot traficul site-ului spre această adresă.</p></div></div>
+    <form method="post" action="/sites/{{$s.ID}}/app" class="row">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <div class="input-group"><span>http://</span><input name="upstream" value="{{$s.Upstream}}" aria-label="Upstream" size="30"></div>
+      <button>Salvează</button>
+    </form>
+  </div>
+</section>
 {{end}}
 
-<div class="card">
-  <h2>Baze de date MariaDB</h2>
-  <table>
-    <tr><th>Bază</th><th>Utilizator</th><th></th></tr>
-    {{range .Data.DBs}}
-    <tr><td><code>{{.Name}}</code></td><td><code>{{.User}}</code></td><td>
-      <form method="post" action="/sites/{{$s.ID}}/db/{{.ID}}/delete" class="inline">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button class="danger">Șterge</button>
-      </form></td></tr>
-    {{else}}<tr><td colspan="3" class="mute">Nicio bază.</td></tr>{{end}}
-  </table>
-  <form method="post" action="/sites/{{$s.ID}}/db" class="row" style="margin-top:.8rem">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <span class="mute">{{$s.Slug}}_</span><input name="name" placeholder="wp" pattern="[a-z][a-z0-9_]{0,15}" required>
-    <button>Creează bază + utilizator</button>
-  </form>
-</div>
+<section id="db" data-tab>
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#database"/></svg>Baze de date MariaDB</h2><p>Fiecare bază are utilizatorul ei; host <code>localhost</code>.</p></div></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Bază</th><th>Utilizator</th><th></th></tr></thead>
+      <tbody>
+      {{range .Data.DBs}}
+      <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg><code>{{.Name}}</code></span></td><td><code>{{.User}}</code></td><td class="actions">
+        <form method="post" action="/sites/{{$s.ID}}/db/{{.ID}}/delete" class="inline" data-confirm="Ștergi baza {{.Name}} și utilizatorul ei?">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="danger-ghost sm"><svg><use href="/static/icons.svg#trash"/></svg>Șterge</button>
+        </form></td></tr>
+      {{else}}<tr><td colspan="3" class="empty">Nicio bază de date.</td></tr>{{end}}
+      </tbody>
+    </table></div>
+    <div class="card-foot">
+      <form method="post" action="/sites/{{$s.ID}}/db" class="row">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <div class="input-group"><span>{{$s.Slug}}_</span><input name="name" placeholder="wp" pattern="[a-z][a-z0-9_]{0,15}" required aria-label="Nume bază"></div>
+        <button><svg><use href="/static/icons.svg#plus"/></svg>Creează bază + utilizator</button>
+      </form>
+    </div>
+  </div>
+</section>
 
-<div class="card" id="cron">
-  <h2>Cron</h2>
-  <p class="mute">Rulează ca utilizatorul site-urilor (<code>hpsites</code>), în directorul site-ului, cu <code>php</code> = PHP-ul serverului. Ieșirea merge în <a href="/sites/{{$s.ID}}/logs">logs/cron.log</a>.</p>
-  <table>
-    <tr><th>Programare</th><th>Comandă</th><th>Stare</th><th></th></tr>
-    {{range .Data.Cron}}
-    <tr><td><code>{{.Schedule}}</code></td><td><code>{{.Command}}</code></td>
-      <td>{{if .Enabled}}<span class="badge on">activ</span>{{else}}<span class="badge">oprit</span>{{end}}</td>
-      <td class="row">
-        <form method="post" action="/sites/{{$s.ID}}/cron/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost">{{if .Enabled}}Oprește{{else}}Pornește{{end}}</button></form>
-        <form method="post" action="/sites/{{$s.ID}}/cron/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Șterge</button></form>
-      </td></tr>
-    {{else}}<tr><td colspan="4" class="mute">Niciun job.</td></tr>{{end}}
-  </table>
-  <form method="post" action="/sites/{{$s.ID}}/cron" class="row" style="margin-top:.8rem">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="schedule" placeholder="*/5 * * * *" size="14" required>
-    <input name="command" placeholder="php public_html/artisan schedule:run" size="50" required>
-    <button>Adaugă</button>
-  </form>
-</div>
+<section id="cron" data-tab>
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#clock"/></svg>Cron</h2><p>Rulează ca <code>hpsites</code>, în directorul site-ului; <code>php</code> = PHP-ul serverului. Ieșirea merge în <a href="/sites/{{$s.ID}}/logs">logs/cron.log</a>.</p></div></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Programare</th><th>Comandă</th><th>Stare</th><th></th></tr></thead>
+      <tbody>
+      {{range .Data.Cron}}
+      <tr><td><code>{{.Schedule}}</code></td><td><code class="wrap">{{.Command}}</code></td>
+        <td>{{if .Enabled}}<span class="badge on">activ</span>{{else}}<span class="badge">oprit</span>{{end}}</td>
+        <td class="actions">
+          <form method="post" action="/sites/{{$s.ID}}/cron/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm">{{if .Enabled}}<svg><use href="/static/icons.svg#stop"/></svg>Oprește{{else}}<svg><use href="/static/icons.svg#play"/></svg>Pornește{{end}}</button></form>
+          <form method="post" action="/sites/{{$s.ID}}/cron/{{.ID}}/delete" class="inline" data-confirm="Ștergi jobul cron?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></button></form>
+        </td></tr>
+      {{else}}<tr><td colspan="4" class="empty">Niciun job programat.</td></tr>{{end}}
+      </tbody>
+    </table></div>
+    <div class="card-foot">
+      <form method="post" action="/sites/{{$s.ID}}/cron" class="row">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input name="schedule" placeholder="*/5 * * * *" size="14" required aria-label="Programare" class="mono">
+        <input name="command" placeholder="php public_html/artisan schedule:run" size="44" required aria-label="Comandă" class="mono">
+        <button><svg><use href="/static/icons.svg#plus"/></svg>Adaugă</button>
+      </form>
+    </div>
+  </div>
+</section>
 
-<div class="card" id="sftp">
-  <h2>SFTP</h2>
+<section id="sftp" data-tab>
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#terminal"/></svg>Conturi SFTP</h2>
+      {{if .Data.SFTPListen}}<p>Server <code>{{.Data.PanelHost}}</code>, port <code>{{.Data.SFTPListen}}</code>. Contul vede doar directorul acestui site, fără shell.</p>{{end}}</div></div>
   {{if .Data.SFTPListen}}
-  <p class="mute">Server: <code>{{.Data.PanelHost}}</code>, port <code>{{.Data.SFTPListen}}</code>. Contul vede doar directorul acestui site. Fără shell.</p>
-  <table>
-    <tr><th>Utilizator</th><th>Autentificare</th><th></th></tr>
-    {{range .Data.SFTP}}
-    <tr><td><code>{{.Username}}</code></td><td>{{if .PasswordHash}}parolă{{end}}{{if and .PasswordHash .AuthorizedKeys}} + {{end}}{{if .AuthorizedKeys}}cheie SSH{{end}}</td>
-      <td>
-        <details><summary>Modifică</summary>
-          <form method="post" action="/sites/{{$s.ID}}/sftp/{{.ID}}/update" class="stack">
-            <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <input name="password" type="password" placeholder="parolă nouă (gol = neschimbată)" autocomplete="new-password">
-            <textarea name="keys" class="small" placeholder="chei publice (authorized_keys)">{{.AuthorizedKeys}}</textarea>
-            <div><button>Salvează</button></div>
-          </form>
-        </details>
-        <form method="post" action="/sites/{{$s.ID}}/sftp/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Șterge</button></form>
-      </td></tr>
-    {{else}}<tr><td colspan="3" class="mute">Niciun cont.</td></tr>{{end}}
-  </table>
-  <form method="post" action="/sites/{{$s.ID}}/sftp" class="stack" style="margin-top:.8rem">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <div class="row"><input name="username" placeholder="utilizator" required><input name="password" type="password" placeholder="parolă (min. 12)" autocomplete="new-password"></div>
-    <textarea name="keys" class="small" placeholder="și/sau chei publice SSH, câte una pe linie"></textarea>
-    <div><button>Creează cont SFTP</button></div>
-  </form>
-  {{else}}<p class="mute">Serverul SFTP e dezactivat în configurație.</p>{{end}}
-</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Utilizator</th><th>Autentificare</th><th></th></tr></thead>
+      <tbody>
+      {{range .Data.SFTP}}
+      <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#user"/></svg><code>{{.Username}}</code></span></td>
+        <td>{{if .PasswordHash}}<span class="badge plain">parolă</span>{{end}} {{if .AuthorizedKeys}}<span class="badge plain">cheie SSH</span>{{end}}</td>
+        <td class="actions">
+          <details class="more"><summary class="btn ghost sm"><svg><use href="/static/icons.svg#pencil"/></svg>Modifică</summary>
+            <div class="pop"><form method="post" action="/sites/{{$s.ID}}/sftp/{{.ID}}/update" class="stack">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <label class="field">Parolă nouă<input name="password" type="password" placeholder="gol = neschimbată" autocomplete="new-password"></label>
+              <label class="field">Chei publice<textarea name="keys" class="small code" placeholder="authorized_keys">{{.AuthorizedKeys}}</textarea></label>
+              <div class="form-actions"><button>Salvează</button></div>
+            </form></div>
+          </details>
+          <form method="post" action="/sites/{{$s.ID}}/sftp/{{.ID}}/delete" class="inline" data-confirm="Ștergi contul SFTP {{.Username}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></button></form>
+        </td></tr>
+      {{else}}<tr><td colspan="3" class="empty">Niciun cont SFTP.</td></tr>{{end}}
+      </tbody>
+    </table></div>
+    <div class="card-foot">
+      <p class="section-title">Cont nou</p>
+      <form method="post" action="/sites/{{$s.ID}}/sftp" class="stack">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <div class="form-grid">
+          <label class="field">Utilizator<input name="username" placeholder="deploy" required></label>
+          <label class="field">Parolă<input name="password" type="password" placeholder="min. 12 caractere" autocomplete="new-password"></label>
+        </div>
+        <label class="field">Chei publice SSH <span class="hint">și/sau în loc de parolă, câte una pe linie</span><textarea name="keys" class="small code" placeholder="ssh-ed25519 AAAA… user@pc"></textarea></label>
+        <div class="form-actions"><button><svg><use href="/static/icons.svg#plus"/></svg>Creează cont SFTP</button></div>
+      </form>
+    </div>
+  {{else}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Serverul SFTP e dezactivat în configurație.</div></div>{{end}}
+  </div>
+</section>
 
-<div class="card" id="mail">
-  <h2>E-mail</h2>
-  {{if not .Data.MailOn}}<p class="mute">Serverul de e-mail nu e instalat pe acest server.</p>
+<section id="mail" data-tab>
+  {{if not .Data.MailOn}}
+  <div class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>E-mail</h2></div><div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Serverul de e-mail nu e instalat pe acest server.</div></div></div>
   {{else if not .Data.MailEnabled}}
-  <p class="mute">Activează e-mailul pentru <code>{{$s.Domain}}</code>: căsuțe IMAP/POP3, aliasuri și redirecționări, semnătură DKIM. Cu Cloudflare, înregistrările MX, SPF, DKIM și DMARC se publică automat.</p>
-  {{if .Admin}}<form method="post" action="/sites/{{$s.ID}}/mail/enable"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Activează e-mail</button></form>{{else}}<p class="mute">Cere administratorului să activeze e-mailul.</p>{{end}}
+  <div class="card">
+    <div class="empty-state"><span class="stat-icon blue"><svg class="i i-lg"><use href="/static/icons.svg#mail"/></svg></span>
+      <h3>E-mail pentru {{$s.Domain}}</h3>
+      <p>Căsuțe IMAP/POP3, aliasuri și redirecționări, semnătură DKIM. Cu Cloudflare, înregistrările MX, SPF, DKIM și DMARC se publică automat.</p>
+      {{if .Admin}}<form method="post" action="/sites/{{$s.ID}}/mail/enable"><input type="hidden" name="csrf" value="{{.CSRF}}"><button><svg><use href="/static/icons.svg#mail"/></svg>Activează e-mail</button></form>{{else}}<p>Cere administratorului să activeze e-mailul.</p>{{end}}
+    </div>
+  </div>
   {{else}}
-  <p class="mute">Programe de e-mail: IMAP <code>{{.Data.MailHost}}</code> port 993 (SSL), POP3 port 995 (SSL), SMTP <code>{{.Data.MailHost}}</code> port 587 (STARTTLS) sau 465 (SSL). Utilizator: adresa completă.</p>
-  <h3>Căsuțe</h3>
-  <table>
-    <tr><th>Adresă</th><th>Spațiu folosit</th><th>Cotă</th><th></th></tr>
-    {{range .Data.Mailboxes}}
-    <tr><td><code>{{.Local}}@{{$s.Domain}}</code></td><td>{{size .Usage}}</td><td>{{if .QuotaMB}}{{.QuotaMB}} MB{{else}}nelimitat{{end}}</td>
-      <td>
-        <details><summary>Modifică</summary>
-          <form method="post" action="/sites/{{$s.ID}}/mail/mailbox/{{.ID}}/update" class="stack">
-            <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <input name="password" type="password" placeholder="parolă nouă (gol = neschimbată)" autocomplete="new-password">
-            <input name="quota_mb" type="number" min="0" value="{{.QuotaMB}}" title="cotă în MB, 0 = nelimitat">
-            <div><button>Salvează</button></div>
-          </form>
-        </details>
-        <form method="post" action="/sites/{{$s.ID}}/mail/mailbox/{{.ID}}/delete" class="inline" data-confirm="Ștergi căsuța și toate mesajele ei?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Șterge</button></form>
-      </td></tr>
-    {{else}}<tr><td colspan="4" class="mute">Nicio căsuță.</td></tr>{{end}}
-  </table>
-  <form method="post" action="/sites/{{$s.ID}}/mail/mailbox" class="row" style="margin-top:.8rem">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="local" placeholder="nume (înainte de @)" required>
-    <input name="password" type="password" placeholder="parolă (min. 10)" autocomplete="new-password" required>
-    <input name="quota_mb" type="number" min="0" placeholder="cotă MB (0 = nelimitat)">
-    <button>Creează căsuță</button>
-  </form>
+  <div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Programe de e-mail: IMAP <code>{{.Data.MailHost}}</code> port 993 (SSL), POP3 port 995 (SSL), SMTP <code>{{.Data.MailHost}}</code> port 587 (STARTTLS) sau 465 (SSL). Utilizator: adresa completă.</div></div>
+  <div class="card">
+    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>Căsuțe</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Adresă</th><th>Spațiu folosit</th><th>Cotă</th><th></th></tr></thead>
+      <tbody>
+      {{range .Data.Mailboxes}}
+      <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#user"/></svg>{{.Local}}@{{$s.Domain}}</span></td><td>{{size .Usage}}</td><td>{{if .QuotaMB}}{{.QuotaMB}} MB{{else}}<span class="mute">nelimitat</span>{{end}}</td>
+        <td class="actions">
+          <details class="more"><summary class="btn ghost sm"><svg><use href="/static/icons.svg#pencil"/></svg>Modifică</summary>
+            <div class="pop"><form method="post" action="/sites/{{$s.ID}}/mail/mailbox/{{.ID}}/update" class="stack">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <label class="field">Parolă nouă<input name="password" type="password" placeholder="gol = neschimbată" autocomplete="new-password"></label>
+              <label class="field">Cotă (MB, 0 = nelimitat)<input name="quota_mb" type="number" min="0" value="{{.QuotaMB}}"></label>
+              <div class="form-actions"><button>Salvează</button></div>
+            </form></div>
+          </details>
+          <form method="post" action="/sites/{{$s.ID}}/mail/mailbox/{{.ID}}/delete" class="inline" data-confirm="Ștergi căsuța și toate mesajele ei?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></button></form>
+        </td></tr>
+      {{else}}<tr><td colspan="4" class="empty">Nicio căsuță.</td></tr>{{end}}
+      </tbody>
+    </table></div>
+    <div class="card-foot">
+      <form method="post" action="/sites/{{$s.ID}}/mail/mailbox" class="row">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <div class="input-group"><input name="local" placeholder="nume" required aria-label="Nume căsuță" size="14"><span>@{{$s.Domain}}</span></div>
+        <input name="password" type="password" placeholder="parolă (min. 10)" autocomplete="new-password" required aria-label="Parolă">
+        <input name="quota_mb" type="number" min="0" placeholder="cotă MB" aria-label="Cotă MB (0 = nelimitat)" size="8">
+        <button><svg><use href="/static/icons.svg#plus"/></svg>Creează căsuță</button>
+      </form>
+    </div>
+  </div>
 
-  <h3>Aliasuri și redirecționări</h3>
-  <table>
-    <tr><th>Adresă</th><th>Trimite la</th><th></th></tr>
-    {{range .Data.Aliases}}
-    <tr><td><code>{{.Local}}@{{$s.Domain}}</code></td><td>{{.Dest}}</td>
-      <td><form method="post" action="/sites/{{$s.ID}}/mail/alias/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Șterge</button></form></td></tr>
-    {{else}}<tr><td colspan="3" class="mute">Niciun alias.</td></tr>{{end}}
-  </table>
-  <form method="post" action="/sites/{{$s.ID}}/mail/alias" class="row" style="margin-top:.8rem">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="local" placeholder="nume (ex. info)" required>
-    <input name="dest" placeholder="destinații, separate prin virgulă" required>
-    <button>Creează alias</button>
-  </form>
+  <div class="card">
+    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#link"/></svg>Aliasuri și redirecționări</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Adresă</th><th>Trimite la</th><th></th></tr></thead>
+      <tbody>
+      {{range .Data.Aliases}}
+      <tr><td><code>{{.Local}}@{{$s.Domain}}</code></td><td>{{.Dest}}</td>
+        <td class="actions"><form method="post" action="/sites/{{$s.ID}}/mail/alias/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></button></form></td></tr>
+      {{else}}<tr><td colspan="3" class="empty">Niciun alias.</td></tr>{{end}}
+      </tbody>
+    </table></div>
+    <div class="card-foot">
+      <form method="post" action="/sites/{{$s.ID}}/mail/alias" class="row">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <div class="input-group"><input name="local" placeholder="info" required aria-label="Nume alias" size="12"><span>@{{$s.Domain}}</span></div>
+        <input name="dest" placeholder="destinații, separate prin virgulă" required aria-label="Destinații" size="34">
+        <button><svg><use href="/static/icons.svg#plus"/></svg>Creează alias</button>
+      </form>
+    </div>
+  </div>
 
-  <h3>DNS pentru e-mail</h3>
-  {{if .Data.MailRecordsErr}}<p class="flash err">{{.Data.MailRecordsErr}}</p>{{end}}
-  <table>
-    <tr><th>Tip</th><th>Nume</th><th>Valoare</th></tr>
-    {{range .Data.MailRecords}}<tr><td>{{.Type}}</td><td><code>{{.Name}}</code></td><td><code class="wrap">{{if .Priority}}{{.Priority}} {{end}}{{.Content}}</code></td></tr>{{end}}
-  </table>
-  {{if and $s.CFZone $.Admin}}
-  <form method="post" action="/sites/{{$s.ID}}/mail/dns" style="margin-top:.8rem"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Publică în Cloudflare</button></form>
-  <p class="mute">Înregistrările existente care nu au fost create de panel (alt MX, alt SPF) nu sunt modificate.</p>
-  {{else}}<p class="mute">Domeniul nu e în Cloudflare: adaugă înregistrările de mai sus la furnizorul DNS.</p>{{end}}
-  <p class="mute">Pentru livrare bună: setează la furnizorul serverului reverse DNS (PTR) pentru IP-ul serverului la <code>{{.Data.MailHost}}</code>, iar <code>{{.Data.MailHost}}</code> trebuie să indice direct serverul (fără proxy Cloudflare).</p>
-  {{if .Admin}}<form method="post" action="/sites/{{$s.ID}}/mail/disable" style="margin-top:.8rem"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Dezactivează e-mail</button></form>{{end}}
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>DNS pentru e-mail</h2><p>MX, SPF, DKIM și DMARC.</p></div>
+      {{if and $s.CFZone $.Admin}}<form method="post" action="/sites/{{$s.ID}}/mail/dns"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#upload"/></svg>Publică în Cloudflare</button></form>{{end}}</div>
+    {{if .Data.MailRecordsErr}}<p class="error">{{.Data.MailRecordsErr}}</p>{{end}}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Tip</th><th>Nume</th><th>Valoare</th></tr></thead>
+      <tbody>
+      {{range .Data.MailRecords}}<tr><td><span class="tag">{{.Type}}</span></td><td><code>{{.Name}}</code></td><td><code class="wrap">{{if .Priority}}{{.Priority}} {{end}}{{.Content}}</code></td></tr>{{end}}
+      </tbody>
+    </table></div>
+    <div class="card-foot stack">
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if and $s.CFZone $.Admin}}Înregistrările existente care nu au fost create de panel (alt MX, alt SPF) nu sunt modificate.{{else}}Domeniul nu e în Cloudflare: adaugă înregistrările de mai sus la furnizorul DNS.{{end}}
+      Pentru livrare bună: setează reverse DNS (PTR) pentru IP-ul serverului la <code>{{.Data.MailHost}}</code>, iar <code>{{.Data.MailHost}}</code> trebuie să indice direct serverul (fără proxy Cloudflare).</span></p>
+      {{if .Admin}}<form method="post" action="/sites/{{$s.ID}}/mail/disable" data-confirm="Dezactivezi e-mailul pentru {{$s.Domain}}?"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost sm">Dezactivează e-mail</button></form>{{end}}
+    </div>
+  </div>
   {{end}}
-</div>
+</section>
 
 {{if .Admin}}
-<div class="card">
-  <h2>Ștergere site</h2>
-  <p class="mute">Șterge fișierele, bazele de date, căsuțele de e-mail, containerul, înregistrările DNS create de panel, certificatul și configurația. Nu se poate anula.</p>
-  <form method="post" action="/sites/{{$s.ID}}/delete" class="row">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="confirm" placeholder="scrie {{$s.Domain}}" required>
-    <button class="danger">Șterge definitiv</button>
-  </form>
-</div>
+<section id="danger" data-tab>
+  <div class="card danger-zone">
+    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#alert"/></svg>Ștergere site</h2></div>
+    <p>Șterge fișierele, bazele de date, căsuțele de e-mail, containerul, înregistrările DNS create de panel, certificatul și configurația. <strong>Nu se poate anula.</strong></p>
+    <form method="post" action="/sites/{{$s.ID}}/delete" class="row">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input name="confirm" placeholder="scrie {{$s.Domain}}" required aria-label="Confirmă domeniul" autocomplete="off" size="28">
+      <button class="danger"><svg><use href="/static/icons.svg#trash"/></svg>Șterge definitiv</button>
+    </form>
+  </div>
+</section>
 {{end}}
 {{end}}

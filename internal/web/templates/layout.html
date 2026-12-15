@@ -1,29 +1,86 @@
 <!doctype html>
-<html lang="ro">
+<html lang="ro" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>{{.Title}} · hpanel</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/static/fonts/fira-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script>
 <script src="/static/app.js" defer></script>
 </head>
-<body>
 {{if .CSRF}}
-<header>
-  <a class="brand" href="/">hpanel</a>
-  <a href="/">Site-uri</a>
-  {{if .Admin}}<a href="/backups">Backup</a>
-  {{if .Firewall}}<a href="/firewall">Firewall</a>{{end}}
-  <a href="/settings">Setări</a>
-  <a href="/users">Utilizatori</a>{{end}}
-  <a href="/account">{{.User}}</a>
-  <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost" style="color:#fff">Ieșire</button></form>
-</header>
-{{end}}
-<main>
-{{if .Flash}}<div class="flash ok">{{.Flash}}</div>{{end}}
-{{if .Error}}<div class="flash err">{{.Error}}</div>{{end}}
-{{template "content" .}}
-</main>
+<body>
+<a class="skip" href="#main">Sari la conținut</a>
+<div class="app">
+  <aside class="sidebar" id="sidebar" aria-label="Navigare principală">
+    <a class="brand" href="/">
+      <span class="brand-mark"><svg><use href="/static/icons.svg#server"/></svg></span>
+      <span>hpanel<small>Panou de găzduire</small></span>
+    </a>
+    <nav class="nav">
+      <a href="/" {{if eq .Path "/"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#dashboard"/></svg>Panou de control</a>
+      <a href="/sites" {{if hasPrefix .Path "/sites"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#globe"/></svg>Site-uri</a>
+      {{if .Admin}}
+      <div class="nav-label">Server</div>
+      <a href="/backups" {{if hasPrefix .Path "/backups"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#archive"/></svg>Backup</a>
+      {{if .Firewall}}<a href="/firewall" {{if hasPrefix .Path "/firewall"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#shield"/></svg>Firewall</a>{{end}}
+      <a href="/users" {{if hasPrefix .Path "/users"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#users"/></svg>Utilizatori</a>
+      <a href="/settings" {{if hasPrefix .Path "/settings"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#settings"/></svg>Setări</a>
+      {{end}}
+      <div class="nav-label">Cont</div>
+      <a href="/account" {{if hasPrefix .Path "/account"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#user"/></svg>Contul meu</a>
+    </nav>
+    <div class="side-foot"><span class="status-dot"></span>Online · <code>{{.PanelHost}}</code></div>
+  </aside>
+  <div class="scrim" data-nav-toggle></div>
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" type="button" data-nav-toggle aria-controls="sidebar" aria-expanded="false" aria-label="Meniu"><svg class="i"><use href="/static/icons.svg#menu"/></svg></button>
+      <nav class="crumbs" aria-label="Breadcrumb">{{block "crumbs" .}}<a href="/">hpanel</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>{{.Title}}</span>{{end}}</nav>
+      <div class="top-actions">
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Schimbă tema (luminos / întunecat)" title="Temă luminoasă / întunecată">
+          <svg class="i theme-light"><use href="/static/icons.svg#moon"/></svg><svg class="i theme-dark"><use href="/static/icons.svg#sun"/></svg>
+        </button>
+        <a class="user-chip" href="/account" title="Contul meu"><span class="avatar">{{initial .User}}</span><span class="who">{{.User}}<span class="role">{{if .Admin}}administrator{{else}}client{{end}}</span></span></a>
+        <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="icon-btn" aria-label="Ieșire" title="Ieșire"><svg class="i"><use href="/static/icons.svg#logout"/></svg></button></form>
+      </div>
+    </header>
+    <main class="content" id="main">
+      {{if .Flash}}<div class="flash ok" role="status"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>{{.Flash}}</div><button class="x" type="button" aria-label="Închide"><svg class="i i-sm"><use href="/static/icons.svg#x"/></svg></button></div>{{end}}
+      {{if .Error}}<div class="flash err" role="alert"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.Error}}</div><button class="x" type="button" aria-label="Închide"><svg class="i i-sm"><use href="/static/icons.svg#x"/></svg></button></div>{{end}}
+      {{template "content" .}}
+    </main>
+  </div>
+</div>
 </body>
+{{else}}
+<body class="auth-body">
+<button class="icon-btn auth-theme" type="button" data-theme-toggle aria-label="Schimbă tema"><svg class="i theme-light"><use href="/static/icons.svg#moon"/></svg><svg class="i theme-dark"><use href="/static/icons.svg#sun"/></svg></button>
+<div class="auth">
+  <section class="auth-art" aria-hidden="true">
+    <a class="brand" href="/login"><span class="brand-mark"><svg><use href="/static/icons.svg#server"/></svg></span><span>hpanel</span></a>
+    <div>
+      <h2>Găzduirea ta, sub control complet.</h2>
+      <p>Site-uri PHP, Node.js și Docker, baze de date, e-mail, SSL gratuit și backup, dintr-un singur panou rapid și sigur.</p>
+      <ul class="auth-feats">
+        <li><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>SSL Let's Encrypt automat și firewall închis implicit</li>
+        <li><svg class="i"><use href="/static/icons.svg#zap"/></svg>OpenLiteSpeed + LSAPI pentru PHP rapid</li>
+        <li><svg class="i"><use href="/static/icons.svg#archive"/></svg>Backup criptat local, S3 sau Google Drive</li>
+      </ul>
+    </div>
+    <p class="small">Panou self-hosted · fără servicii externe</p>
+  </section>
+  <section class="auth-form">
+    <div class="auth-box">
+      <a class="brand auth-mobile-brand" href="/login"><span class="brand-mark"><svg><use href="/static/icons.svg#server"/></svg></span><span>hpanel</span></a>
+      {{if .Error}}<div class="flash err" role="alert"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.Error}}</div></div>{{end}}
+      {{template "content" .}}
+    </div>
+  </section>
+</div>
+</body>
+{{end}}
 </html>

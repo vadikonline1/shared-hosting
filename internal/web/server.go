@@ -22,6 +22,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/captcha"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
+	"github.com/vadikonline1/shared-hosting/internal/sysinfo"
 )
 
 //go:embed templates/*.html
@@ -50,6 +51,9 @@ type Server struct {
 	// writes and Trigger the one hpanel-firewall-apply.path watches; Status
 	// root's result. Empty FirewallRules: the firewall page is hidden.
 	FirewallBase, FirewallRules, FirewallTrigger, FirewallStatus string
+	// SysInfo reads the server's resources for the dashboard (the real
+	// /proc and / when nil).
+	SysInfo func() sysinfo.Info
 
 	pages map[string]*template.Template
 }
@@ -69,8 +73,19 @@ func user(r *http.Request) *store.User {
 }
 
 var funcs = template.FuncMap{
-	"size": func(n int64) string {
+	"size": func(v any) string {
+		var n int64
+		switch x := v.(type) {
+		case int64:
+			n = x
+		case uint64:
+			n = int64(x)
+		case int:
+			n = int64(x)
+		}
 		switch {
+		case n >= 1<<40:
+			return fmt.Sprintf("%.1f TiB", float64(n)/(1<<40))
 		case n >= 1<<30:
 			return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30))
 		case n >= 1<<20:
@@ -83,6 +98,25 @@ var funcs = template.FuncMap{
 	"mode": func(m fs.FileMode) string { return fmt.Sprintf("%04o", uint32(m.Perm())) },
 	"time": func(t time.Time) string { return t.Format("2006-01-02 15:04") },
 	"list": func(v ...string) []string { return v },
+	"hasPrefix": strings.HasPrefix,
+	"uptime":    sysinfo.Uptime,
+	// initial is the first letter of a name, upper-cased, for avatars.
+	"initial": func(name string) string {
+		for _, r := range name {
+			return strings.ToUpper(string(r))
+		}
+		return "?"
+	},
+	// level names how full a resource is, for colouring meters.
+	"level": func(p int) string {
+		switch {
+		case p >= 90:
+			return "bad"
+		case p >= 75:
+			return "warn"
+		}
+		return "ok"
+	},
 	"parent": func(p string) string {
 		if i := strings.LastIndex(p, "/"); i > 0 {
 			return p[:i]
@@ -93,8 +127,8 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "dashboard", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall"} {
-		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/"+p+".html")
+	for _, p := range []string{"login", "login2fa", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall"} {
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
 		}
@@ -111,6 +145,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed := http.NewServeMux()
 	authed.HandleFunc("POST /logout", s.logout)
 	authed.HandleFunc("GET /{$}", s.dashboard)
+	authed.HandleFunc("GET /sites", s.sitesPage)
 	authed.HandleFunc("POST /sites", adminOnly(s.createSite))
 	authed.HandleFunc("POST /panel/ssl", adminOnly(s.panelSSL))
 	authed.HandleFunc("GET /sites/{id}", s.site)
@@ -232,6 +267,7 @@ func clientIP(r *http.Request) string {
 }
 
 type page struct {
+	Path      string
 	Firewall  bool
 	User      string
 	Admin     bool
@@ -262,7 +298,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	if u := user(r); u != nil {
 		p.User, p.Admin = u.Name, u.IsAdmin()
 	}
-	if err := s.pages[name].Execute(w, page{User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
+	if err := s.pages[name].Execute(w, page{Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }

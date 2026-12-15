@@ -1,11 +1,9 @@
 {{define "content"}}
-<div class="card login">
-  <h1>hpanel</h1>
-  <p class="mute">Introdu codul din aplicația de autentificare (sau un cod de rezervă).</p>
-  <form method="post" action="/login/2fa">
-    <input name="code" placeholder="123456" inputmode="numeric" autocomplete="one-time-code" required autofocus>
-    <button>Verifică</button>
-  </form>
-  <p class="mute"><a href="/login">Înapoi</a></p>
-</div>
+<h1>Verificare în doi pași</h1>
+<p class="sub">Introdu codul din aplicația de autentificare (sau un cod de rezervă).</p>
+<form method="post" action="/login/2fa">
+  <label class="field">Cod<input name="code" class="otp" placeholder="000000" inputmode="numeric" autocomplete="one-time-code" required autofocus></label>
+  <button>Verifică</button>
+</form>
+<p class="small"><a href="/login"><svg class="i i-sm"><use href="/static/icons.svg#arrow-left"/></svg> Înapoi la autentificare</a></p>
 {{end}}

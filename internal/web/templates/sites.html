@@ -1,0 +1,12 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Site-uri</h1><p>Domeniile găzduite pe acest server: fișiere, baze de date, e-mail, SSL și aplicații.</p></div>
+  {{if .Admin}}<div class="actions"><button type="button" data-open="new-site"><svg><use href="/static/icons.svg#plus"/></svg>Site nou</button></div>{{end}}
+</div>
+<section class="card">
+  <div class="toolbar"><div class="search"><svg class="i i-sm"><use href="/static/icons.svg#search"/></svg><input type="search" placeholder="Caută domeniu, tip, upstream…" data-filter="#sites-table" aria-label="Caută site"></div>
+    <span class="mute small">{{len .Data.Sites}} site-uri</span></div>
+  {{template "sitesTable" .}}
+</section>
+{{template "newSiteDialog" .}}
+{{end}}

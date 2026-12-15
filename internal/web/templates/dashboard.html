@@ -1,74 +1,97 @@
 {{define "content"}}
-<h1>Site-uri</h1>
+{{$d := .Data}}
+<div class="page-head">
+  <div>
+    <h1>Panou de control</h1>
+    <p>{{if .Admin}}Starea serverului și a site-urilor găzduite.{{else}}Site-urile atribuite contului tău.{{end}}</p>
+  </div>
+  {{if .Admin}}<div class="actions">
+    <a class="btn ghost" href="/backups"><svg><use href="/static/icons.svg#archive"/></svg>Backup</a>
+    <button type="button" data-open="new-site"><svg><use href="/static/icons.svg#plus"/></svg>Site nou</button>
+  </div>{{end}}
+</div>
+
+<div class="stats">
+  <a class="stat" href="/sites"><span class="stat-icon green"><svg class="i"><use href="/static/icons.svg#globe"/></svg></span>
+    <div><div class="stat-label">Site-uri</div><div class="stat-value">{{$d.Stats.Sites}}</div><div class="stat-meta">{{$d.Stats.Apps}} aplicații / proxy</div></div></a>
+  <div class="stat"><span class="stat-icon blue"><svg class="i"><use href="/static/icons.svg#lock"/></svg></span>
+    <div><div class="stat-label">Certificate SSL</div><div class="stat-value">{{$d.Stats.SSL}}<span class="mute small"> / {{$d.Stats.Sites}}</span></div><div class="stat-meta">Let's Encrypt, reînnoire automată</div></div></div>
+  <div class="stat"><span class="stat-icon amber"><svg class="i"><use href="/static/icons.svg#database"/></svg></span>
+    <div><div class="stat-label">Baze de date</div><div class="stat-value">{{$d.Stats.DBs}}</div><div class="stat-meta">MariaDB</div></div></div>
+  <div class="stat"><span class="stat-icon"><svg class="i"><use href="/static/icons.svg#mail"/></svg></span>
+    <div><div class="stat-label">Domenii cu e-mail</div><div class="stat-value">{{$d.Stats.Mail}}</div><div class="stat-meta">IMAP · POP3 · SMTP</div></div></div>
+</div>
+
+{{if .Admin}}{{with $d.Sys}}
+<div class="grid grid-side">
+  <section class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Resurse server</h2><p>{{if .OS}}{{.OS}} · {{end}}kernel {{or .Kernel "—"}}</p></div><span class="badge on">online · {{uptime .Uptime}}</span></div>
+    <div class="res">
+      <div class="res-row"><svg class="i"><use href="/static/icons.svg#cpu"/></svg><div>
+        <div class="res-top"><b>Procesor</b><span>load {{printf "%.2f" .Load1}} · {{printf "%.2f" .Load5}} · {{printf "%.2f" .Load15}} ({{.CPUs}} nuclee)</span></div>
+        <meter min="0" max="100" low="75" high="90" optimum="0" value="{{.LoadPct}}" aria-label="Încărcare procesor {{.LoadPct}}%"></meter></div></div>
+      <div class="res-row"><svg class="i"><use href="/static/icons.svg#memory"/></svg><div>
+        <div class="res-top"><b>Memorie</b><span>{{size .MemUsed}} din {{size .MemTotal}} · {{.MemPct}}%</span></div>
+        <meter min="0" max="100" low="75" high="90" optimum="0" value="{{.MemPct}}" aria-label="Memorie folosită {{.MemPct}}%"></meter></div></div>
+      <div class="res-row"><svg class="i"><use href="/static/icons.svg#hard-drive"/></svg><div>
+        <div class="res-top"><b>Disc <code>{{.DiskPath}}</code></b><span>{{size .DiskUsed}} din {{size .DiskTotal}} · {{.DiskPct}}%</span></div>
+        <meter min="0" max="100" low="75" high="90" optimum="0" value="{{.DiskPct}}" aria-label="Disc folosit {{.DiskPct}}%"></meter></div></div>
+      {{if .SwapTotal}}<div class="res-row"><svg class="i"><use href="/static/icons.svg#layers"/></svg><div>
+        <div class="res-top"><b>Swap</b><span>{{size .SwapUsed}} din {{size .SwapTotal}} · {{.SwapPct}}%</span></div>
+        <meter min="0" max="100" low="75" high="90" optimum="0" value="{{.SwapPct}}" aria-label="Swap folosit {{.SwapPct}}%"></meter></div></div>{{end}}
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#server"/></svg>Server</h2></div>
+    <ul class="list">
+      <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>Panel</span><code>{{$.PanelHost}}</code></li>
+      <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg>SSL panel</span>{{if $d.PanelCert}}<span class="badge on">Let's Encrypt</span>{{else}}<span class="badge warn">self-signed</span>{{end}}</li>
+      <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg>Server e-mail</span>{{if $d.MailOn}}<span class="badge on">instalat</span>{{else}}<span class="badge">nu</span>{{end}}</li>
+      <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Docker rootless</span>{{if $.Apps}}<span class="badge on">activ</span>{{else}}<span class="badge">nu</span>{{end}}</li>
+      <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#archive"/></svg>Backup (restic)</span>{{if $d.BackupOn}}<span class="badge on">disponibil</span>{{else}}<span class="badge">nu</span>{{end}}</li>
+      {{if $.Firewall}}<li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#shield"/></svg>Firewall</span><a href="/firewall" class="small">{{$d.Stats.Rules}} reguli de acces</a></li>{{end}}
+      <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#shield-check"/></svg>Captcha la login</span>{{if $d.Captcha}}<span class="badge on">activ</span>{{else}}<a href="/settings#captcha" class="small">configurează</a>{{end}}</li>
+      <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#users"/></svg>Utilizatori</span><a href="/users" class="small">{{$d.Stats.Users}}</a></li>
+    </ul>
+    <div class="card-foot">
+      <form method="post" action="/panel/ssl" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Emite / reînnoiește SSL pentru panel</button></form>
+    </div>
+  </section>
+</div>
+<div class="divider"></div>
+{{end}}{{end}}
+
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>Site-uri</h2><p>{{len $d.Sites}} în total</p></div>
+    <div class="row"><div class="search"><svg class="i i-sm"><use href="/static/icons.svg#search"/></svg><input type="search" placeholder="Caută domeniu…" data-filter="#sites-table" aria-label="Caută site"></div>
+    {{if .Admin}}<button type="button" class="ghost" data-open="new-site"><svg><use href="/static/icons.svg#plus"/></svg>Site nou</button>{{end}}</div></div>
+  {{template "sitesTable" .}}
+</section>
+
 {{if .Admin}}
-<div class="card">
-  <h2>Site nou</h2>
-  <form method="post" action="/sites" class="stack">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <div class="row">
-      <input name="domain" placeholder="exemplu.ro" required>
-      <select name="kind">
-        <option value="php">PHP {{.Data.PHP}}</option>
-        <option value="static">HTML static</option>
-        {{if .Apps}}<option value="node">Node.js</option>
-        <option value="docker">Container Docker</option>{{end}}
-        <option value="proxy">Reverse proxy</option>
-      </select>
-      <label><input type="checkbox" name="panel_alias" value="1" checked> panel.&lt;domeniu&gt; și admin.&lt;domeniu&gt;</label>
-    </div>
-    <div class="row" data-kinds="node">
-      <label>Node.js <select name="node_version">{{range .Data.NodeVersions}}<option>{{.}}</option>{{end}}</select></label>
-      <span class="mute">Fișierele aplicației merg în <code>app/</code>; aplicația ascultă pe <code>$PORT</code>.</span>
-    </div>
-    <div class="row" data-kinds="docker">
-      <input name="image" placeholder="imagine, ex: ghcr.io/org/app:1.0">
-      <input name="container_port" placeholder="port în container, ex: 8080" size="22">
-      <input name="mount_path" placeholder="montează data/ în, ex: /data" size="26">
-    </div>
-    <div class="row" data-kinds="node docker">
-      <input name="cmd" placeholder="comandă (opțional)" size="40">
-    </div>
-    <div data-kinds="node docker">
-      <textarea name="env" class="small" placeholder="variabile de mediu, câte una pe linie: CHEIE=valoare"></textarea>
-    </div>
-    <div class="row" data-kinds="proxy">
-      <input name="upstream" placeholder="upstream, ex: 127.0.0.1:3000" size="30">
-    </div>
-    <div class="row">
-      {{if .Data.CFReady}}
-      <label><input type="checkbox" name="cloudflare" value="1" checked> creează DNS în Cloudflare</label>
-      <label><input type="checkbox" name="cf_proxied" value="1"> proxy Cloudflare (nor portocaliu)</label>
-      {{else}}<span class="mute">Pentru DNS automat adaugă un token Cloudflare în <a href="/settings">Setări</a>.</span>{{end}}
-      <button>Creează</button>
-    </div>
-  </form>
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#archive"/></svg>Ultimele backup-uri</h2><a href="/backups" class="small">Toate</a></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Când</th><th>Site</th><th>Rezultat</th></tr></thead>
+      <tbody>
+      {{range $d.Runs}}<tr><td class="mute nowrap">{{time .StartedAt}}</td><td>{{.Site}}<div class="cell-sub">{{.TargetName}}</div></td>
+        <td>{{if .OK}}<span class="badge on">ok</span>{{else if .FinishedAt.IsZero}}<span class="badge info">rulează</span>{{else}}<span class="badge err">eșuat</span>{{end}}</td></tr>
+      {{else}}<tr><td colspan="3" class="empty">Nicio rulare încă. <a href="/backups">Configurează o destinație</a>.</td></tr>{{end}}
+      </tbody>
+    </table></div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Activitate recentă</h2><a href="/users#audit" class="small">Jurnal complet</a></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Când</th><th>Cine</th><th>Acțiune</th></tr></thead>
+      <tbody>
+      {{range $d.Audit}}<tr><td class="mute nowrap">{{time .At}}</td><td>{{.User}}<div class="cell-sub">{{.IP}}</div></td><td><code class="wrap">{{.Action}}</code></td></tr>
+      {{else}}<tr><td colspan="3" class="empty">Nimic încă.</td></tr>{{end}}
+      </tbody>
+    </table></div>
+  </section>
 </div>
 {{end}}
-<div class="card">
-  <table>
-    <tr><th>Domeniu</th><th>Tip</th><th>SSL</th><th>DNS</th><th>Creat</th></tr>
-    {{range .Data.Sites}}
-    <tr>
-      <td><a href="/sites/{{.ID}}">{{.Domain}}</a></td>
-      <td>{{if eq .Kind "php"}}PHP {{.PHPVersion}}{{else if eq .Kind "node"}}{{.Image}}{{else if eq .Kind "docker"}}Docker{{else if eq .Kind "proxy"}}proxy → {{.Upstream}}{{else}}static{{end}}</td>
-      <td>{{if .SSL}}<span class="badge on">activ</span>{{else}}<span class="badge">nu</span>{{end}}</td>
-      <td>{{if .CFZone}}<span class="badge on">Cloudflare</span>{{else}}<span class="mute">manual</span>{{end}}</td>
-      <td class="mute">{{time .CreatedAt}}</td>
-    </tr>
-    {{else}}
-    <tr><td colspan="5" class="mute">{{if .Admin}}Niciun site încă.{{else}}Niciun site atribuit contului tău.{{end}}</td></tr>
-    {{end}}
-  </table>
-</div>
-{{if .Admin}}
-<div class="card">
-  <h2>Panel</h2>
-  <p class="mute">Adresa principală: <code>{{.PanelHost}}</code>.
-  {{if .Data.PanelCert}}Are certificat Let's Encrypt.{{else}}Folosește încă certificatul self-signed de la instalare.{{end}}</p>
-  <form method="post" action="/panel/ssl" class="inline">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <button class="ghost">Emite / reînnoiește SSL pentru panel</button>
-  </form>
-</div>
-{{end}}
+{{template "newSiteDialog" .}}
 {{end}}
