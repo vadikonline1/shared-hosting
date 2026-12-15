@@ -150,3 +150,63 @@ func TestValidateRejects(t *testing.T) {
 		t.Error("handler to undefined extprocessor accepted")
 	}
 }
+
+func TestRenderWebmail(t *testing.T) {
+	r := newRenderer(t)
+	r.WebmailRoot, r.WebmailData, r.WebmailUser = "/opt/hpanel/webmail", "/var/lib/hpwebmail", "hpwebmail"
+	sites := []Site{
+		{Domain: "a.ro", Slug: "a_ro", Kind: "php", PanelAlias: true},
+		{Domain: "b.ro", Slug: "b_ro", Kind: "php"},
+	}
+	if err := r.RenderAll(sites); err != nil {
+		t.Fatal(err)
+	}
+	main := read(t, filepath.Join(r.ConfDir, "main.conf"))
+	for _, want := range []string{
+		"extprocessor hpanel_webmail_php {", "extUser                 hpwebmail",
+		"virtualhost webmail {", "vhRoot                  /opt/hpanel/webmail",
+		"map                     webmail webmail.panel.host.ro",
+		"map                     webmail_a_ro webmail.a.ro",
+	} {
+		if !strings.Contains(main, want) {
+			t.Errorf("main.conf lacks %q", want)
+		}
+	}
+	if strings.Contains(main, "webmail.b.ro") {
+		t.Error("webmail.b.ro mapped without panel aliases")
+	}
+	wm := read(t, filepath.Join(r.ConfDir, "vhosts", "webmail.conf"))
+	for _, want := range []string{"docRoot                   $VH_ROOT/roundcube/public_html",
+		"add                     lsapi:hpanel_webmail_php php", `upload_tmp_dir "/var/lib/hpwebmail/temp"`, r.DefaultCert} {
+		if !strings.Contains(wm, want) {
+			t.Errorf("webmail.conf lacks %q", want)
+		}
+	}
+	// Site PHP never runs as the webmail user.
+	if strings.Contains(read(t, filepath.Join(r.ConfDir, "vhosts", "site_b_ro.conf")), "hpwebmail") {
+		t.Error("site vhost mentions hpwebmail")
+	}
+
+	// Off: nothing of it is rendered and old files are removed.
+	r.WebmailRoot = ""
+	if err := r.RenderAll(sites); err != nil {
+		t.Fatal(err)
+	}
+	if main := read(t, filepath.Join(r.ConfDir, "main.conf")); strings.Contains(main, "webmail") {
+		t.Error("webmail still in main.conf when off")
+	}
+	if _, err := os.Stat(filepath.Join(r.ConfDir, "vhosts", "webmail.conf")); err == nil {
+		t.Error("webmail.conf left behind")
+	}
+}
+
+func TestValidateServerProcessor(t *testing.T) {
+	vh := "docRoot x\nscripthandler {\n  add lsapi:srv php\n}\n"
+	if err := Validate("virtualhost v {\n  configFile /d/v.conf\n}\n", map[string]string{"v.conf": vh}, "/d"); err == nil {
+		t.Error("handler to an undefined processor accepted")
+	}
+	main := "extprocessor srv {\n  type lsapi\n}\nvirtualhost v {\n  configFile /d/v.conf\n}\n"
+	if err := Validate(main, map[string]string{"v.conf": vh}, "/d"); err != nil {
+		t.Errorf("server-level processor rejected: %v", err)
+	}
+}

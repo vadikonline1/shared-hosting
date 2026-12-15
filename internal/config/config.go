@@ -35,6 +35,19 @@ type Config struct {
 	SFTP SFTPConfig `json:"sftp"`
 	Cron CronConfig `json:"cron"`
 	Mail MailConfig `json:"mail"`
+	// Webmail is Roundcube, run by OLS as its own user. Empty Root = off.
+	Webmail WebmailConfig `json:"webmail"`
+}
+
+// WebmailConfig describes the Roundcube install made by install.sh.
+type WebmailConfig struct {
+	// Root is the OLS vhRoot; Roundcube is Root/roundcube (public_html is
+	// the document root). Root-owned, world-readable code.
+	Root string `json:"root"`
+	// Data holds Roundcube's SQLite DB, temp and logs (0700, User).
+	Data string `json:"data"`
+	// User is the Unix user Roundcube's PHP runs as (not the sites user).
+	User string `json:"user"`
 }
 
 // MailConfig is for the Exim + Dovecot mail server. Empty Dir = not installed.

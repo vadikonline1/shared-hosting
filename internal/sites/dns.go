@@ -41,13 +41,23 @@ func (m *Manager) PublicIP() string {
 	return m.DefaultIP
 }
 
-func dnsNames(site *store.Site) []string {
+func (m *Manager) dnsNames(site *store.Site) []string {
 	o := ols.Site{Domain: site.Domain, Wildcard: site.Wildcard}
 	names := ols.Hosts(o)
 	if site.PanelAlias {
-		names = append(names, ols.PanelHosts(o)...)
+		names = append(names, m.aliasHosts(o)...)
 	}
 	return names
+}
+
+// aliasHosts are the service hostnames of a site with panel aliases on:
+// panel., admin. and, with webmail installed, webmail.
+func (m *Manager) aliasHosts(o ols.Site) []string {
+	h := ols.PanelHosts(o)
+	if m.OLS != nil && m.OLS.WebmailOn() {
+		h = append(h, ols.WebmailHost(o.Domain))
+	}
+	return h
 }
 
 // SyncDNS points the site's hostnames at this server in Cloudflare.
@@ -72,7 +82,7 @@ func (m *Manager) SyncDNS(ctx context.Context, id int64, proxied bool) error {
 	if err != nil {
 		return err
 	}
-	for _, n := range dnsNames(site) {
+	for _, n := range m.dnsNames(site) {
 		if err := c.Upsert(ctx, zone, typ, n, ip.String(), proxied); err != nil {
 			return err
 		}
@@ -86,7 +96,7 @@ func (m *Manager) removeDNS(ctx context.Context, site *store.Site) error {
 	if err != nil {
 		return err
 	}
-	for _, n := range dnsNames(site) {
+	for _, n := range m.dnsNames(site) {
 		if err := c.DeleteOwned(ctx, site.CFZone, n); err != nil {
 			return err
 		}

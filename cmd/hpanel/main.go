@@ -157,6 +157,7 @@ func renderer(cfg *config.Config) *ols.Renderer {
 		SSLDir: cfg.OLS.SSLDir, PanelHost: cfg.Hostname, PanelUpstream: cfg.OLS.PanelUpstream,
 		PHPBinary: cfg.PHP.Binary, DefaultCert: cfg.OLS.DefaultCert, DefaultKey: cfg.OLS.DefaultKey,
 		ReloadTrigger: cfg.OLS.ReloadTrigger,
+		WebmailRoot:   cfg.Webmail.Root, WebmailData: cfg.Webmail.Data, WebmailUser: cfg.Webmail.User,
 	}
 }
 

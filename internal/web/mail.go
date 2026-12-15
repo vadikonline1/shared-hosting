@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -22,6 +23,14 @@ func (s *Server) mailData(site *store.Site, data map[string]any) {
 	}
 	data["MailEnabled"] = true
 	data["MailHost"] = s.Sites.MailHost
+	if s.Sites.OLS != nil && s.Sites.OLS.WebmailOn() {
+		// webmail.<domain> only exists with the panel aliases on.
+		h := ols.WebmailHost(s.Sites.OLS.PanelHost)
+		if site.PanelAlias {
+			h = ols.WebmailHost(site.Domain)
+		}
+		data["WebmailURL"] = "https://" + h + "/"
+	}
 	boxes, _ := s.Store.Mailboxes(site.ID)
 	var views []mailboxView
 	for _, b := range boxes {

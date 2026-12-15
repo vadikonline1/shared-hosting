@@ -221,6 +221,7 @@
   </div>
   {{else}}
   <div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Programe de e-mail: IMAP <code>{{.Data.MailHost}}</code> port 993 (SSL), POP3 port 995 (SSL), SMTP <code>{{.Data.MailHost}}</code> port 587 (STARTTLS) sau 465 (SSL). Utilizator: adresa completă.</div></div>
+  {{with .Data.WebmailURL}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#mail"/></svg><div>Webmail (Roundcube): <a href="{{.}}" target="_blank" rel="noopener">{{.}}</a>. Autentificare cu adresa completă și parola căsuței.</div></div>{{end}}
   <div class="card">
     <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>Căsuțe</h2></div>
     <div class="table-wrap"><table>
