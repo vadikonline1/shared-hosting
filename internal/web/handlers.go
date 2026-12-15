@@ -122,6 +122,35 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Site creat: "+site.Domain)
 }
 
+func (s *Server) siteWildcard(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	on := r.FormValue("on") == "1"
+	err := s.Sites.SetWildcard(r.Context(), site.ID, on)
+	msg := "Subdomeniile wildcard au fost oprite"
+	if on {
+		msg = "Subdomeniile wildcard (*." + site.Domain + ") sunt active"
+	}
+	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, msg)
+}
+
+// sitePHP changes a PHP site's version and disable_functions (admin only:
+// disable_functions is a security setting).
+func (s *Server) sitePHP(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	disable := r.FormValue("disable_functions")
+	if r.FormValue("hardened") == "1" {
+		disable = sites.DisableFunctionsHardened
+	}
+	err := s.Sites.SetPHP(site.ID, r.FormValue("php_version"), disable)
+	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Setările PHP au fost salvate")
+}
+
 func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	site, ok := s.siteFromPath(w, r)
 	if !ok {
@@ -139,6 +168,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 		"Cron": jobs, "SFTP": sftpUsers, "SFTPListen": s.SFTPListen, "PanelHost": s.PanelHost,
 		"Site": site, "DBs": dbs, "Root": s.Sites.OLS.SiteRoot(site.Domain),
 		"State": state, "StateErr": stateErr, "CFReady": s.Store.Setting(sites.SettingCFToken) != "",
+		"PHPVersions": s.Sites.PHPVersions(), "DisableHardened": sites.DisableFunctionsHardened,
 	}
 	s.mailData(site, data)
 	s.render(w, r, "site", site.Domain, data, "", "")

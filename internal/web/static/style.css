@@ -417,3 +417,4 @@ button.ghost.busy::after,button.danger-ghost.busy::after{border-color:var(--text
 .stat-value.small{font-size:1rem;line-height:1.9}
 .auth-box .sub{margin-top:0}
 .codes pre{font:500 .95rem/1.9 var(--mono);letter-spacing:.06em;columns:2}
+.grow{flex:1}

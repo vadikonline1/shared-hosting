@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +37,9 @@ type Manager struct {
 	DB         dbm.Admin
 	SSL        ssl.Issuer
 	PHPVersion string
+	// LSWSDir is where lsphpXY/ live (/usr/local/lsws); used to find the
+	// other installed PHP versions. Empty: only PHPVersion is offered.
+	LSWSDir string
 
 	// Apps (nil Apps disables node/docker sites).
 	Apps        Containers
@@ -77,7 +82,93 @@ func (m *Manager) upstream(s *store.Site) string {
 }
 
 func (m *Manager) toOLS(s store.Site) ols.Site {
-	return ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s)}
+	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard}
+	if s.Kind == "php" {
+		o.PHPBinary = m.phpBinary(s.PHPVersion)
+		if disableOK(s.DisableFunctions) {
+			o.DisableFunctions = s.DisableFunctions
+		}
+	}
+	return o
+}
+
+// phpBinary returns the lsphp binary for a site's version, or "" for the
+// server default (also when that version was uninstalled).
+func (m *Manager) phpBinary(v string) string {
+	if v == "" || v == m.PHPVersion || m.LSWSDir == "" {
+		return ""
+	}
+	b := ols.PHPBinaryFor(m.LSWSDir, v)
+	if _, err := os.Stat(b); err != nil {
+		return ""
+	}
+	return b
+}
+
+// PHPVersions lists the PHP versions a site can use, newest first.
+func (m *Manager) PHPVersions() []string {
+	var out []string
+	if m.LSWSDir != "" {
+		out = ols.PHPVersions(m.LSWSDir)
+	}
+	if !slices.Contains(out, m.PHPVersion) {
+		out = append([]string{m.PHPVersion}, out...)
+	}
+	return out
+}
+
+// DisableFunctionsHardened is the suggested disable_functions value: no
+// shell or process control from PHP.
+const DisableFunctionsHardened = "exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec,pcntl_fork,dl"
+
+var fnNameRe = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,63}$`)
+
+// disableOK accepts "" or up to 100 comma-separated PHP function names.
+func disableOK(v string) bool {
+	if v == "" {
+		return true
+	}
+	parts := strings.Split(v, ",")
+	if len(parts) > 100 {
+		return false
+	}
+	for _, p := range parts {
+		if !fnNameRe.MatchString(p) {
+			return false
+		}
+	}
+	return true
+}
+
+// SetPHP changes a PHP site's version and disable_functions.
+func (m *Manager) SetPHP(id int64, version, disable string) error {
+	site, err := m.Store.Site(id)
+	if err != nil {
+		return err
+	}
+	if site.Kind != "php" {
+		return fmt.Errorf("site-ul nu e PHP")
+	}
+	if !slices.Contains(m.PHPVersions(), version) {
+		return fmt.Errorf("versiunea PHP %q nu e instalată pe server", version)
+	}
+	var fns []string
+	for _, f := range strings.FieldsFunc(strings.ToLower(disable), func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\r' || r == '\t' }) {
+		if !slices.Contains(fns, f) {
+			fns = append(fns, f)
+		}
+	}
+	disable = strings.Join(fns, ",")
+	if !disableOK(disable) {
+		return fmt.Errorf("disable_functions: nume de funcții separate prin virgulă (litere, cifre, _), maxim 100")
+	}
+	if err := m.Store.SetSitePHP(id, version, disable); err != nil {
+		return err
+	}
+	if err := m.WriteCron(); err != nil {
+		return err
+	}
+	return m.Apply()
 }
 
 // Apply re-renders the OLS config from the store and requests a reload.
@@ -333,12 +424,52 @@ func (m *Manager) IssueSSL(ctx context.Context, id int64) error {
 	if site.PanelAlias {
 		domains = append(domains, ols.PanelHosts(o)...)
 	}
+	opt := m.sslOptions(site)
+	if site.Wildcard {
+		// *.<domain> covers www, panel. and admin.; only DNS-01 can prove it.
+		if opt.CloudflareToken == "" {
+			return errors.New("certificatul wildcard cere DNS-ul site-ului în Cloudflare (Sincronizează DNS)")
+		}
+		domains = []string{site.Domain, "*." + site.Domain}
+	}
 	cert, key := m.OLS.CertPaths(site.Domain)
-	if err := m.SSL.Issue(ctx, domains, cert, key, m.sslOptions(site)); err != nil {
+	if err := m.SSL.Issue(ctx, domains, cert, key, opt); err != nil {
 		return err
 	}
 	if err := m.Store.SetSiteSSL(id, true); err != nil {
 		return err
+	}
+	return m.Apply()
+}
+
+// SetWildcard turns *.<domain> on or off for a site. Turning it on needs the
+// site in Cloudflare; the wildcard DNS record is published and, when the
+// site already has HTTPS, the certificate is reissued to cover it.
+func (m *Manager) SetWildcard(ctx context.Context, id int64, on bool) error {
+	site, err := m.Store.Site(id)
+	if err != nil {
+		return err
+	}
+	if on && (site.CFZone == "" || m.Store.Setting(SettingCFToken) == "") {
+		return errors.New("subdomeniile wildcard cer DNS-ul site-ului în Cloudflare (Sincronizează DNS)")
+	}
+	if err := m.Store.SetSiteWildcard(id, on); err != nil {
+		return err
+	}
+	site.Wildcard = on
+	if site.CFZone != "" {
+		if on {
+			if err := m.SyncDNS(ctx, id, site.CFProxied); err != nil {
+				return err
+			}
+		} else if c, err := m.dns(); err == nil {
+			if err := c.DeleteOwned(ctx, site.CFZone, "*."+site.Domain); err != nil {
+				return err
+			}
+		}
+	}
+	if on && site.SSL {
+		return m.IssueSSL(ctx, id)
 	}
 	return m.Apply()
 }

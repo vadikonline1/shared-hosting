@@ -95,6 +95,12 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 - **SFTP**: server SFTP integrat în panel (`golang.org/x/crypto/ssh` + `pkg/sftp`), implicit pe portul 2222. Conturile sunt virtuale (în baza panelului, parolă bcrypt și/sau chei publice), fiecare închis prin `os.Root` în directorul unui site. Fără shell, exec, port forwarding sau symlink-uri. Fișierele rămân `hpanel:hpsites`, deci PHP le poate citi. SSH-ul de sistem (22) rămâne doar pentru administratorul serverului.
 - **Backup**: restic, cu destinații local (`/var/backups/hpanel/...`), S3 sau Google Drive (prin rclone, configurat din variabile de mediu, fără fișier). Parola repo-ului e generată de panel. Fiecare backup conține fișierele site-ului și câte un dump `mariadb-dump` per bază. Programare zilnică (ora din panel, sau oprit), retenție `--keep-daily/--keep-weekly`. Restaurarea nu suprascrie nimic: merge în `<site>/restore-<data>/`, iar un dump se poate importa apoi din panel.
 
+## PHP per site
+
+Implicit, fiecare site folosește cel mai nou lsphp instalat de root. Alte versiuni se instalează cu `--php-extra 8.3,8.4`, iar panelul le detectează din `/usr/local/lsws/lsphpXY/bin/lsphp`. Un administrator alege pe pagina site-ului versiunea și `disable_functions`. Acestea ajung în vhost-ul OLS (`path` al extprocessor-ului și `php_admin_value`). Panelul acceptă doar nume de funcții valide, maxim 100.
+
+Procesele lsphp detașate supraviețuiesc unui restart grațios al OLS. De aceea numele socket-ului LSAPI conține un hash al binarului și al setărilor: la o schimbare, OLS pornește un proces nou, iar cel vechi se oprește când e inactiv. Cron-ul site-ului primește în PATH directorul aceleiași versiuni. Daemonul cron acceptă doar `/usr/local/lsws/lsphpNN/bin`.
+
 ## Firewall
 
 Totul e închis implicit (tabel nftables propriu `inet hpanel`, politică `drop` pe input). Tabelul nu atinge `/etc/nftables.conf` și nici tabelele Docker.

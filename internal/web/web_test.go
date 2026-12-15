@@ -181,11 +181,13 @@ func newEnv(t *testing.T) *env {
 	r := &ols.Renderer{
 		ConfDir: filepath.Join(d, "conf"), SitesRoot: filepath.Join(d, "sites"), ChallengeDir: filepath.Join(d, "acme"),
 		SSLDir: filepath.Join(d, "ssl"), PanelHost: "panel.host.ro", PanelUpstream: "127.0.0.1:8090",
-		PHPBinary: "/usr/local/lsws/lsphp85/bin/lsphp", DefaultCert: "c", DefaultKey: "k",
+		PHPBinary: "/usr/local/lsws/lsphp85/bin/lsphp", DefaultCert: filepath.Join(d, "default.crt"), DefaultKey: filepath.Join(d, "default.key"),
 		ReloadTrigger: filepath.Join(d, "reload"),
 	}
 	os.MkdirAll(r.ConfDir, 0o750)
 	os.MkdirAll(r.SitesRoot, 0o775)
+	os.WriteFile(r.DefaultCert, []byte("c"), 0o600)
+	os.WriteFile(r.DefaultKey, []byte("k"), 0o600)
 	e := &env{t: t, root: r.SitesRoot, conf: r.ConfDir, db: &fakeDB{}, ssl: &fakeSSL{},
 		apps: &fakeApps{specs: map[string]docker.Spec{}, running: map[string]bool{}},
 		dns:  &fakeDNS{records: map[string]string{}, proxied: map[string]bool{}}}

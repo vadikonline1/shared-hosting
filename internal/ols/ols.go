@@ -12,9 +12,13 @@ package ols
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"text/template"
 	"time"
@@ -29,6 +33,22 @@ type Site struct {
 	SSL        bool
 	// Upstream is host:port for proxied kinds (proxy/node/docker).
 	Upstream string
+	// Wildcard maps *.<domain> to the site too (exact hosts, such as the
+	// panel aliases, still match first).
+	Wildcard bool
+	// PHPBinary overrides Renderer.PHPBinary (per-site PHP version).
+	PHPBinary string
+	// DisableFunctions is a validated comma list for disable_functions.
+	DisableFunctions string
+}
+
+// PHPKey changes with the site's PHP binary and settings. It is part of the
+// LSAPI socket name: detached lsphp processes survive a graceful OLS
+// restart, so a new socket makes OLS start a fresh process with the new
+// version and php.ini values (the old one exits when idle).
+func (s Site) PHPKey() string {
+	h := sha256.Sum256([]byte(s.PHPBinary + "\x00" + s.DisableFunctions))
+	return hex.EncodeToString(h[:4])
 }
 
 type Renderer struct {
@@ -42,6 +62,49 @@ type Renderer struct {
 	DefaultCert   string
 	DefaultKey    string
 	ReloadTrigger string
+}
+
+// PHPVersions lists the lsphp versions installed under lswsDir, newest first
+// (e.g. "8.5", "8.4"), from lsphpXY/bin/lsphp.
+func PHPVersions(lswsDir string) []string {
+	matches, _ := filepath.Glob(filepath.Join(lswsDir, "lsphp[0-9]*", "bin", "lsphp"))
+	var out []string
+	for _, m := range matches {
+		num := strings.TrimPrefix(filepath.Base(filepath.Dir(filepath.Dir(m))), "lsphp")
+		if len(num) < 2 || strings.Trim(num, "0123456789") != "" {
+			continue
+		}
+		out = append(out, num[:1]+"."+num[1:])
+	}
+	sort.Slice(out, func(i, j int) bool { return versionLess(out[j], out[i]) })
+	return out
+}
+
+func versionLess(a, b string) bool {
+	pa, pb := strings.SplitN(a, ".", 2), strings.SplitN(b, ".", 2)
+	for i := 0; i < 2; i++ {
+		x, y := 0, 0
+		if i < len(pa) {
+			fmt.Sscan(pa[i], &x)
+		}
+		if i < len(pb) {
+			fmt.Sscan(pb[i], &y)
+		}
+		if x != y {
+			return x < y
+		}
+	}
+	return false
+}
+
+// PHPBinaryFor returns the lsphp binary of a version under lswsDir.
+func PHPBinaryFor(lswsDir, version string) string {
+	return filepath.Join(lswsDir, "lsphp"+strings.ReplaceAll(version, ".", ""), "bin", "lsphp")
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 func (r *Renderer) SiteRoot(domain string) string { return filepath.Join(r.SitesRoot, domain) }
@@ -60,7 +123,13 @@ func (r *Renderer) PanelHasCert() bool {
 }
 
 // Hosts returns the hostnames a site answers on.
-func Hosts(s Site) []string { return []string{s.Domain, "www." + s.Domain} }
+func Hosts(s Site) []string {
+	h := []string{s.Domain, "www." + s.Domain}
+	if s.Wildcard {
+		h = append(h, "*."+s.Domain)
+	}
+	return h
+}
 
 // PanelHosts returns the panel alias hostnames of a site.
 func PanelHosts(s Site) []string { return []string{"panel." + s.Domain, "admin." + s.Domain} }
@@ -74,14 +143,16 @@ type vhostRef struct {
 	Name, Root, Conf string
 }
 
-// RenderAll writes every vhost file and main.conf atomically, then removes
-// vhost files that no longer belong to a site.
+// RenderAll renders every vhost file and main.conf in memory, checks them
+// (Validate), and only then writes them atomically and removes vhost files
+// that no longer belong to a site. A config that fails the check is never
+// written, so OLS keeps running on the previous one.
 func (r *Renderer) RenderAll(sites []Site) error {
 	vdir := filepath.Join(r.ConfDir, "vhosts")
 	if err := os.MkdirAll(vdir, 0o750); err != nil {
 		return err
 	}
-	want := map[string]bool{}
+	want := map[string][]byte{}
 
 	panelCert, panelKey := r.DefaultCert, r.DefaultKey
 	if r.PanelHasCert() {
@@ -111,6 +182,12 @@ func (r *Renderer) RenderAll(sites []Site) error {
 	for _, s := range sites {
 		name := "site_" + s.Slug
 		cert, key := r.CertPaths(s.Domain)
+		if s.SSL && !(fileExists(cert) && fileExists(key)) {
+			// A missing certificate would make OLS reject the vhost: serve
+			// the site over HTTP until it is issued again.
+			log.Printf("ols: %s: certificat lipsă, site-ul rămâne pe HTTP", s.Domain)
+			s.SSL = false
+		}
 		if err := r.writeVHost(vdir, name, siteTpl, map[string]any{
 			"R": r, "S": s, "Root": r.SiteRoot(s.Domain), "Cert": cert, "Key": key,
 		}, want); err != nil {
@@ -152,6 +229,18 @@ func (r *Renderer) RenderAll(sites []Site) error {
 	}); err != nil {
 		return err
 	}
+	vhosts := map[string]string{}
+	for name, b := range want {
+		vhosts[name] = string(b)
+	}
+	if err := Validate(buf.String(), vhosts, filepath.Join(r.ConfDir, "vhosts")); err != nil {
+		return fmt.Errorf("configurația OLS generată nu e validă, nu a fost scrisă: %w", err)
+	}
+	for name, b := range want {
+		if err := writeAtomic(filepath.Join(vdir, name), b); err != nil {
+			return err
+		}
+	}
 	if err := writeAtomic(filepath.Join(r.ConfDir, "main.conf"), buf.Bytes()); err != nil {
 		return err
 	}
@@ -161,20 +250,20 @@ func (r *Renderer) RenderAll(sites []Site) error {
 		return err
 	}
 	for _, e := range entries {
-		if !want[e.Name()] {
+		if _, ok := want[e.Name()]; !ok {
 			_ = os.Remove(filepath.Join(vdir, e.Name()))
 		}
 	}
 	return nil
 }
 
-func (r *Renderer) writeVHost(dir, name string, t *template.Template, data map[string]any, want map[string]bool) error {
+func (r *Renderer) writeVHost(_, name string, t *template.Template, data map[string]any, want map[string][]byte) error {
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, data); err != nil {
 		return fmt.Errorf("render %s: %w", name, err)
 	}
-	want[name+".conf"] = true
-	return writeAtomic(filepath.Join(dir, name+".conf"), buf.Bytes())
+	want[name+".conf"] = buf.Bytes()
+	return nil
 }
 
 // Reload asks systemd (through the path unit) for a graceful OLS restart.
@@ -328,7 +417,7 @@ index {
 {{if eq .S.Kind "php"}}
 extprocessor lsphp_{{.S.Slug}} {
   type                    lsapi
-  address                 uds://tmp/lshttpd/lsphp_{{.S.Slug}}.sock
+  address                 uds://tmp/lshttpd/lsphp_{{.S.Slug}}_{{.S.PHPKey}}.sock
   maxConns                10
   env                     PHP_LSAPI_CHILDREN=10
   env                     LSAPI_AVOID_FORK=200M
@@ -337,7 +426,7 @@ extprocessor lsphp_{{.S.Slug}} {
   persistConn             1
   respBuffer              0
   autoStart               2
-  path                    {{.R.PHPBinary}}
+  path                    {{if .S.PHPBinary}}{{.S.PHPBinary}}{{else}}{{.R.PHPBinary}}{{end}}
   backlog                 100
   instances               1
   umask                   002
@@ -357,6 +446,9 @@ php_admin_value upload_tmp_dir "{{.Root}}/tmp"
 php_admin_value session.save_path "{{.Root}}/tmp"
 php_admin_value sys_temp_dir "{{.Root}}/tmp"
 php_admin_value sendmail_path "/usr/sbin/sendmail -t -i"
+{{- if .S.DisableFunctions}}
+php_admin_value disable_functions "{{.S.DisableFunctions}}"
+{{- end}}
 }
 {{end}}` + acmeContext + `
 rewrite {

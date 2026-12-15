@@ -11,7 +11,7 @@
       <dl class="kv">
         <dt>Director</dt><dd><code>{{.Data.Root}}</code></dd>
         <dt>Tip</dt><dd>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy → <code>{{$s.Upstream}}</code>{{else}}HTML static{{end}}</dd>
-        <dt>Gazde</dt><dd>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.PanelAlias}}<div class="mute small">panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}</div>{{end}}</dd>
+        <dt>Gazde</dt><dd>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.Wildcard}}, *.{{$s.Domain}}{{end}}{{if $s.PanelAlias}}<div class="mute small">panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}</div>{{end}}</dd>
         {{if $s.HostPort}}<dt>Port local</dt><dd><code>127.0.0.1:{{$s.HostPort}}</code></dd>{{end}}
         <dt>Creat</dt><dd>{{time $s.CreatedAt}}</dd>
       </dl>
@@ -29,7 +29,26 @@
           <input type="hidden" name="csrf" value="{{.CSRF}}">
           <button class="{{if $s.SSL}}ghost{{end}}"><svg><use href="/static/icons.svg#refresh"/></svg>{{if $s.SSL}}Reemite{{else}}Emite{{end}} Let's Encrypt</button>
         </form>
+        {{if and .Admin $s.CFZone}}<hr class="divider">
+        <div class="row"><span class="small grow">Subdomenii wildcard <code>*.{{$s.Domain}}</code>{{if $s.Wildcard}} <span class="badge on">active</span>{{end}}</span>
+        <form method="post" action="/sites/{{$s.ID}}/wildcard" class="inline">
+          <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="{{if $s.Wildcard}}0{{else}}1{{end}}">
+          <button class="ghost sm">{{if $s.Wildcard}}Oprește *.{{$s.Domain}}{{else}}Wildcard *.{{$s.Domain}}{{end}}</button>
+        </form></div>{{end}}
       </div>
+      {{if and .Admin (eq $s.Kind "php")}}
+      <div class="card">
+        <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#code"/></svg>PHP</h2><span class="tag">PHP {{$s.PHPVersion}}</span></div>
+        <form method="post" action="/sites/{{$s.ID}}/php" class="stack">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <label class="field">Versiune <select name="php_version">{{range .Data.PHPVersions}}<option value="{{.}}" {{if eq . $s.PHPVersion}}selected{{end}}>PHP {{.}}</option>{{end}}</select></label>
+          <label class="field">disable_functions <input name="disable_functions" value="{{$s.DisableFunctions}}" placeholder="gol = niciuna" class="mono"></label>
+          <label class="check"><input type="checkbox" name="hardened" value="1"> folosește lista recomandată</label>
+          <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><code class="wrap">{{.Data.DisableHardened}}</code></p>
+          <div class="form-actions"><button class="sm">Salvează</button></div>
+        </form>
+      </div>
+      {{end}}
       <div class="card">
         <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>DNS</h2>{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{else}}<span class="badge">manual</span>{{end}}</div>
         <p class="small">{{if $s.CFZone}}{{if $s.CFProxied}}Trafic prin proxy Cloudflare (nor portocaliu).{{else}}Doar DNS (nor gri).{{end}}{{else}}<span class="mute">Înregistrările DNS sunt gestionate la furnizorul tău.</span>{{end}}</p>
