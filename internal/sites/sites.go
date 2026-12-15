@@ -82,7 +82,7 @@ func (m *Manager) upstream(s *store.Site) string {
 }
 
 func (m *Manager) toOLS(s store.Site) ols.Site {
-	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s)}
+	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard}
 	if s.Kind == "php" {
 		o.PHPBinary = m.phpBinary(s.PHPVersion)
 		if disableOK(s.DisableFunctions) {
@@ -424,12 +424,52 @@ func (m *Manager) IssueSSL(ctx context.Context, id int64) error {
 	if site.PanelAlias {
 		domains = append(domains, ols.PanelHosts(o)...)
 	}
+	opt := m.sslOptions(site)
+	if site.Wildcard {
+		// *.<domain> covers www, panel. and admin.; only DNS-01 can prove it.
+		if opt.CloudflareToken == "" {
+			return errors.New("certificatul wildcard cere DNS-ul site-ului în Cloudflare (Sincronizează DNS)")
+		}
+		domains = []string{site.Domain, "*." + site.Domain}
+	}
 	cert, key := m.OLS.CertPaths(site.Domain)
-	if err := m.SSL.Issue(ctx, domains, cert, key, m.sslOptions(site)); err != nil {
+	if err := m.SSL.Issue(ctx, domains, cert, key, opt); err != nil {
 		return err
 	}
 	if err := m.Store.SetSiteSSL(id, true); err != nil {
 		return err
+	}
+	return m.Apply()
+}
+
+// SetWildcard turns *.<domain> on or off for a site. Turning it on needs the
+// site in Cloudflare; the wildcard DNS record is published and, when the
+// site already has HTTPS, the certificate is reissued to cover it.
+func (m *Manager) SetWildcard(ctx context.Context, id int64, on bool) error {
+	site, err := m.Store.Site(id)
+	if err != nil {
+		return err
+	}
+	if on && (site.CFZone == "" || m.Store.Setting(SettingCFToken) == "") {
+		return errors.New("subdomeniile wildcard cer DNS-ul site-ului în Cloudflare (Sincronizează DNS)")
+	}
+	if err := m.Store.SetSiteWildcard(id, on); err != nil {
+		return err
+	}
+	site.Wildcard = on
+	if site.CFZone != "" {
+		if on {
+			if err := m.SyncDNS(ctx, id, site.CFProxied); err != nil {
+				return err
+			}
+		} else if c, err := m.dns(); err == nil {
+			if err := c.DeleteOwned(ctx, site.CFZone, "*."+site.Domain); err != nil {
+				return err
+			}
+		}
+	}
+	if on && site.SSL {
+		return m.IssueSSL(ctx, id)
 	}
 	return m.Apply()
 }

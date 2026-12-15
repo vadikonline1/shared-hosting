@@ -22,9 +22,12 @@ type Site struct {
 	PHPVersion string
 	// DisableFunctions is PHP's disable_functions for the site ("" = none).
 	DisableFunctions string
-	PanelAlias       bool // serve the panel at panel.<domain> and admin.<domain>
-	SSL              bool
-	CreatedAt        time.Time
+	// Wildcard: the site also answers on *.<domain>, with a wildcard
+	// certificate (DNS-01 through Cloudflare).
+	Wildcard   bool
+	PanelAlias bool // serve the panel at panel.<domain> and admin.<domain>
+	SSL        bool
+	CreatedAt  time.Time
 
 	// Apps (kind "node", "docker") and reverse proxies (kind "proxy").
 	Upstream      string // proxy: host:port to forward to
@@ -190,6 +193,7 @@ func migrate(db *sql.DB) error {
 		"cf_zone":           "TEXT NOT NULL DEFAULT ''",
 		"cf_proxied":        "INTEGER NOT NULL DEFAULT 0",
 		"disable_functions": "TEXT NOT NULL DEFAULT ''",
+		"wildcard":          "INTEGER NOT NULL DEFAULT 0",
 	}); err != nil {
 		return err
 	}
@@ -281,7 +285,7 @@ func (s *Store) DeleteSession(tokenHash string) error {
 
 // --- sites ---
 
-const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions`
+const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard`
 
 type scanner interface{ Scan(...any) error }
 
@@ -289,7 +293,7 @@ func scanSite(r scanner) (*Site, error) {
 	var st Site
 	var created int64
 	err := r.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created,
-		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions)
+		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard)
 	if err != nil {
 		return nil, err
 	}
@@ -343,6 +347,11 @@ func (s *Store) SlugTaken(slug string) (bool, error) {
 // SetSitePHP changes a PHP site's version and disable_functions.
 func (s *Store) SetSitePHP(id int64, version, disable string) error {
 	_, err := s.db.Exec(`UPDATE sites SET php_version=?, disable_functions=? WHERE id=?`, version, disable, id)
+	return err
+}
+
+func (s *Store) SetSiteWildcard(id int64, on bool) error {
+	_, err := s.db.Exec(`UPDATE sites SET wildcard=? WHERE id=?`, on, id)
 	return err
 }
 

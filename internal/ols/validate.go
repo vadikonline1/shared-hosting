@@ -18,7 +18,7 @@ var (
 	heredocStart = regexp.MustCompile(`^[A-Za-z_]+\s+<<<([A-Za-z_]+)$`)
 	blockHeader  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\s+[^\s{}]+)?\s*\{$`)
 	directive    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\s+[^{}]*)?$`)
-	hostRe       = regexp.MustCompile(`^(\*|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$`)
+	hostRe       = regexp.MustCompile(`^(\*|(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$`)
 )
 
 // Block kinds the panel generates; anything else means an interpolated value
