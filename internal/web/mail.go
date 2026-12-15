@@ -43,7 +43,12 @@ func (s *Server) mailOp(w http.ResponseWriter, r *http.Request) {
 	quota := func() int { q, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("quota_mb"))); return q }
 	var err error
 	msg := "Salvat"
-	switch r.PathValue("op") {
+	op := r.PathValue("op")
+	if (op == "enable" || op == "disable" || op == "dns") && !user(r).IsAdmin() {
+		http.Error(w, "acces permis doar administratorilor", http.StatusForbidden)
+		return
+	}
+	switch op {
 	case "enable":
 		err, msg = s.Sites.EnableMail(r.Context(), site.ID), "E-mail activat pentru "+site.Domain
 	case "disable":

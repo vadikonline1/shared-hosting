@@ -1,0 +1,197 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"time"
+)
+
+// Roles: an admin manages everything; a client sees and manages only the
+// sites assigned to it (files, databases, mail, cron, SFTP, backups), and
+// cannot create or delete sites or change server settings.
+const (
+	RoleAdmin  = "admin"
+	RoleClient = "client"
+)
+
+type User struct {
+	ID          int64
+	Name        string
+	Hash        string
+	Role        string
+	TOTPSecret  string // empty = 2FA off
+	TOTPPending string // secret being set up, not yet confirmed
+	TOTPLast    int64  // step of the last accepted code (no replay)
+	Recovery    string // hashes of unused recovery codes
+}
+
+func (u User) IsAdmin() bool { return u.Role == RoleAdmin }
+
+const userCols = `id, username, password_hash, role, totp_secret, totp_pending, totp_last, recovery`
+
+func scanUser(r scanner) (*User, error) {
+	var u User
+	err := r.Scan(&u.ID, &u.Name, &u.Hash, &u.Role, &u.TOTPSecret, &u.TOTPPending, &u.TOTPLast, &u.Recovery)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &u, err
+}
+
+func (s *Store) UserByName(name string) (*User, error) {
+	return scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM admins WHERE username=?`, name))
+}
+
+func (s *Store) User(id int64) (*User, error) {
+	return scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM admins WHERE id=?`, id))
+}
+
+func (s *Store) Users() ([]User, error) {
+	rows, err := s.db.Query(`SELECT ` + userCols + ` FROM admins ORDER BY username`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *u)
+	}
+	return out, rows.Err()
+}
+
+// CreateUser adds a new user; the name must be free.
+func (s *Store) CreateUser(name, hash, role string) (int64, error) {
+	if _, err := s.UserByName(name); err == nil {
+		return 0, errors.New("utilizatorul există deja")
+	}
+	res, err := s.db.Exec(`INSERT INTO admins(username, password_hash, role) VALUES(?,?,?)`, name, hash, role)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// SetPassword changes the password and ends the user's other sessions.
+func (s *Store) SetPassword(id int64, hash, keepSessionHash string) error {
+	if err := affected(s.db.Exec(`UPDATE admins SET password_hash=? WHERE id=?`, hash, id)); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM sessions WHERE admin_id=? AND token_hash<>?`, id, keepSessionHash)
+	return err
+}
+
+func (s *Store) DeleteUser(id int64) error {
+	return affected(s.db.Exec(`DELETE FROM admins WHERE id=?`, id))
+}
+
+func (s *Store) AdminCount() int {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM admins WHERE role='admin'`).Scan(&n)
+	return n
+}
+
+func (s *Store) SetTOTPPending(id int64, secret string) error {
+	return affected(s.db.Exec(`UPDATE admins SET totp_pending=? WHERE id=?`, secret, id))
+}
+
+// EnableTOTP moves the pending secret into use, with fresh recovery codes.
+func (s *Store) EnableTOTP(id int64, step int64, recovery string) error {
+	return affected(s.db.Exec(`UPDATE admins SET totp_secret=totp_pending, totp_pending='', totp_last=?, recovery=?
+		WHERE id=? AND totp_pending<>''`, step, recovery, id))
+}
+
+func (s *Store) DisableTOTP(id int64) error {
+	return affected(s.db.Exec(`UPDATE admins SET totp_secret='', totp_pending='', totp_last=0, recovery='' WHERE id=?`, id))
+}
+
+// UseTOTPStep records an accepted code. It fails if a code of the same or a
+// later step was already used (two logins racing with one code).
+func (s *Store) UseTOTPStep(id, step int64) error {
+	return affected(s.db.Exec(`UPDATE admins SET totp_last=? WHERE id=? AND totp_last<?`, step, id, step))
+}
+
+// SetRecovery replaces the remaining recovery codes, only if they are still
+// what the caller read (a code can be used once).
+func (s *Store) SetRecovery(id int64, old, rest string) error {
+	return affected(s.db.Exec(`UPDATE admins SET recovery=? WHERE id=? AND recovery=?`, rest, id, old))
+}
+
+// --- client site access ---
+
+func (s *Store) UserSites(userID int64) ([]int64, error) {
+	rows, err := s.db.Query(`SELECT site_id FROM user_sites WHERE user_id=? ORDER BY site_id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetUserSites(userID int64, siteIDs []int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM user_sites WHERE user_id=?`, userID); err != nil {
+		return err
+	}
+	for _, id := range siteIDs {
+		if _, err := tx.Exec(`INSERT INTO user_sites(user_id, site_id) VALUES(?,?)`, userID, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) CanAccess(userID, siteID int64) bool {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM user_sites WHERE user_id=? AND site_id=?`, userID, siteID).Scan(&n)
+	return n > 0
+}
+
+// --- audit log ---
+
+type AuditEntry struct {
+	At     time.Time
+	User   string
+	IP     string
+	Action string
+}
+
+func (s *Store) AddAudit(user, ip, action string) {
+	_, _ = s.db.Exec(`INSERT INTO audit(at, username, ip, action) VALUES(?,?,?,?)`, time.Now().Unix(), user, ip, action)
+	// Keep the last 5000 entries.
+	_, _ = s.db.Exec(`DELETE FROM audit WHERE id <= (SELECT MAX(id) - 5000 FROM audit)`)
+}
+
+func (s *Store) Audit(limit int) ([]AuditEntry, error) {
+	rows, err := s.db.Query(`SELECT at, username, ip, action FROM audit ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AuditEntry
+	for rows.Next() {
+		var e AuditEntry
+		var at int64
+		if err := rows.Scan(&at, &e.User, &e.IP, &e.Action); err != nil {
+			return nil, err
+		}
+		e.At = time.Unix(at, 0)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

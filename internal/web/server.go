@@ -45,7 +45,17 @@ type Server struct {
 
 type ctxKey int
 
-const csrfKey ctxKey = 0
+const (
+	csrfKey ctxKey = iota
+	userKey
+	tokenKey
+)
+
+// user returns the logged-in user (nil on public pages).
+func user(r *http.Request) *store.User {
+	u, _ := r.Context().Value(userKey).(*store.User)
+	return u
+}
 
 var funcs = template.FuncMap{
 	"size": func(n int64) string {
@@ -72,7 +82,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "dashboard", "site", "files", "edit", "logs", "settings", "backups", "sitebackups"} {
+	for _, p := range []string{"login", "login2fa", "dashboard", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -85,20 +95,21 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.login)
+	mux.HandleFunc("POST /login/2fa", s.login2FA)
 
 	authed := http.NewServeMux()
 	authed.HandleFunc("POST /logout", s.logout)
 	authed.HandleFunc("GET /{$}", s.dashboard)
-	authed.HandleFunc("POST /sites", s.createSite)
-	authed.HandleFunc("POST /panel/ssl", s.panelSSL)
+	authed.HandleFunc("POST /sites", adminOnly(s.createSite))
+	authed.HandleFunc("POST /panel/ssl", adminOnly(s.panelSSL))
 	authed.HandleFunc("GET /sites/{id}", s.site)
-	authed.HandleFunc("POST /sites/{id}/delete", s.deleteSite)
+	authed.HandleFunc("POST /sites/{id}/delete", adminOnly(s.deleteSite))
 	authed.HandleFunc("POST /sites/{id}/ssl", s.siteSSL)
 	authed.HandleFunc("POST /sites/{id}/db", s.createDB)
 	authed.HandleFunc("POST /sites/{id}/db/{db}/delete", s.deleteDB)
 	authed.HandleFunc("POST /sites/{id}/app", s.appUpdate)
 	authed.HandleFunc("POST /sites/{id}/app/{action}", s.appAction)
-	authed.HandleFunc("POST /sites/{id}/dns", s.siteDNS)
+	authed.HandleFunc("POST /sites/{id}/dns", adminOnly(s.siteDNS))
 	authed.HandleFunc("GET /sites/{id}/logs", s.logs)
 	authed.HandleFunc("POST /sites/{id}/cron", s.cronAdd)
 	authed.HandleFunc("POST /sites/{id}/cron/{job}/{op}", s.cronOp)
@@ -108,12 +119,18 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/mail/{kind}/{item}/{op}", s.mailItemOp)
 	authed.HandleFunc("GET /sites/{id}/backups", s.siteBackups)
 	authed.HandleFunc("POST /sites/{id}/backups/{op}", s.siteBackupOp)
-	authed.HandleFunc("GET /backups", s.backupsPage)
-	authed.HandleFunc("POST /backups/targets", s.backupTargetAdd)
-	authed.HandleFunc("POST /backups/targets/{id}/{op}", s.backupTargetOp)
-	authed.HandleFunc("POST /backups/schedule", s.backupSchedule)
-	authed.HandleFunc("GET /settings", s.settingsPage)
-	authed.HandleFunc("POST /settings", s.saveSettings)
+	authed.HandleFunc("GET /backups", adminOnly(s.backupsPage))
+	authed.HandleFunc("POST /backups/targets", adminOnly(s.backupTargetAdd))
+	authed.HandleFunc("POST /backups/targets/{id}/{op}", adminOnly(s.backupTargetOp))
+	authed.HandleFunc("POST /backups/schedule", adminOnly(s.backupSchedule))
+	authed.HandleFunc("GET /settings", adminOnly(s.settingsPage))
+	authed.HandleFunc("POST /settings", adminOnly(s.saveSettings))
+	authed.HandleFunc("GET /account", s.accountPage)
+	authed.HandleFunc("GET /account/totp.png", s.totpQR)
+	authed.HandleFunc("POST /account/{op}", s.accountOp)
+	authed.HandleFunc("GET /users", adminOnly(s.usersPage))
+	authed.HandleFunc("POST /users", adminOnly(s.userAdd))
+	authed.HandleFunc("POST /users/{uid}/{op}", adminOnly(s.userOp))
 	authed.HandleFunc("GET /sites/{id}/files", s.files)
 	authed.HandleFunc("GET /sites/{id}/files/edit", s.editFile)
 	authed.HandleFunc("GET /sites/{id}/files/download", s.download)
@@ -142,7 +159,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		if c != nil {
 			token = c.Value
 		}
-		csrf, ok := s.Auth.Session(token)
+		u, csrf, ok := s.Auth.Session(token)
 		if !ok {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
@@ -161,8 +178,27 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 				return
 			}
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), csrfKey, csrf)))
+		ctx := context.WithValue(r.Context(), csrfKey, csrf)
+		ctx = context.WithValue(ctx, userKey, u)
+		ctx = context.WithValue(ctx, tokenKey, token)
+		next.ServeHTTP(w, r.WithContext(ctx))
+		// Who did what: every change is a POST. Form values (passwords,
+		// file contents) are not recorded.
+		if r.Method == http.MethodPost {
+			s.Store.AddAudit(u.Name, clientIP(r), r.URL.Path)
+		}
 	})
+}
+
+// adminOnly refuses clients.
+func adminOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if u := user(r); u == nil || !u.IsAdmin() {
+			http.Error(w, "acces permis doar administratorilor", http.StatusForbidden)
+			return
+		}
+		h(w, r)
+	}
 }
 
 // clientIP trusts X-Forwarded-For only from the local OLS proxy.
@@ -181,6 +217,8 @@ func clientIP(r *http.Request) string {
 }
 
 type page struct {
+	User      string
+	Admin     bool
 	Title     string
 	Apps      bool
 	CSRF      string
@@ -204,10 +242,17 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := s.pages[name].Execute(w, page{Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data}); err != nil {
+	p := page{}
+	if u := user(r); u != nil {
+		p.User, p.Admin = u.Name, u.IsAdmin()
+	}
+	if err := s.pages[name].Execute(w, page{User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }
+
+// timeNow is replaced in tests.
+var timeNow = time.Now
 
 const flashCookie = "hpanel_flash"
 
@@ -234,6 +279,12 @@ func idParam(r *http.Request, name string) (int64, error) {
 func (s *Server) siteFromPath(w http.ResponseWriter, r *http.Request) (*store.Site, bool) {
 	id, err := idParam(r, "id")
 	if err != nil {
+		http.NotFound(w, r)
+		return nil, false
+	}
+	// A client gets the same answer for a site that is not theirs as for
+	// one that does not exist.
+	if u := user(r); u == nil || (!u.IsAdmin() && !s.Store.CanAccess(u.ID, id)) {
 		http.NotFound(w, r)
 		return nil, false
 	}

@@ -125,7 +125,7 @@ Internet ──:80/:443──► OpenLiteSpeed (master root, workeri hpsites)
 
 ## Baze de date
 
-Instalatorul creează contul MariaDB `hpanel@localhost` cu `ALL PRIVILEGES ... WITH GRANT OPTION`. E superuser **doar în MariaDB**: nu are acces la fișiere sau la sistem (fără privilegiul `FILE` ar fi și mai strict; vezi etapa 5). Bazele unui site se numesc `<slug>_<nume>`, cu un utilizator cu același nume și parolă generată, afișată o singură dată și nesalvată.
+Instalatorul creează contul MariaDB `hpanel@localhost` cu privilegiile la nivel de bază de date pe toate bazele (`WITH GRANT OPTION`, ca să dea fiecărui site utilizatorul lui), `CREATE USER` și `SET USER` (importul dump-urilor cu `DEFINER`). Sunt revocate `FILE`, `SUPER`, `SHUTDOWN`, `PROCESS`, `RELOAD` și privilegiile administrative fine din MariaDB 10.5+: panelul nu poate citi sau scrie fișiere prin MariaDB, nu poate opri serverul și nu poate schimba setări globale. Bazele unui site se numesc `<slug>_<nume>`, cu un utilizator cu același nume și parolă generată, afișată o singură dată și nesalvată.
 
 ## E-mail (etapa 4)
 
@@ -149,8 +149,8 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 ```
 cmd/hpanel/            CLI: serve | admin | apply | reload | cron-daemon | ols-prepare (doar instalator)
 internal/config        /etc/hpanel/config.json
-internal/store         SQLite: admini, sesiuni, site-uri, baze
-internal/auth          bcrypt, sesiuni (token hash-uit în DB), CSRF, rate limit login
+internal/store         SQLite: utilizatori și roluri, sesiuni, site-uri, baze, e-mail, jurnal
+internal/auth          bcrypt, TOTP + coduri de rezervă, sesiuni (token hash-uit în DB), CSRF, rate limit
 internal/validate      domenii, identificatori SQL, slug-uri
 internal/ols           randare vhost + main.conf, cerere reload
 internal/sites         ciclul de viață al unui site (creare, SSL, baze, ștergere)
@@ -169,9 +169,13 @@ install/               install.sh, unități systemd, regulile nftables
 deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 ```
 
-## Securitatea panelului (ce e deja în etapa 1)
+## Securitatea panelului
 
-- Login cu bcrypt (cost 12), blocare după 5 încercări greșite / 10 min per IP.
+- Login cu bcrypt (cost 12), blocare după 5 încercări greșite / 10 min per IP (parolă sau cod 2FA).
+- 2FA opțional per cont (TOTP, RFC 6238): pasul al doilea are un token separat de 5 minute; un cod nu poate fi folosit de două ori; 8 coduri de rezervă stocate ca hash. Pierderea telefonului: un administrator dezactivează 2FA din „Utilizatori”, iar pentru ultimul administrator `hpanel admin <nume>` (ca `hpanel`) resetează parola și 2FA.
+- Roluri: administrator (tot) și client (doar site-urile atribuite; nu creează și nu șterge site-uri, nu vede setările, Cloudflare sau destinațiile de backup). Un site al altcuiva răspunde 404, la fel ca unul inexistent.
+- Jurnal de acțiuni: fiecare POST (utilizator, IP, cale), ultimele 5000; valorile din formulare nu se salvează.
+- Schimbarea parolei închide celelalte sesiuni ale contului.
 - Cookie de sesiune `HttpOnly`, `Secure`, `SameSite=Strict`; în DB se ține doar hash-ul tokenului.
 - CSRF pe fiecare POST. Mesajele după acțiuni circulă printr-un cookie de o singură folosință, nu prin URL.
 - Header-e: CSP strict, `X-Frame-Options: DENY`, HSTS, `nosniff`.
@@ -187,6 +191,7 @@ deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 - PHP rulează ca `hpsites`, `open_basedir` activ, **nu** poate citi baza panelului sau cheile TLS, `umask 002` funcționează (fișiere 0664, directoare 2775), conexiune MariaDB din PHP;
 - aplicație Node.js 22, container nginx și reverse proxy, servite prin OLS;
 - e-mail (Exim 4.99 + Dovecot 2.4, plus Dovecot 2.3 pe Ubuntu 24.04): primire pe 25 și prin alias, relay refuzat, trimitere autentificată pe 587/465 (expeditor fals refuzat), IMAP/POP3 doar prin TLS, cotă, semnătură DKIM verificată cu cheia publicată;
+- 2FA prin OLS (cod QR, pasul al doilea, resetare din CLI); cont MariaDB fără `FILE`/`SUPER`/`SHUTDOWN`/`CONNECTION ADMIN`, cu creare de baze, backup, restaurare și import de dump cu trigger care merg în continuare;
 - cron rulat ca `hpsites` cu PHP-ul serverului; SFTP cu cheie (exec și ieșirea din director refuzate, fișierul urcat servit de OLS); backup restic local, restaurare și import SQL;
 - fără erori sau avertismente OLS pentru directivele generate (inclusiv `websocket`, `umask`).
 

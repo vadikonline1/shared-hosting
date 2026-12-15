@@ -204,7 +204,7 @@ WORKER_USER="$(awk '$1=="workerUser"{print $2}' "$HTTPD")"
 [[ -n "$WORKER_USER" ]] && id "$WORKER_USER" >/dev/null 2>&1 && usermod -aG "$SITES_USER" "$WORKER_USER"
 
 # ----------------------------------------------------------------- MariaDB
-log "MariaDB: cont dedicat panelului (superuser doar în MariaDB, nu în sistem)"
+log "MariaDB: cont dedicat panelului (fără FILE/SUPER/SHUTDOWN/PROCESS)"
 DB_PASS_FILE="$ETC/.mariadb"
 if [[ ! -f "$DB_PASS_FILE" ]]; then
   DB_PASS="$(openssl rand -base64 30 | tr -dc 'A-Za-z0-9' | head -c 32)"
@@ -217,9 +217,17 @@ DB_SOCK="$(mariadb -N -e 'SELECT @@socket')"
 mariadb -e "CREATE USER IF NOT EXISTS 'hpanel'@'localhost' IDENTIFIED BY '$DB_PASS';
 ALTER USER 'hpanel'@'localhost' IDENTIFIED BY '$DB_PASS';
 GRANT ALL PRIVILEGES ON *.* TO 'hpanel'@'localhost' WITH GRANT OPTION;
+-- No server-level powers: FILE (read/write files as mysql), SUPER, SHUTDOWN, PROCESS.
+REVOKE FILE, SUPER, SHUTDOWN, PROCESS ON *.* FROM 'hpanel'@'localhost';
 DELETE FROM mysql.global_priv WHERE User='';
 DROP DATABASE IF EXISTS test;
 FLUSH PRIVILEGES;"
+# The parts SUPER was split into (MariaDB 10.5+): the panel only needs
+# database-level privileges, CREATE USER and SET USER (imports with DEFINER).
+mariadb -e "REVOKE BINLOG ADMIN, BINLOG REPLAY, CONNECTION ADMIN, FEDERATED ADMIN, READ_ONLY ADMIN,
+  REPLICATION MASTER ADMIN, REPLICATION SLAVE ADMIN, REPLICATION SLAVE, BINLOG MONITOR, SLAVE MONITOR,
+  CREATE TABLESPACE, RELOAD ON *.* FROM 'hpanel'@'localhost'" 2>/dev/null \
+  || warn "MariaDB veche: privilegiile administrative fine nu au putut fi revocate"
 
 # -------------------------------------------------------------------- Mail
 SMTP_ADDR="127.0.0.1:25"
@@ -456,6 +464,6 @@ cat <<DONE
              Setează PTR (reverse DNS) pentru IP-ul serverului la $HOSTNAME_PANEL.
 
  De aici încolo nimic din hpanel nu rulează ca root.
- Resetare parolă:  echo 'parolanoua123' | sudo -u hpanel $BIN_DIR/hpanel admin admin
+ Resetare parolă (și 2FA): echo 'parolanoua123' | sudo -u hpanel $BIN_DIR/hpanel admin admin
 ============================================================
 DONE

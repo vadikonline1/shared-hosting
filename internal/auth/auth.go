@@ -1,4 +1,5 @@
-// Package auth handles admin login, sessions and CSRF tokens.
+// Package auth handles login (password, then TOTP when enabled), sessions
+// and CSRF tokens.
 package auth
 
 import (
@@ -31,14 +32,18 @@ type Auth struct {
 
 	mu       sync.Mutex
 	failures map[string][]time.Time // by client IP
+	pending  map[string]*pending    // 2FA logins waiting for a code, by token hash
 	dummy    []byte
+
+	// Now is the clock for TOTP checks (replaced in tests).
+	Now func() time.Time
 }
 
 func New(st *store.Store) *Auth {
 	// A real hash of a random password, compared against when the username
 	// does not exist, so both paths cost the same bcrypt time.
 	dummy, _ := bcrypt.GenerateFromPassword([]byte(RandomToken(16)), 12)
-	return &Auth{st: st, failures: map[string][]time.Time{}, dummy: dummy}
+	return &Auth{st: st, failures: map[string][]time.Time{}, pending: map[string]*pending{}, dummy: dummy, Now: time.Now}
 }
 
 func HashPassword(pw string) (string, error) {
@@ -62,38 +67,126 @@ func hashToken(t string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// Login checks credentials and returns a new session token. Five failures
-// from one IP within 10 minutes lock that IP out for the rest of the window.
-func (a *Auth) Login(ip, username, password string) (token string, err error) {
+// pendingTTL is how long the second step (TOTP code) may take.
+const pendingTTL = 5 * time.Minute
+
+type pending struct {
+	userID int64
+	exp    time.Time
+	tries  int
+}
+
+// Login checks credentials. Without 2FA it returns a session token. With 2FA
+// it returns a short-lived pending token instead, to be completed by
+// CompleteTOTP. Five failures from one IP within 10 minutes (password or
+// code) lock that IP out for the rest of the window.
+func (a *Auth) Login(ip, username, password string) (token, pendingToken string, err error) {
 	if a.limited(ip) {
-		return "", ErrRateLimited
+		return "", "", ErrRateLimited
 	}
-	id, hash, err := a.st.AdminByName(username)
+	u, err := a.st.UserByName(username)
 	if err != nil {
 		// Spend the same time as a real check so usernames can't be probed.
 		bcrypt.CompareHashAndPassword(a.dummy, []byte(password))
 		a.fail(ip)
-		return "", ErrBadLogin
+		return "", "", ErrBadLogin
 	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+	if bcrypt.CompareHashAndPassword([]byte(u.Hash), []byte(password)) != nil {
 		a.fail(ip)
+		return "", "", ErrBadLogin
+	}
+	if u.TOTPSecret != "" {
+		p := RandomToken(32)
+		a.mu.Lock()
+		for k, v := range a.pending {
+			if time.Now().After(v.exp) {
+				delete(a.pending, k)
+			}
+		}
+		a.pending[hashToken(p)] = &pending{userID: u.ID, exp: time.Now().Add(pendingTTL)}
+		a.mu.Unlock()
+		return "", p, nil
+	}
+	token, err = a.newSession(u.ID)
+	return token, "", err
+}
+
+var ErrBadCode = errors.New("cod greșit sau expirat")
+
+// CompleteTOTP finishes a 2FA login with an authenticator code or a
+// recovery code.
+func (a *Auth) CompleteTOTP(ip, pendingToken, code string) (string, error) {
+	if a.limited(ip) {
+		return "", ErrRateLimited
+	}
+	key := hashToken(pendingToken)
+	a.mu.Lock()
+	p, ok := a.pending[key]
+	if ok && time.Now().After(p.exp) {
+		delete(a.pending, key)
+		ok = false
+	}
+	a.mu.Unlock()
+	if !ok {
+		return "", errors.New("sesiunea de autentificare a expirat, reia autentificarea")
+	}
+	u, err := a.st.User(p.userID)
+	if err != nil || u.TOTPSecret == "" {
 		return "", ErrBadLogin
 	}
-	token = RandomToken(32)
-	if err := a.st.CreateSession(hashToken(token), id, RandomToken(24), time.Now().Add(SessionTTL)); err != nil {
+	if step, ok := CheckTOTP(u.TOTPSecret, code, a.Now(), u.TOTPLast); ok && a.st.UseTOTPStep(u.ID, step) == nil {
+		return a.finish(key, u.ID)
+	}
+	if rest, ok := UseRecoveryCode(u.Recovery, code); ok && a.st.SetRecovery(u.ID, u.Recovery, rest) == nil {
+		return a.finish(key, u.ID)
+	}
+	a.fail(ip)
+	a.mu.Lock()
+	if p.tries++; p.tries >= 5 {
+		delete(a.pending, key)
+	}
+	a.mu.Unlock()
+	return "", ErrBadCode
+}
+
+func (a *Auth) finish(pendingKey string, userID int64) (string, error) {
+	a.mu.Lock()
+	delete(a.pending, pendingKey)
+	a.mu.Unlock()
+	return a.newSession(userID)
+}
+
+func (a *Auth) newSession(userID int64) (string, error) {
+	token := RandomToken(32)
+	if err := a.st.CreateSession(hashToken(token), userID, RandomToken(24), time.Now().Add(SessionTTL)); err != nil {
 		return "", err
 	}
 	return token, nil
 }
 
-// Session resolves a cookie token to the session's CSRF token.
-func (a *Auth) Session(token string) (csrf string, ok bool) {
-	if token == "" {
-		return "", false
-	}
-	_, csrf, err := a.st.Session(hashToken(token))
-	return csrf, err == nil
+// CheckPassword verifies a user's current password (for sensitive changes).
+func (a *Auth) CheckPassword(u *store.User, password string) bool {
+	return bcrypt.CompareHashAndPassword([]byte(u.Hash), []byte(password)) == nil
 }
+
+// Session resolves a cookie token to its user and CSRF token.
+func (a *Auth) Session(token string) (*store.User, string, bool) {
+	if token == "" {
+		return nil, "", false
+	}
+	id, csrf, err := a.st.Session(hashToken(token))
+	if err != nil {
+		return nil, "", false
+	}
+	u, err := a.st.User(id)
+	if err != nil {
+		return nil, "", false
+	}
+	return u, csrf, true
+}
+
+// TokenHash is how a session token is stored (to keep it on password change).
+func TokenHash(token string) string { return hashToken(token) }
 
 func (a *Auth) Logout(token string) { _ = a.st.DeleteSession(hashToken(token)) }
 

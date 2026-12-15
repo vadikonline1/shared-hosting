@@ -2,7 +2,7 @@
 // user; only install/install.sh runs as root.
 //
 //	hpanel serve              run the web panel
-//	hpanel admin <user>       create or reset an admin (password on stdin)
+//	hpanel admin <user>       create or reset an admin: password on stdin, 2FA off
 //	hpanel apply              re-render the OLS config and request a reload
 //	hpanel reload             request a graceful OLS reload (used by acme.sh)
 //	hpanel cron-daemon -jobs <file>  run site cron jobs (as the sites user)

@@ -16,7 +16,7 @@
     </td></tr>
     <tr><th>DNS</th><td>
       {{if $s.CFZone}}<span class="badge on">Cloudflare</span> {{if $s.CFProxied}}proxied{{else}}doar DNS{{end}}{{else}}<span class="mute">gestionat manual</span>{{end}}
-      {{if .Data.CFReady}}
+      {{if and .Admin .Data.CFReady}}
       <form method="post" action="/sites/{{$s.ID}}/dns" class="inline">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <label><input type="checkbox" name="cf_proxied" value="1" {{if $s.CFProxied}}checked{{end}}> nor portocaliu</label>
@@ -148,7 +148,7 @@
   {{if not .Data.MailOn}}<p class="mute">Serverul de e-mail nu e instalat pe acest server.</p>
   {{else if not .Data.MailEnabled}}
   <p class="mute">Activează e-mailul pentru <code>{{$s.Domain}}</code>: căsuțe IMAP/POP3, aliasuri și redirecționări, semnătură DKIM. Cu Cloudflare, înregistrările MX, SPF, DKIM și DMARC se publică automat.</p>
-  <form method="post" action="/sites/{{$s.ID}}/mail/enable"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Activează e-mail</button></form>
+  {{if .Admin}}<form method="post" action="/sites/{{$s.ID}}/mail/enable"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Activează e-mail</button></form>{{else}}<p class="mute">Cere administratorului să activeze e-mailul.</p>{{end}}
   {{else}}
   <p class="mute">Programe de e-mail: IMAP <code>{{.Data.MailHost}}</code> port 993 (SSL), POP3 port 995 (SSL), SMTP <code>{{.Data.MailHost}}</code> port 587 (STARTTLS) sau 465 (SSL). Utilizator: adresa completă.</p>
   <h3>Căsuțe</h3>
@@ -198,15 +198,16 @@
     <tr><th>Tip</th><th>Nume</th><th>Valoare</th></tr>
     {{range .Data.MailRecords}}<tr><td>{{.Type}}</td><td><code>{{.Name}}</code></td><td><code class="wrap">{{if .Priority}}{{.Priority}} {{end}}{{.Content}}</code></td></tr>{{end}}
   </table>
-  {{if $s.CFZone}}
+  {{if and $s.CFZone $.Admin}}
   <form method="post" action="/sites/{{$s.ID}}/mail/dns" style="margin-top:.8rem"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Publică în Cloudflare</button></form>
   <p class="mute">Înregistrările existente care nu au fost create de panel (alt MX, alt SPF) nu sunt modificate.</p>
   {{else}}<p class="mute">Domeniul nu e în Cloudflare: adaugă înregistrările de mai sus la furnizorul DNS.</p>{{end}}
   <p class="mute">Pentru livrare bună: setează la furnizorul serverului reverse DNS (PTR) pentru IP-ul serverului la <code>{{.Data.MailHost}}</code>, iar <code>{{.Data.MailHost}}</code> trebuie să indice direct serverul (fără proxy Cloudflare).</p>
-  <form method="post" action="/sites/{{$s.ID}}/mail/disable" style="margin-top:.8rem"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Dezactivează e-mail</button></form>
+  {{if .Admin}}<form method="post" action="/sites/{{$s.ID}}/mail/disable" style="margin-top:.8rem"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Dezactivează e-mail</button></form>{{end}}
   {{end}}
 </div>
 
+{{if .Admin}}
 <div class="card">
   <h2>Ștergere site</h2>
   <p class="mute">Șterge fișierele, bazele de date, căsuțele de e-mail, containerul, înregistrările DNS create de panel, certificatul și configurația. Nu se poate anula.</p>
@@ -216,4 +217,5 @@
     <button class="danger">Șterge definitiv</button>
   </form>
 </div>
+{{end}}
 {{end}}

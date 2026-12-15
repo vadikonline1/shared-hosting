@@ -47,8 +47,10 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 
 ## Etapa 5: întărire și izolare
 
-- Opțional: helper root minim (`hpanel-priv`, declanșat prin `.path`) pentru utilizatori Linux per site, cu regex strict și jurnal de audit
-- Validarea `main.conf` generat înainte de reload
-- Revocarea privilegiului `FILE` și `SUPER` pentru contul MariaDB al panelului
-- 2FA (TOTP) pentru admin, mai mulți administratori, utilizatori-client cu acces doar la site-urile lor
-- Versiuni PHP multiple per site, `disable_functions` configurabil
+- [x] 2FA (TOTP) cu cod QR și 8 coduri de rezervă, fără reutilizarea unui cod; resetare din linia de comandă (`hpanel admin`)
+- [x] Mai mulți utilizatori: administratori și clienți care văd doar site-urile atribuite
+- [x] Jurnal de acțiuni (cine, de pe ce IP, ce a modificat), fără valorile din formulare
+- [x] Contul MariaDB al panelului fără `FILE`, `SUPER`, `SHUTDOWN`, `PROCESS` și fără privilegiile administrative fine
+- [ ] Opțional: helper root minim (`hpanel-priv`, declanșat prin `.path`) pentru utilizatori Linux per site. Amânat: ar adăuga un punct cu privilegii root, contrar regulii de bază; izolarea rămâne `open_basedir` + permisiuni
+- [ ] Validarea `main.conf` generat înainte de reload (OLS nu are un test de configurație din linia de comandă)
+- [ ] Versiuni PHP multiple per site, `disable_functions` configurabil
