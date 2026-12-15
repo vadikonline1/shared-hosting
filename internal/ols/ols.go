@@ -102,8 +102,11 @@ func (r *Renderer) RenderAll(sites []Site) error {
 		return err
 	}
 	refs = append(refs, vhostRef{"hpanel", panelRoot, filepath.Join(vdir, "hpanel.conf")})
-	httpMaps = append(httpMaps, mapping{"hpanel", r.PanelHost})
-	httpsMaps = append(httpsMaps, mapping{"hpanel", r.PanelHost})
+	// "*" makes the panel the default vhost, so it also answers on the
+	// server's IP and on localhost (no DNS needed, e.g. on a LAN test box).
+	// Named site hosts still match first.
+	httpMaps = append(httpMaps, mapping{"hpanel", r.PanelHost + ", *"})
+	httpsMaps = append(httpsMaps, mapping{"hpanel", r.PanelHost + ", *"})
 
 	for _, s := range sites {
 		name := "site_" + s.Slug
