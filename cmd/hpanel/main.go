@@ -280,7 +280,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	au := auth.New(m.Store)
 	au.Guard = gd
 	srv := &web.Server{
-		Auth: au, Sites: m, Store: m.Store,
+		Auth: au, Sites: m, Store: m.Store, Mailer: &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From},
 		PanelHost: cfg.Hostname, PHP: cfg.PHP.Version, Secure: true, SFTPListen: cfg.SFTP.Listen,
 		UpdateStatus:    filepath.Join(stateDir, "update-status"),
 		UpdateTrigger:   filepath.Join(cfg.DataDir, "run", "update-trigger"),

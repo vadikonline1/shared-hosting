@@ -1,0 +1,26 @@
+{{define "content"}}
+{{with .Data}}
+{{if eq .Step "sent"}}
+<h1>Verifică e-mailul</h1>
+<p class="sub">Dacă adresa are un cont, ți-am trimis un link de autentificare. Linkul e valabil 15 minute și merge o singură dată.</p>
+<p><a href="/login">Înapoi la autentificare</a></p>
+{{else if eq .Step "confirm"}}
+<h1>Autentificare</h1>
+<p class="sub">Apasă butonul ca să intri în panel.</p>
+<form method="post" action="/login/link">
+  <input type="hidden" name="t" value="{{.Token}}">
+  <button>Intră în panel</button>
+</form>
+{{else}}
+<h1>Link pe e-mail</h1>
+<p class="sub">Primești pe e-mail un link cu care intri fără parolă.</p>
+<form method="post" action="/login/email">
+  <label class="field">Adresa de e-mail<span class="input-icon"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg><input name="email" type="email" autocomplete="email" required autofocus></span></label>
+  {{if .Captcha.On}}<div class="{{.Captcha.WidgetClass}}" data-sitekey="{{.Captcha.SiteKey}}"></div>
+  <script src="{{.Captcha.Script}}" async defer></script>{{end}}
+  <button>Trimite linkul</button>
+</form>
+<p class="small"><a href="/login">Intră cu parola</a></p>
+{{end}}
+{{end}}
+{{end}}
