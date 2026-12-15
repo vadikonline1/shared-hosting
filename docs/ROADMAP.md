@@ -55,5 +55,5 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Jurnal de acțiuni (cine, de pe ce IP, ce a modificat), fără valorile din formulare
 - [x] Contul MariaDB al panelului fără `FILE`, `SUPER`, `SHUTDOWN`, `PROCESS` și fără privilegiile administrative fine
 - [ ] Opțional: helper root minim (`hpanel-priv`, declanșat prin `.path`) pentru utilizatori Linux per site. Amânat: ar adăuga un punct cu privilegii root, contrar regulii de bază; izolarea rămâne `open_basedir` + permisiuni
-- [ ] Validarea `main.conf` generat înainte de reload (OLS nu are un test de configurație din linia de comandă)
+- [x] Validarea configurației OLS generate înainte de scriere și reload. Se verifică structura, blocurile permise și referințele (vhost-uri, handlere, certificate). O configurație invalidă nu se scrie, iar un site cu certificat lipsă rămâne pe HTTP.
 - [x] Versiuni PHP multiple per site (`--php-extra 8.3,8.4` la instalare; cea mai nouă rămâne implicită), `disable_functions` configurabil per site (cu preset recomandat), cron-ul site-ului folosește aceeași versiune

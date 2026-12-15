@@ -9,10 +9,12 @@ import (
 
 func newRenderer(t *testing.T) *Renderer {
 	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "cert.pem"), []byte("c"), 0o600)
+	os.WriteFile(filepath.Join(d, "key.pem"), []byte("k"), 0o600)
 	return &Renderer{
 		ConfDir: filepath.Join(d, "conf"), SitesRoot: "/home/hpsites", ChallengeDir: "/srv/hpanel/acme/.well-known/acme-challenge",
 		SSLDir: filepath.Join(d, "ssl"), PanelHost: "panel.host.ro", PanelUpstream: "127.0.0.1:8090",
-		PHPBinary: "/usr/local/lsws/lsphp85/bin/lsphp", DefaultCert: "/d/cert.pem", DefaultKey: "/d/key.pem",
+		PHPBinary: "/usr/local/lsws/lsphp85/bin/lsphp", DefaultCert: filepath.Join(d, "cert.pem"), DefaultKey: filepath.Join(d, "key.pem"),
 		ReloadTrigger: filepath.Join(d, "reload"),
 	}
 }
@@ -35,6 +37,10 @@ func TestRenderAll(t *testing.T) {
 		{Domain: "b.ro", Slug: "b_ro", Kind: "static"},
 		{Domain: "app.ro", Slug: "app_ro", Kind: "node", Upstream: "127.0.0.1:20001"},
 	}
+	c, k := r.CertPaths("a.ro")
+	os.MkdirAll(filepath.Dir(c), 0o700)
+	os.WriteFile(c, []byte("c"), 0o600)
+	os.WriteFile(k, []byte("k"), 0o600)
 	if err := r.RenderAll(sites); err != nil {
 		t.Fatal(err)
 	}
@@ -95,5 +101,52 @@ func TestReload(t *testing.T) {
 	}
 	if read(t, r.ReloadTrigger) == "" {
 		t.Error("trigger not written")
+	}
+}
+
+func TestValidateRejects(t *testing.T) {
+	r := newRenderer(t)
+	os.MkdirAll(r.ConfDir, 0o750)
+	good := []Site{{Domain: "a.ro", Slug: "a_ro", Kind: "php"}}
+	if err := r.RenderAll(good); err != nil {
+		t.Fatal(err)
+	}
+	before := read(t, filepath.Join(r.ConfDir, "main.conf"))
+
+	// A value that would break out of its directive is refused, and nothing
+	// is written.
+	bad := []Site{{Domain: "a.ro", Slug: "a_ro", Kind: "proxy", Upstream: "127.0.0.1:1\n}\nlistener evil {"}}
+	if err := r.RenderAll(bad); err == nil {
+		t.Fatal("broken config accepted")
+	}
+	if read(t, filepath.Join(r.ConfDir, "main.conf")) != before {
+		t.Fatal("main.conf changed after a failed render")
+	}
+	if v := read(t, filepath.Join(r.ConfDir, "vhosts", "site_a_ro.conf")); strings.Contains(v, "evil") {
+		t.Fatal("vhost written")
+	}
+
+	// SSL without a certificate: served on HTTP only, no error.
+	if err := r.RenderAll([]Site{{Domain: "b.ro", Slug: "b_ro", Kind: "static", SSL: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if v := read(t, filepath.Join(r.ConfDir, "vhosts", "site_b_ro.conf")); strings.Contains(v, "vhssl") {
+		t.Fatal("vhssl without certificate")
+	}
+
+	for name, conf := range map[string]string{
+		"unbalanced": "listener x {\n  address *:80\n",
+		"stray":      "}\n",
+		"heredoc":    "rules <<<END_rules\nx\n",
+		"bad map":    "virtualhost v {\n  configFile /x/v.conf\n}\nlistener l {\n  map nope a.ro\n}\n",
+		"bad host":   "listener l {\n  map v a.ro;evil\n}\nvirtualhost v {\n  configFile /x/v.conf\n}\n",
+		"control":    "listener l {\n  address *:80\x00\n}\n",
+	} {
+		if err := Validate(conf, map[string]string{"v.conf": ""}, "/x"); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	if err := Validate("virtualhost v {\n  configFile /x/v.conf\n}\n", map[string]string{"v.conf": "context / {\n  handler missing\n}\n"}, "/x"); err == nil {
+		t.Error("handler to undefined extprocessor accepted")
 	}
 }

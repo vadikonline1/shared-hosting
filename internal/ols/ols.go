@@ -15,6 +15,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -98,6 +99,11 @@ func PHPBinaryFor(lswsDir, version string) string {
 	return filepath.Join(lswsDir, "lsphp"+strings.ReplaceAll(version, ".", ""), "bin", "lsphp")
 }
 
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
 func (r *Renderer) SiteRoot(domain string) string { return filepath.Join(r.SitesRoot, domain) }
 
 // CertPaths returns where a site's (or the panel's) certificate lives.
@@ -128,14 +134,16 @@ type vhostRef struct {
 	Name, Root, Conf string
 }
 
-// RenderAll writes every vhost file and main.conf atomically, then removes
-// vhost files that no longer belong to a site.
+// RenderAll renders every vhost file and main.conf in memory, checks them
+// (Validate), and only then writes them atomically and removes vhost files
+// that no longer belong to a site. A config that fails the check is never
+// written, so OLS keeps running on the previous one.
 func (r *Renderer) RenderAll(sites []Site) error {
 	vdir := filepath.Join(r.ConfDir, "vhosts")
 	if err := os.MkdirAll(vdir, 0o750); err != nil {
 		return err
 	}
-	want := map[string]bool{}
+	want := map[string][]byte{}
 
 	panelCert, panelKey := r.DefaultCert, r.DefaultKey
 	if r.PanelHasCert() {
@@ -165,6 +173,12 @@ func (r *Renderer) RenderAll(sites []Site) error {
 	for _, s := range sites {
 		name := "site_" + s.Slug
 		cert, key := r.CertPaths(s.Domain)
+		if s.SSL && !(fileExists(cert) && fileExists(key)) {
+			// A missing certificate would make OLS reject the vhost: serve
+			// the site over HTTP until it is issued again.
+			log.Printf("ols: %s: certificat lipsă, site-ul rămâne pe HTTP", s.Domain)
+			s.SSL = false
+		}
 		if err := r.writeVHost(vdir, name, siteTpl, map[string]any{
 			"R": r, "S": s, "Root": r.SiteRoot(s.Domain), "Cert": cert, "Key": key,
 		}, want); err != nil {
@@ -206,6 +220,18 @@ func (r *Renderer) RenderAll(sites []Site) error {
 	}); err != nil {
 		return err
 	}
+	vhosts := map[string]string{}
+	for name, b := range want {
+		vhosts[name] = string(b)
+	}
+	if err := Validate(buf.String(), vhosts, filepath.Join(r.ConfDir, "vhosts")); err != nil {
+		return fmt.Errorf("configurația OLS generată nu e validă, nu a fost scrisă: %w", err)
+	}
+	for name, b := range want {
+		if err := writeAtomic(filepath.Join(vdir, name), b); err != nil {
+			return err
+		}
+	}
 	if err := writeAtomic(filepath.Join(r.ConfDir, "main.conf"), buf.Bytes()); err != nil {
 		return err
 	}
@@ -215,20 +241,20 @@ func (r *Renderer) RenderAll(sites []Site) error {
 		return err
 	}
 	for _, e := range entries {
-		if !want[e.Name()] {
+		if _, ok := want[e.Name()]; !ok {
 			_ = os.Remove(filepath.Join(vdir, e.Name()))
 		}
 	}
 	return nil
 }
 
-func (r *Renderer) writeVHost(dir, name string, t *template.Template, data map[string]any, want map[string]bool) error {
+func (r *Renderer) writeVHost(_, name string, t *template.Template, data map[string]any, want map[string][]byte) error {
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, data); err != nil {
 		return fmt.Errorf("render %s: %w", name, err)
 	}
-	want[name+".conf"] = true
-	return writeAtomic(filepath.Join(dir, name+".conf"), buf.Bytes())
+	want[name+".conf"] = buf.Bytes()
+	return nil
 }
 
 // Reload asks systemd (through the path unit) for a graceful OLS restart.
