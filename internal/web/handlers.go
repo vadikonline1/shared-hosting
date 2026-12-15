@@ -255,7 +255,7 @@ func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
 	} else {
 		err = os.WriteFile(s.UpdateTrigger, []byte(time.Now().UTC().Format(time.RFC3339Nano)+"\n"), 0o640)
 	}
-	back(w, r, "/settings", err, "Verificare pornită: dacă există o versiune nouă în main, se instalează în câteva minute")
+	back(w, r, "/settings#updates", err, "Verificare pornită: dacă există o versiune nouă în main, se instalează în câteva minute")
 }
 
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +279,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	default:
 		err = fmt.Errorf("secțiune necunoscută")
 	}
-	back(w, r, "/settings", err, "Setări salvate")
+	tab := map[string]string{"cloudflare": "#cloudflare", "ip": "#network", "captcha": "#captcha"}[r.FormValue("section")]
+	back(w, r, "/settings"+tab, err, "Setări salvate")
 }
 
 func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
