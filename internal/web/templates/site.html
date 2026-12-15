@@ -4,7 +4,15 @@
 <div class="card">
   <table>
     <tr><th>Director</th><td><code>{{.Data.Root}}</code> · <a href="/sites/{{$s.ID}}/files">File manager</a> · <a href="/sites/{{$s.ID}}/logs">Loguri</a> · <a href="/sites/{{$s.ID}}/backups">Backup</a></td></tr>
-    <tr><th>Tip</th><td>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}</td></tr>
+    <tr><th>Tip</th><td>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{if .Admin}}
+      <details><summary>Schimbă PHP</summary>
+      <form method="post" action="/sites/{{$s.ID}}/php" class="stack">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label>Versiune <select name="php_version">{{range .Data.PHPVersions}}<option value="{{.}}" {{if eq . $s.PHPVersion}}selected{{end}}>PHP {{.}}</option>{{end}}</select></label>
+        <label>disable_functions <input name="disable_functions" value="{{$s.DisableFunctions}}" placeholder="gol = niciuna" size="60"></label>
+        <label><input type="checkbox" name="hardened" value="1"> recomandat: <code>{{.Data.DisableHardened}}</code></label>
+        <div><button>Salvează</button></div>
+      </form></details>{{end}}{{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}</td></tr>
     <tr><th>Gazde</th><td>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.PanelAlias}} · panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}{{end}}</td></tr>
     <tr><th>SSL</th><td>
       {{if $s.SSL}}<span class="badge on">activ</span>{{else}}<span class="badge">nu</span>{{end}}

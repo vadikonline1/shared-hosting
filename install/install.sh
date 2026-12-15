@@ -11,6 +11,7 @@
 #   sudo ./install/install.sh --hostname panel.example.com --email you@example.com \
 #        [--ssh-port 22] [--sftp-port 2222] [--open-ports 8080] [--no-docker] [--no-mail]
 #        [--firewall auto|nftables|firewalld|none] [--no-auto-update] [--update-repo URL]
+#        [--php-extra 8.3,8.4]   (other PHP versions, selectable per site)
 #
 # Auto-update (default on): a root-owned clone in /opt/hpanel/src is checked
 # hourly; when main moves, this installer is re-run with the same arguments
@@ -30,6 +31,7 @@ WITH_MAIL=1
 FIREWALL=auto
 AUTO_UPDATE=1
 UPDATE_REPO=""
+PHP_EXTRA=""
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 while [[ $# -gt 0 ]]; do
@@ -44,6 +46,7 @@ while [[ $# -gt 0 ]]; do
     --firewall) FIREWALL="$2"; shift 2 ;;
     --no-auto-update) AUTO_UPDATE=0; shift ;;
     --update-repo) UPDATE_REPO="$2"; shift 2 ;;
+    --php-extra) PHP_EXTRA="$2"; shift 2 ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
 done
@@ -56,6 +59,7 @@ warn() { echo "ATENȚIE: $*" >&2; }
 [[ -n "$HOSTNAME_PANEL" && -n "$EMAIL" ]] || die "folosire: $0 --hostname panel.example.com --email you@example.com"
 [[ "$HOSTNAME_PANEL" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "hostname invalid"
 [[ -z "$OPEN_PORTS" || "$OPEN_PORTS" =~ ^[0-9]+(,[0-9]+)*$ ]] || die "--open-ports: listă de porturi separate prin virgulă"
+[[ -z "$PHP_EXTRA" || "$PHP_EXTRA" =~ ^[0-9]\.[0-9]+(,[0-9]\.[0-9]+)*$ ]] || die "--php-extra: versiuni separate prin virgulă, ex. 8.3,8.4"
 [[ "$SFTP_PORT" =~ ^[0-9]+$ && "$SFTP_PORT" -ge 1024 ]] || die "--sftp-port: un port >= 1024 (panelul nu are voie să deschidă porturi privilegiate)"
 
 . /etc/os-release
@@ -144,6 +148,22 @@ pkg_install "$PHP_PKG" "${EXTRA[@]}"
 PHP_BIN="$LSWS/$PHP_PKG/bin/lsphp"
 [[ -x "$PHP_BIN" ]] || die "lipsește $PHP_BIN"
 echo "PHP implicit: $PHP_VERSION ($PHP_BIN)"
+# Other versions, selectable per site in the panel (the newest stays default).
+if [[ -n "$PHP_EXTRA" ]]; then
+  IFS=, read -ra PV <<<"$PHP_EXTRA"
+  for v in "${PV[@]}"; do
+    p="lsphp${v//./}"
+    [[ "$p" == "$PHP_PKG" ]] && continue
+    if pkg_available "$p"; then
+      X=()
+      for ext in "${EXTS[@]}"; do pkg_available "$p-$ext" && X+=("$p-$ext"); done
+      pkg_install "$p" "${X[@]}"
+      echo "PHP suplimentar: $v"
+    else
+      warn "PHP $v ($p) nu există în repo, sărit"
+    fi
+  done
+fi
 
 # ------------------------------------------------------------------- users
 log "Utilizatori fără privilegii"
@@ -457,6 +477,7 @@ UPD_ARGS=(--hostname "$HOSTNAME_PANEL" --email "$EMAIL" --sftp-port "$SFTP_PORT"
 [[ $WITH_MAIL == 0 ]] && UPD_ARGS+=(--no-mail)
 [[ $AUTO_UPDATE == 0 ]] && UPD_ARGS+=(--no-auto-update)
 [[ -n "$UPDATE_REPO" ]] && UPD_ARGS+=(--update-repo "$UPDATE_REPO")
+[[ -n "$PHP_EXTRA" ]] && UPD_ARGS+=(--php-extra "$PHP_EXTRA")
 ( umask 077; printf 'ARGS=(%s)\n' "$(printf '%q ' "${UPD_ARGS[@]}")" > "$ETC/install.args" )
 chown root:root "$ETC/install.args"; chmod 0600 "$ETC/install.args"
 

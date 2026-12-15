@@ -12,9 +12,12 @@ package ols
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"text/template"
 	"time"
@@ -29,6 +32,19 @@ type Site struct {
 	SSL        bool
 	// Upstream is host:port for proxied kinds (proxy/node/docker).
 	Upstream string
+	// PHPBinary overrides Renderer.PHPBinary (per-site PHP version).
+	PHPBinary string
+	// DisableFunctions is a validated comma list for disable_functions.
+	DisableFunctions string
+}
+
+// PHPKey changes with the site's PHP binary and settings. It is part of the
+// LSAPI socket name: detached lsphp processes survive a graceful OLS
+// restart, so a new socket makes OLS start a fresh process with the new
+// version and php.ini values (the old one exits when idle).
+func (s Site) PHPKey() string {
+	h := sha256.Sum256([]byte(s.PHPBinary + "\x00" + s.DisableFunctions))
+	return hex.EncodeToString(h[:4])
 }
 
 type Renderer struct {
@@ -42,6 +58,44 @@ type Renderer struct {
 	DefaultCert   string
 	DefaultKey    string
 	ReloadTrigger string
+}
+
+// PHPVersions lists the lsphp versions installed under lswsDir, newest first
+// (e.g. "8.5", "8.4"), from lsphpXY/bin/lsphp.
+func PHPVersions(lswsDir string) []string {
+	matches, _ := filepath.Glob(filepath.Join(lswsDir, "lsphp[0-9]*", "bin", "lsphp"))
+	var out []string
+	for _, m := range matches {
+		num := strings.TrimPrefix(filepath.Base(filepath.Dir(filepath.Dir(m))), "lsphp")
+		if len(num) < 2 || strings.Trim(num, "0123456789") != "" {
+			continue
+		}
+		out = append(out, num[:1]+"."+num[1:])
+	}
+	sort.Slice(out, func(i, j int) bool { return versionLess(out[j], out[i]) })
+	return out
+}
+
+func versionLess(a, b string) bool {
+	pa, pb := strings.SplitN(a, ".", 2), strings.SplitN(b, ".", 2)
+	for i := 0; i < 2; i++ {
+		x, y := 0, 0
+		if i < len(pa) {
+			fmt.Sscan(pa[i], &x)
+		}
+		if i < len(pb) {
+			fmt.Sscan(pb[i], &y)
+		}
+		if x != y {
+			return x < y
+		}
+	}
+	return false
+}
+
+// PHPBinaryFor returns the lsphp binary of a version under lswsDir.
+func PHPBinaryFor(lswsDir, version string) string {
+	return filepath.Join(lswsDir, "lsphp"+strings.ReplaceAll(version, ".", ""), "bin", "lsphp")
 }
 
 func (r *Renderer) SiteRoot(domain string) string { return filepath.Join(r.SitesRoot, domain) }
@@ -328,7 +382,7 @@ index {
 {{if eq .S.Kind "php"}}
 extprocessor lsphp_{{.S.Slug}} {
   type                    lsapi
-  address                 uds://tmp/lshttpd/lsphp_{{.S.Slug}}.sock
+  address                 uds://tmp/lshttpd/lsphp_{{.S.Slug}}_{{.S.PHPKey}}.sock
   maxConns                10
   env                     PHP_LSAPI_CHILDREN=10
   env                     LSAPI_AVOID_FORK=200M
@@ -337,7 +391,7 @@ extprocessor lsphp_{{.S.Slug}} {
   persistConn             1
   respBuffer              0
   autoStart               2
-  path                    {{.R.PHPBinary}}
+  path                    {{if .S.PHPBinary}}{{.S.PHPBinary}}{{else}}{{.R.PHPBinary}}{{end}}
   backlog                 100
   instances               1
   umask                   002
@@ -357,6 +411,9 @@ php_admin_value upload_tmp_dir "{{.Root}}/tmp"
 php_admin_value session.save_path "{{.Root}}/tmp"
 php_admin_value sys_temp_dir "{{.Root}}/tmp"
 php_admin_value sendmail_path "/usr/sbin/sendmail -t -i"
+{{- if .S.DisableFunctions}}
+php_admin_value disable_functions "{{.S.DisableFunctions}}"
+{{- end}}
 }
 {{end}}` + acmeContext + `
 rewrite {
