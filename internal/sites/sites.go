@@ -1,12 +1,14 @@
-// Package sites ties together the store, the OLS renderer, MariaDB and SSL
-// for the life cycle of one hosted site.
+// Package sites ties together the store, the OLS renderer, MariaDB, SSL,
+// app containers and Cloudflare DNS for the life cycle of one hosted site.
 package sites
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,6 +22,12 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/validate"
 )
 
+// Settings keys kept in the panel database.
+const (
+	SettingCFToken  = "cloudflare_token"
+	SettingPublicIP = "public_ip"
+)
+
 type Manager struct {
 	Store      *store.Store
 	OLS        *ols.Renderer
@@ -27,11 +35,36 @@ type Manager struct {
 	SSL        ssl.Issuer
 	PHPVersion string
 
-	mu sync.Mutex // serialises config rendering
+	// Apps (nil Apps disables node/docker sites).
+	Apps        Containers
+	AppsNetwork string // docker NetworkMode for app containers (dev); empty = publish on 127.0.0.1
+	PortMin     int
+	PortMax     int
+	AppsUser    string // Unix user the rootless daemon runs as, for ACLs on app dirs
+	HostSites   string // SitesRoot as the Docker daemon sees it (dev); empty = same
+
+	// DNS returns a Cloudflare client for a token (replaceable in tests).
+	DNS func(token string) DNSProvider
+	// DefaultIP is used for DNS records until one is saved in Settings.
+	DefaultIP string
+
+	mu sync.Mutex // serialises config rendering and port allocation
 }
 
-func toOLS(s store.Site) ols.Site {
-	return ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL}
+func (m *Manager) upstream(s *store.Site) string {
+	switch {
+	case s.Kind == "proxy":
+		return s.Upstream
+	case s.IsApp() && m.AppsNetwork != "":
+		return "127.0.0.1:" + strconv.Itoa(s.ContainerPort)
+	case s.IsApp():
+		return "127.0.0.1:" + strconv.Itoa(s.HostPort)
+	}
+	return ""
+}
+
+func (m *Manager) toOLS(s store.Site) ols.Site {
+	return ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s)}
 }
 
 // Apply re-renders the OLS config from the store and requests a reload.
@@ -42,11 +75,11 @@ func (m *Manager) Apply() error {
 	if err != nil {
 		return err
 	}
-	var os_ []ols.Site
+	var list []ols.Site
 	for _, s := range all {
-		os_ = append(os_, toOLS(s))
+		list = append(list, m.toOLS(s))
 	}
-	if err := m.OLS.RenderAll(os_); err != nil {
+	if err := m.OLS.RenderAll(list); err != nil {
 		return err
 	}
 	return m.OLS.Reload()
@@ -58,53 +91,147 @@ const welcome = `<!doctype html>
 <h1>%s</h1><p>Site-ul a fost creat. Încarcă fișierele în <code>public_html</code>.</p></body></html>
 `
 
-func (m *Manager) Create(domain, kind string, panelAlias bool) (*store.Site, error) {
-	d, err := validate.Domain(domain)
+// CreateOpts is everything the "new site" form can set.
+type CreateOpts struct {
+	Domain     string
+	Kind       string // php, static, proxy, node, docker
+	PanelAlias bool
+
+	Upstream      string // proxy
+	NodeVersion   string // node: 20, 22, 24
+	Image         string // docker
+	Cmd           string // node/docker
+	ContainerPort int    // docker
+	Env           string // node/docker
+	MountPath     string // docker
+
+	Cloudflare bool
+	CFProxied  bool
+}
+
+var kinds = map[string]bool{"php": true, "static": true, "proxy": true, "node": true, "docker": true}
+
+func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error) {
+	d, err := validate.Domain(o.Domain)
 	if err != nil {
 		return nil, err
 	}
 	if d == m.OLS.PanelHost {
 		return nil, errors.New("acest domeniu este folosit de panel")
 	}
-	if kind != "php" && kind != "static" {
+	if !kinds[o.Kind] {
 		return nil, errors.New("tip de site necunoscut")
 	}
+	site := &store.Site{Domain: d, Kind: o.Kind, PanelAlias: o.PanelAlias}
+	if o.Kind == "php" {
+		site.PHPVersion = m.PHPVersion
+	}
+	if err := m.fillApp(site, o); err != nil {
+		return nil, err
+	}
+
 	slug, err := m.uniqueSlug(validate.SiteSlug(d))
 	if err != nil {
 		return nil, err
 	}
+	site.Slug = slug
 
 	root := m.OLS.SiteRoot(d)
 	if _, err := os.Lstat(root); err == nil {
 		return nil, fmt.Errorf("directorul %s există deja", root)
 	}
-	// SitesRoot is setgid to the sites group (installer), so new dirs get
-	// that group; set the bit again so it propagates further down.
-	for _, dir := range []string{root, filepath.Join(root, "public_html"), filepath.Join(root, "logs"), filepath.Join(root, "tmp")} {
-		if err := os.MkdirAll(dir, 0o775); err != nil {
-			return nil, err
-		}
-		if err := os.Chmod(dir, 0o775|os.ModeSetgid); err != nil {
-			return nil, err
-		}
-	}
-	idx := "index.html"
-	if err := os.WriteFile(filepath.Join(root, "public_html", idx), []byte(fmt.Sprintf(welcome, d, d)), 0o664); err != nil {
-		return nil, err
-	}
-
-	site := &store.Site{Domain: d, Slug: slug, Kind: kind, PHPVersion: m.PHPVersion, PanelAlias: panelAlias}
-	if kind == "static" {
-		site.PHPVersion = ""
-	}
-	if err := m.Store.CreateSite(site); err != nil {
+	if err := m.makeDirs(site); err != nil {
 		_ = os.RemoveAll(root)
 		return nil, err
 	}
+
+	m.mu.Lock()
+	if site.IsApp() {
+		if site.HostPort, err = m.freePort(); err != nil {
+			m.mu.Unlock()
+			_ = os.RemoveAll(root)
+			return nil, err
+		}
+		if site.Kind == "node" {
+			site.ContainerPort = site.HostPort
+		}
+	}
+	err = m.Store.CreateSite(site)
+	m.mu.Unlock()
+	if err != nil {
+		_ = os.RemoveAll(root)
+		return nil, err
+	}
+
+	// From here on the site exists; later failures are reported, not undone.
+	var problems []string
+	if site.IsApp() {
+		if err := m.Deploy(ctx, site.ID); err != nil {
+			problems = append(problems, "pornirea aplicației: "+err.Error())
+		}
+	}
+	if o.Cloudflare {
+		if err := m.SyncDNS(ctx, site.ID, o.CFProxied); err != nil {
+			problems = append(problems, "DNS Cloudflare: "+err.Error())
+		}
+	}
 	if err := m.Apply(); err != nil {
-		return site, fmt.Errorf("site salvat, dar configurarea OLS a eșuat: %w", err)
+		problems = append(problems, "configurarea OLS: "+err.Error())
+	}
+	if len(problems) > 0 {
+		return site, fmt.Errorf("site creat, dar: %s", strings.Join(problems, "; "))
 	}
 	return site, nil
+}
+
+func (m *Manager) makeDirs(site *store.Site) error {
+	root := m.OLS.SiteRoot(site.Domain)
+	dirs := []string{root, filepath.Join(root, "public_html"), filepath.Join(root, "logs"), filepath.Join(root, "tmp")}
+	if site.Kind == "node" {
+		dirs = append(dirs, filepath.Join(root, "app"))
+	}
+	if site.Kind == "docker" && site.MountPath != "" {
+		dirs = append(dirs, filepath.Join(root, "data"))
+	}
+	// SitesRoot is setgid to the sites group (installer), so new dirs get
+	// that group; set the bit again so it propagates further down.
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o775); err != nil {
+			return err
+		}
+		if err := os.Chmod(dir, 0o775|os.ModeSetgid); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "public_html", "index.html"), []byte(fmt.Sprintf(welcome, site.Domain, site.Domain)), 0o664); err != nil {
+		return err
+	}
+	switch site.Kind {
+	case "node":
+		if err := writeNodeSample(filepath.Join(root, "app"), site.Domain); err != nil {
+			return err
+		}
+		m.grantApps(filepath.Join(root, "app"))
+	case "docker":
+		if site.MountPath != "" {
+			m.grantApps(filepath.Join(root, "data"))
+		}
+	}
+	return nil
+}
+
+// grantApps lets the rootless Docker user (container root) write an app
+// directory, and keeps everything created inside it writable for the panel,
+// through default POSIX ACLs. The panel owns the directory, so no root is
+// needed. Without setfacl the app can still read its files.
+func (m *Manager) grantApps(dir string) {
+	if m.AppsUser == "" {
+		return
+	}
+	spec := fmt.Sprintf("u:%s:rwX,d:u:%s:rwX,g::rwX,d:g::rwX,d:u::rwX", m.AppsUser, m.AppsUser)
+	if out, err := exec.Command("setfacl", "-R", "-m", spec, dir).CombinedOutput(); err != nil {
+		log.Printf("setfacl %s: %v %s", dir, err, out)
+	}
 }
 
 func (m *Manager) uniqueSlug(base string) (string, error) {
@@ -127,11 +254,22 @@ func (m *Manager) uniqueSlug(base string) (string, error) {
 	return "", errors.New("nu s-a putut genera un identificator unic")
 }
 
-// Delete removes the site's databases, config, certificate and files.
+// Delete removes the site's container, DNS records, databases, config,
+// certificate and files.
 func (m *Manager) Delete(ctx context.Context, id int64) error {
 	site, err := m.Store.Site(id)
 	if err != nil {
 		return err
+	}
+	if site.IsApp() && m.Apps != nil {
+		if err := m.Apps.Remove(ctx, containerName(site)); err != nil {
+			return fmt.Errorf("oprire container: %w", err)
+		}
+	}
+	if site.CFZone != "" {
+		if err := m.removeDNS(ctx, site); err != nil {
+			log.Printf("ștergere DNS %s: %v", site.Domain, err)
+		}
 	}
 	dbs, err := m.Store.Databases(id)
 	if err != nil {
@@ -159,6 +297,13 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	return os.RemoveAll(root)
 }
 
+func (m *Manager) sslOptions(site *store.Site) ssl.Options {
+	if site != nil && site.CFZone != "" {
+		return ssl.Options{CloudflareToken: m.Store.Setting(SettingCFToken)}
+	}
+	return ssl.Options{}
+}
+
 // IssueSSL gets a certificate covering the site's hostnames (and the panel
 // aliases when enabled), then switches the site to HTTPS.
 func (m *Manager) IssueSSL(ctx context.Context, id int64) error {
@@ -166,12 +311,13 @@ func (m *Manager) IssueSSL(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	domains := ols.Hosts(toOLS(*site))
+	o := m.toOLS(*site)
+	domains := ols.Hosts(o)
 	if site.PanelAlias {
-		domains = append(domains, ols.PanelHosts(toOLS(*site))...)
+		domains = append(domains, ols.PanelHosts(o)...)
 	}
 	cert, key := m.OLS.CertPaths(site.Domain)
-	if err := m.SSL.Issue(ctx, domains, cert, key); err != nil {
+	if err := m.SSL.Issue(ctx, domains, cert, key, m.sslOptions(site)); err != nil {
 		return err
 	}
 	if err := m.Store.SetSiteSSL(id, true); err != nil {
@@ -183,7 +329,7 @@ func (m *Manager) IssueSSL(ctx context.Context, id int64) error {
 // IssuePanelSSL gets a certificate for the main panel hostname.
 func (m *Manager) IssuePanelSSL(ctx context.Context) error {
 	cert, key := m.OLS.CertPaths(m.OLS.PanelHost)
-	if err := m.SSL.Issue(ctx, []string{m.OLS.PanelHost}, cert, key); err != nil {
+	if err := m.SSL.Issue(ctx, []string{m.OLS.PanelHost}, cert, key, ssl.Options{}); err != nil {
 		return err
 	}
 	return m.Apply()

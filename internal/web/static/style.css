@@ -20,3 +20,7 @@ form.inline{display:inline}.row{display:flex;gap:.6rem;flex-wrap:wrap;align-item
 .badge.on{background:#ecfdf3;color:var(--ok)}code{background:#f2f4f7;padding:.1rem .35rem;border-radius:4px}
 .login{max-width:360px;margin:12vh auto}.login input{width:100%;margin-bottom:.7rem}
 .crumbs a{text-decoration:none;color:var(--acc)}
+.stack{display:flex;flex-direction:column;gap:.6rem}.stack label{display:flex;flex-direction:column;gap:.2rem}
+textarea.small{min-height:5rem}
+pre.log{background:#0f1420;color:#d6dbe6;padding:.8rem;border-radius:8px;overflow:auto;max-height:60vh;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
+[hidden]{display:none!important}

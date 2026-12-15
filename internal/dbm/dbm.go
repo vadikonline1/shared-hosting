@@ -21,15 +21,21 @@ type Admin interface {
 	Drop(ctx context.Context, name, user string) error
 }
 
-type MariaDB struct{ db *sql.DB }
+type MariaDB struct {
+	db   *sql.DB
+	host string // host part of created accounts
+}
 
-func Open(dsn string) (*MariaDB, error) {
+func Open(dsn, userHost string) (*MariaDB, error) {
 	db, err := sql.Open("mysql", dsn+"?interpolateParams=true")
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
-	return &MariaDB{db: db}, nil
+	if userHost == "" {
+		userHost = "localhost"
+	}
+	return &MariaDB{db: db, host: userHost}, nil
 }
 
 // quote returns a backtick-quoted identifier. Names are checked against a
@@ -64,8 +70,8 @@ func (m *MariaDB) Create(ctx context.Context, name, user, password string) error
 		args []any
 	}{
 		{"CREATE DATABASE " + qn + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci", nil},
-		{"CREATE USER ?@'localhost' IDENTIFIED BY ?", []any{user, password}},
-		{"GRANT ALL PRIVILEGES ON " + qn + ".* TO ?@'localhost'", []any{user}},
+		{"CREATE USER ?@? IDENTIFIED BY ?", []any{user, m.host, password}},
+		{"GRANT ALL PRIVILEGES ON " + qn + ".* TO ?@?", []any{user, m.host}},
 	}
 	for i, s := range stmts {
 		if _, err := conn.ExecContext(ctx, s.q, s.args...); err != nil {
@@ -74,7 +80,7 @@ func (m *MariaDB) Create(ctx context.Context, name, user, password string) error
 				_, _ = conn.ExecContext(ctx, "DROP DATABASE IF EXISTS "+qn)
 			}
 			if i > 1 {
-				_, _ = conn.ExecContext(ctx, "DROP USER IF EXISTS ?@'localhost'", user)
+				_, _ = conn.ExecContext(ctx, "DROP USER IF EXISTS ?@?", user, m.host)
 			}
 			return err
 		}
@@ -90,7 +96,7 @@ func (m *MariaDB) Drop(ctx context.Context, name, user string) error {
 	if _, err := m.db.ExecContext(ctx, "DROP DATABASE IF EXISTS "+qn); err != nil {
 		return err
 	}
-	_, err = m.db.ExecContext(ctx, "DROP USER IF EXISTS ?@'localhost'", user)
+	_, err = m.db.ExecContext(ctx, "DROP USER IF EXISTS ?@?", user, m.host)
 	return err
 }
 

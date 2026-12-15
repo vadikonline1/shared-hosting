@@ -1,108 +1,193 @@
 #!/usr/bin/env bash
 # hpanel installer. This is the ONLY part of hpanel that runs as root.
 #
-# It installs OpenLiteSpeed, the newest lsphp available, MariaDB, Exim (local
-# SMTP) and acme.sh, creates the unprivileged users, and starts the panel as
-# the "hpanel" user. After it finishes, nothing of hpanel runs as root except
-# the fixed OLS reload unit (see docs/ARCHITECTURE.md).
+# Supported: Ubuntu 22.04/24.04, Debian 12/13, Rocky/Alma/RHEL 9 and 10.
 #
-# Usage (Ubuntu 22.04/24.04, Debian 12/13, fresh server):
-#   sudo ./install/install.sh --hostname panel.example.com --email you@example.com
+# It installs OpenLiteSpeed, the newest lsphp available, MariaDB, Exim (local
+# SMTP), acme.sh, rootless Docker for apps, an nftables firewall, creates the
+# unprivileged users and starts the panel as "hpanel". Afterwards nothing of
+# hpanel runs as root except fixed systemd units (see docs/ARCHITECTURE.md).
+#
+#   sudo ./install/install.sh --hostname panel.example.com --email you@example.com \
+#        [--ssh-port 22] [--open-ports 25,587] [--no-docker] [--firewall auto|nftables|firewalld|none]
 set -euo pipefail
 
 HOSTNAME_PANEL=""
 EMAIL=""
+SSH_PORT=""
+OPEN_PORTS=""
+WITH_DOCKER=1
+FIREWALL=auto
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --hostname) HOSTNAME_PANEL="$2"; shift 2 ;;
     --email) EMAIL="$2"; shift 2 ;;
+    --ssh-port) SSH_PORT="$2"; shift 2 ;;
+    --open-ports) OPEN_PORTS="$2"; shift 2 ;;
+    --no-docker) WITH_DOCKER=0; shift ;;
+    --firewall) FIREWALL="$2"; shift 2 ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
 done
 
 die() { echo "EROARE: $*" >&2; exit 1; }
 log() { echo -e "\n==> $*"; }
+warn() { echo "ATENȚIE: $*" >&2; }
 
 [[ $EUID -eq 0 ]] || die "instalarea trebuie rulată ca root (o singură dată)"
 [[ -n "$HOSTNAME_PANEL" && -n "$EMAIL" ]] || die "folosire: $0 --hostname panel.example.com --email you@example.com"
 [[ "$HOSTNAME_PANEL" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "hostname invalid"
+[[ -z "$OPEN_PORTS" || "$OPEN_PORTS" =~ ^[0-9]+(,[0-9]+)*$ ]] || die "--open-ports: listă de porturi separate prin virgulă"
+
 . /etc/os-release
-[[ "$ID" == "ubuntu" || "$ID" == "debian" ]] || die "suportat doar pe Ubuntu/Debian (găsit: $ID)"
+case "$ID" in
+  ubuntu|debian) FAMILY=debian ;;
+  rocky|almalinux|rhel|centos) FAMILY=rhel ;;
+  *) case " ${ID_LIKE:-} " in
+       *" rhel "*|*" fedora "*) FAMILY=rhel ;;
+       *" debian "*) FAMILY=debian ;;
+       *) die "distribuție nesuportată: $ID" ;;
+     esac ;;
+esac
+echo "Sistem: $PRETTY_NAME ($FAMILY)"
 
 PANEL_USER=hpanel
 SITES_USER=hpsites
+APPS_USER=hpapps
 DATA_DIR=/var/lib/hpanel
+APPS_HOME=/var/lib/hpapps
 SITES_ROOT=/home/hpsites
 SRV_DIR=/srv/hpanel
 LSWS=/usr/local/lsws
-OLS_CONF="$LSWS/conf/hpanel"
+# The panel's OLS config and certificates live outside $LSWS/conf: OLS
+# re-owns that tree to lsadm:<server group> on every start, which would make
+# private keys readable by PHP.
+OLS_CONF="$DATA_DIR/ols"
+SSL_DIR="$DATA_DIR/ssl"
 ETC=/etc/hpanel
 BIN_DIR=/opt/hpanel/bin
 
-export DEBIAN_FRONTEND=noninteractive
+# ---------------------------------------------------------------- packages
+pkg_install() {
+  if [[ $FAMILY == debian ]]; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@"
+  else
+    dnf install -y -q "$@"
+  fi
+}
+pkg_available() {
+  if [[ $FAMILY == debian ]]; then
+    apt-cache show "$1" >/dev/null 2>&1
+  else
+    dnf -q list --available "$1" >/dev/null 2>&1 || dnf -q list --installed "$1" >/dev/null 2>&1
+  fi
+}
 
 log "Pachete de bază"
-apt-get update -q
-apt-get install -y -q curl wget ca-certificates openssl git socat cron ufw \
-  mariadb-server exim4-daemon-light
+if [[ $FAMILY == debian ]]; then
+  apt-get update -q
+  pkg_install curl wget ca-certificates openssl git socat cron nftables acl mariadb-server \
+    exim4-daemon-light tar uidmap dbus-user-session
+  CRON_SVC=cron
+else
+  pkg_install dnf-plugins-core epel-release
+  dnf config-manager --set-enabled crb 2>/dev/null || true
+  pkg_install curl wget ca-certificates openssl git socat cronie nftables acl mariadb-server tar \
+    shadow-utils policycoreutils-python-utils
+  CRON_SVC=crond
+fi
+systemctl enable --now "$CRON_SVC"
 
 log "OpenLiteSpeed (repo oficial LiteSpeed)"
 if [[ ! -x "$LSWS/bin/lswsctrl" ]]; then
   wget -qO - https://repo.litespeed.sh | bash
-  apt-get install -y -q openlitespeed
+  pkg_install openlitespeed
 fi
 
 log "PHP: ultima versiune lsphp disponibilă"
-PHP_PKG="$(apt-cache search --names-only '^lsphp[0-9]+$' | awk '{print $1}' | sort -V | tail -1)"
+if [[ $FAMILY == debian ]]; then
+  PHP_PKG="$(apt-cache search --names-only '^lsphp[0-9]+$' | awk '{print $1}' | sort -V | tail -1)"
+  EXTS=(common mysql curl intl imagick opcache redis)
+else
+  PHP_PKG="$(dnf -q list --available --showduplicates 'lsphp[0-9][0-9]' 'lsphp[0-9][0-9][0-9]' 2>/dev/null \
+    | awk '{print $1}' | grep -oE '^lsphp[0-9]+' | sort -Vu | tail -1)"
+  EXTS=(common mysqlnd process intl opcache pecl-redis pecl-imagick xml mbstring gd)
+fi
 [[ -n "$PHP_PKG" ]] || die "nu am găsit pachete lsphp în repo"
 PHP_NUM="${PHP_PKG#lsphp}"                       # 85
 PHP_VERSION="${PHP_NUM:0:1}.${PHP_NUM:1}"        # 8.5
 EXTRA=()
-for ext in common mysql curl intl imagick opcache redis; do
-  apt-cache show "$PHP_PKG-$ext" >/dev/null 2>&1 && EXTRA+=("$PHP_PKG-$ext")
-done
-apt-get install -y -q "$PHP_PKG" "${EXTRA[@]}"
+for ext in "${EXTS[@]}"; do pkg_available "$PHP_PKG-$ext" && EXTRA+=("$PHP_PKG-$ext"); done
+pkg_install "$PHP_PKG" "${EXTRA[@]}"
 PHP_BIN="$LSWS/$PHP_PKG/bin/lsphp"
 [[ -x "$PHP_BIN" ]] || die "lipsește $PHP_BIN"
 echo "PHP implicit: $PHP_VERSION ($PHP_BIN)"
 
+# ------------------------------------------------------------------- users
 log "Utilizatori fără privilegii"
+NOLOGIN="$(command -v nologin || echo /sbin/nologin)"
 getent group "$SITES_USER" >/dev/null || groupadd --system "$SITES_USER"
-id "$SITES_USER" >/dev/null 2>&1 || useradd --system --gid "$SITES_USER" --home-dir "$SITES_ROOT" --no-create-home --shell /usr/sbin/nologin "$SITES_USER"
+id "$SITES_USER" >/dev/null 2>&1 || useradd --system --gid "$SITES_USER" --home-dir "$SITES_ROOT" --no-create-home --shell "$NOLOGIN" "$SITES_USER"
 getent group "$PANEL_USER" >/dev/null || groupadd --system "$PANEL_USER"
-id "$PANEL_USER" >/dev/null 2>&1 || useradd --system --gid "$PANEL_USER" --groups "$SITES_USER" --home-dir "$DATA_DIR" --no-create-home --shell /bin/sh "$PANEL_USER"
+id "$PANEL_USER" >/dev/null 2>&1 || useradd --system --gid "$PANEL_USER" --home-dir "$DATA_DIR" --no-create-home --shell /bin/sh "$PANEL_USER"
 usermod -aG "$SITES_USER" "$PANEL_USER"
+# Group of the rootless Docker socket; exists even with --no-docker so the
+# panel unit's SupplementaryGroups always resolves.
+getent group "$APPS_USER" >/dev/null || groupadd --system "$APPS_USER"
+usermod -aG "$APPS_USER" "$PANEL_USER"
 # hpanel must never be able to escalate: no sudo membership, no sudoers entry.
 for g in sudo wheel adm; do gpasswd -d "$PANEL_USER" "$g" >/dev/null 2>&1 || true; done
 
+# ------------------------------------------------------------- directories
 log "Directoare"
 install -d -o root -g "$PANEL_USER" -m 0750 "$ETC"
-install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$DATA_DIR" "$DATA_DIR/run"
+install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$DATA_DIR" "$DATA_DIR/run" "$OLS_CONF" "$OLS_CONF/vhosts" "$SSL_DIR"
 install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SITES_ROOT"
 install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SRV_DIR" "$SRV_DIR/acme" "$SRV_DIR/acme/.well-known" "$SRV_DIR/acme/.well-known/acme-challenge"
-install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0750 "$OLS_CONF" "$OLS_CONF/vhosts"
-install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$OLS_CONF/ssl"
 install -d -o root -g root -m 0755 "$BIN_DIR"
 touch "$DATA_DIR/run/ols-reload"; chown "$PANEL_USER:$PANEL_USER" "$DATA_DIR/run/ols-reload"
 
-log "Certificat self-signed temporar pentru :443"
-if [[ ! -f "$OLS_CONF/default.crt" ]]; then
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
-    -subj "/CN=$HOSTNAME_PANEL" -keyout "$OLS_CONF/default.key" -out "$OLS_CONF/default.crt" 2>/dev/null
-  chown root:root "$OLS_CONF/default.key" "$OLS_CONF/default.crt"
-  chmod 0600 "$OLS_CONF/default.key"
+log "Binarul hpanel"
+if [[ -x "$REPO_DIR/bin/hpanel" ]]; then
+  install -o root -g root -m 0755 "$REPO_DIR/bin/hpanel" "$BIN_DIR/hpanel"
+else
+  GO_VER="$(awk '/^go /{print $2}' "$REPO_DIR/go.mod")"
+  case "$(uname -m)" in x86_64) GOARCH=amd64 ;; aarch64|arm64) GOARCH=arm64 ;; *) die "arhitectură nesuportată: $(uname -m)" ;; esac
+  GOROOT_TMP="$(mktemp -d)"
+  curl -fsSL "https://go.dev/dl/go${GO_VER}.linux-${GOARCH}.tar.gz" | tar -xz -C "$GOROOT_TMP"
+  (cd "$REPO_DIR" && CGO_ENABLED=0 HOME="$GOROOT_TMP" GOPATH="$GOROOT_TMP/gopath" GOCACHE="$GOROOT_TMP/cache" \
+     "$GOROOT_TMP/go/bin/go" build -trimpath -o "$BIN_DIR/hpanel" ./cmd/hpanel)
+  rm -rf "$GOROOT_TMP"
+  chown root:root "$BIN_DIR/hpanel"; chmod 0755 "$BIN_DIR/hpanel"
 fi
 
+log "Certificat self-signed temporar pentru :443"
+if [[ ! -f "$SSL_DIR/default.crt" ]]; then
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+    -subj "/CN=$HOSTNAME_PANEL" -keyout "$SSL_DIR/default.key" -out "$SSL_DIR/default.crt" 2>/dev/null
+  chown "$PANEL_USER:$PANEL_USER" "$SSL_DIR/default.key" "$SSL_DIR/default.crt"
+  chmod 0600 "$SSL_DIR/default.key"
+fi
+
+# --------------------------------------------------------------------- OLS
 log "OpenLiteSpeed: utilizator $SITES_USER și include pentru configurația panelului"
 HTTPD="$LSWS/conf/httpd_config.conf"
-cp -n "$HTTPD" "$HTTPD.hpanel-orig"
-sed -i -E "s/^(user\s+).*/\1$SITES_USER/; s/^(group\s+).*/\1$SITES_USER/" "$HTTPD"
-grep -q "^include $OLS_CONF/main.conf" "$HTTPD" || echo "include $OLS_CONF/main.conf" >> "$HTTPD"
-# Placeholder so OLS starts before the panel renders the real file.
+[[ -f "$HTTPD.hpanel-orig" ]] || cp "$HTTPD" "$HTTPD.hpanel-orig"
+OLD_GROUP="$(awk '$1=="group"{print $2}' "$HTTPD")"
 [[ -f "$OLS_CONF/main.conf" ]] || { echo "# rendered by hpanel" > "$OLS_CONF/main.conf"; chown "$PANEL_USER:$PANEL_USER" "$OLS_CONF/main.conf"; }
+# Removes listeners already bound to :80/:443, sets user/group, adds the include.
+"$BIN_DIR/hpanel" ols-prepare "$HTTPD" "$SITES_USER" "$OLS_CONF/main.conf"
+# OLS's own dirs (cgid socket dir, admin tmp/logs) were made for the old group.
+if [[ -n "$OLD_GROUP" && "$OLD_GROUP" != "$SITES_USER" ]]; then
+  find "$LSWS" -xdev -group "$OLD_GROUP" -exec chgrp -h "$SITES_USER" {} + 2>/dev/null || true
+fi
+# Newer OLS runs request workers as a separate account: it must read site files.
+WORKER_USER="$(awk '$1=="workerUser"{print $2}' "$HTTPD")"
+[[ -n "$WORKER_USER" ]] && id "$WORKER_USER" >/dev/null 2>&1 && usermod -aG "$SITES_USER" "$WORKER_USER"
 
+# ----------------------------------------------------------------- MariaDB
 log "MariaDB: cont dedicat panelului (superuser doar în MariaDB, nu în sistem)"
 DB_PASS_FILE="$ETC/.mariadb"
 if [[ ! -f "$DB_PASS_FILE" ]]; then
@@ -112,6 +197,7 @@ else
   DB_PASS="$(cat "$DB_PASS_FILE")"
 fi
 systemctl enable --now mariadb
+DB_SOCK="$(mariadb -N -e 'SELECT @@socket')"
 mariadb -e "CREATE USER IF NOT EXISTS 'hpanel'@'localhost' IDENTIFIED BY '$DB_PASS';
 ALTER USER 'hpanel'@'localhost' IDENTIFIED BY '$DB_PASS';
 GRANT ALL PRIVILEGES ON *.* TO 'hpanel'@'localhost' WITH GRANT OPTION;
@@ -119,8 +205,11 @@ DELETE FROM mysql.global_priv WHERE User='';
 DROP DATABASE IF EXISTS test;
 FLUSH PRIVILEGES;"
 
+# -------------------------------------------------------------------- Exim
 log "Exim: SMTP local (doar 127.0.0.1 / ::1)"
-cat > /etc/exim4/update-exim4.conf.conf <<EXIM
+SMTP_ADDR="127.0.0.1:25"
+if [[ $FAMILY == debian ]]; then
+  cat > /etc/exim4/update-exim4.conf.conf <<EXIM
 dc_eximconfig_configtype='internet'
 dc_other_hostnames='$HOSTNAME_PANEL'
 dc_local_interfaces='127.0.0.1 ; ::1'
@@ -135,42 +224,86 @@ dc_hide_mailname=''
 dc_mailname_in_oh='true'
 dc_localdelivery='mail_spool'
 EXIM
-echo "$HOSTNAME_PANEL" > /etc/mailname
-update-exim4.conf
-systemctl enable --now exim4
-systemctl restart exim4
+  echo "$HOSTNAME_PANEL" > /etc/mailname
+  update-exim4.conf
+  systemctl enable --now exim4 && systemctl restart exim4
+elif pkg_install exim; then
+  systemctl disable --now postfix 2>/dev/null || true
+  EXIM_CONF=/etc/exim/exim.conf
+  sed -i -E 's/^(\s*)(primary_hostname|local_interfaces)(\s*=)/\1# hpanel: \2\3/' "$EXIM_CONF"
+  sed -i "1i # hpanel: local SMTP only\nprimary_hostname = $HOSTNAME_PANEL\nlocal_interfaces = <; 127.0.0.1 ; ::1\n" "$EXIM_CONF"
+  alternatives --set mta /usr/sbin/sendmail.exim 2>/dev/null || true
+  systemctl enable --now exim && systemctl restart exim
+else
+  warn "exim nu e disponibil (EPEL); notificările pe e-mail rămân dezactivate"
+  SMTP_ADDR=""
+fi
 
+# ------------------------------------------------------------------ acme.sh
 log "acme.sh (instalat și rulat ca $PANEL_USER)"
 ACME_HOME="$DATA_DIR/acme"
+as_panel() { runuser -u "$PANEL_USER" -- env HOME="$DATA_DIR" "$@"; }
 if [[ ! -x "$ACME_HOME/acme.sh" ]]; then
   TMP="$(mktemp -d)"; chmod 0755 "$TMP"
   git clone --depth 1 https://github.com/acmesh-official/acme.sh.git "$TMP/acme.sh"
   chown -R "$PANEL_USER:$PANEL_USER" "$TMP"
-  (cd "$TMP/acme.sh" && runuser -u "$PANEL_USER" -- env HOME="$DATA_DIR" ./acme.sh --install \
-      --home "$ACME_HOME" --config-home "$ACME_HOME/data" --accountemail "$EMAIL")
+  (cd "$TMP/acme.sh" && as_panel ./acme.sh --install --home "$ACME_HOME" --config-home "$ACME_HOME/data" --accountemail "$EMAIL")
   rm -rf "$TMP"
 fi
-runuser -u "$PANEL_USER" -- env HOME="$DATA_DIR" "$ACME_HOME/acme.sh" --home "$ACME_HOME" --config-home "$ACME_HOME/data" --set-default-ca --server letsencrypt
-runuser -u "$PANEL_USER" -- env HOME="$DATA_DIR" "$ACME_HOME/acme.sh" --home "$ACME_HOME" --config-home "$ACME_HOME/data" --register-account -m "$EMAIL" || true
+as_panel "$ACME_HOME/acme.sh" --home "$ACME_HOME" --config-home "$ACME_HOME/data" --set-default-ca --server letsencrypt
+as_panel "$ACME_HOME/acme.sh" --home "$ACME_HOME" --config-home "$ACME_HOME/data" --register-account -m "$EMAIL" || true
 
-log "Binarul hpanel"
-if [[ -x "$REPO_DIR/bin/hpanel" ]]; then
-  install -o root -g root -m 0755 "$REPO_DIR/bin/hpanel" "$BIN_DIR/hpanel"
-else
-  GO_VER="$(awk '/^go /{print $2}' "$REPO_DIR/go.mod")"
-  ARCH="$(dpkg --print-architecture)"
-  GOROOT_TMP="$(mktemp -d)"
-  curl -fsSL "https://go.dev/dl/go${GO_VER}.linux-${ARCH}.tar.gz" | tar -xz -C "$GOROOT_TMP"
-  (cd "$REPO_DIR" && CGO_ENABLED=0 HOME="$GOROOT_TMP" GOPATH="$GOROOT_TMP/gopath" "$GOROOT_TMP/go/bin/go" build -trimpath -o "$BIN_DIR/hpanel" ./cmd/hpanel)
-  rm -rf "$GOROOT_TMP"
-  chown root:root "$BIN_DIR/hpanel"; chmod 0755 "$BIN_DIR/hpanel"
+# ---------------------------------------------------- rootless Docker (apps)
+DOCKER_SOCK=""
+if [[ $WITH_DOCKER == 1 ]]; then
+  log "Docker rootless pentru aplicații Node.js/Docker (utilizator $APPS_USER)"
+  if ! command -v dockerd-rootless.sh >/dev/null; then
+    if [[ $FAMILY == debian ]]; then
+      install -m 0755 -d /etc/apt/keyrings
+      curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
+      echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID ${VERSION_CODENAME} stable" \
+        > /etc/apt/sources.list.d/docker.list
+      apt-get update -q
+    else
+      dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+    fi
+    pkg_install docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras
+  fi
+  # The rootful daemon is not used by hpanel.
+  systemctl disable --now docker.service docker.socket 2>/dev/null || true
+
+  id "$APPS_USER" >/dev/null 2>&1 || useradd --system --gid "$APPS_USER" --home-dir "$APPS_HOME" --create-home --shell "$NOLOGIN" "$APPS_USER"
+  chmod 0700 "$APPS_HOME"
+  # App containers bind-mount site dirs (group hpsites); the panel talks to
+  # the rootless daemon socket (group hpapps).
+  usermod -aG "$SITES_USER" "$APPS_USER"
+  grep -q "^$APPS_USER:" /etc/subuid || echo "$APPS_USER:300000:65536" >> /etc/subuid
+  grep -q "^$APPS_USER:" /etc/subgid || echo "$APPS_USER:300000:65536" >> /etc/subgid
+
+  # Ubuntu 24.04+ restricts unprivileged user namespaces through AppArmor.
+  if [[ -d /etc/apparmor.d ]] && [[ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" == 1 ]]; then
+    cat > /etc/apparmor.d/usr.bin.rootlesskit <<'AA'
+abi <abi/4.0>,
+include <tunables/global>
+
+"/usr/bin/rootlesskit" flags=(unconfined) {
+  userns,
+  include if exists <local/usr.bin.rootlesskit>
+}
+AA
+    systemctl restart apparmor.service || true
+  fi
+  DOCKER_SOCK=/run/hpapps/docker.sock
 fi
 
+# -------------------------------------------------------------- config file
 log "Configurație"
+PUBLIC_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -1)"
 cat > "$ETC/config.json" <<JSON
 {
   "listen": "127.0.0.1:8090",
   "hostname": "$HOSTNAME_PANEL",
+  "public_ip": "$PUBLIC_IP",
   "data_dir": "$DATA_DIR",
   "sites_root": "$SITES_ROOT",
   "sites_group": "$SITES_USER",
@@ -178,23 +311,67 @@ cat > "$ETC/config.json" <<JSON
     "conf_dir": "$OLS_CONF",
     "reload_trigger": "$DATA_DIR/run/ols-reload",
     "challenge_dir": "$SRV_DIR/acme/.well-known/acme-challenge",
-    "ssl_dir": "$OLS_CONF/ssl",
-    "default_cert": "$OLS_CONF/default.crt",
-    "default_key": "$OLS_CONF/default.key"
+    "ssl_dir": "$SSL_DIR",
+    "default_cert": "$SSL_DIR/default.crt",
+    "default_key": "$SSL_DIR/default.key"
   },
   "php": { "version": "$PHP_VERSION", "binary": "$PHP_BIN" },
-  "mariadb": { "dsn": "hpanel:$DB_PASS@unix(/run/mysqld/mysqld.sock)/" },
+  "mariadb": { "dsn": "hpanel:$DB_PASS@unix($DB_SOCK)/" },
   "acme": { "home": "$ACME_HOME", "email": "$EMAIL" },
-  "smtp": { "addr": "127.0.0.1:25", "from": "hpanel@$HOSTNAME_PANEL", "to": "$EMAIL" }
+  "smtp": { "addr": "$SMTP_ADDR", "from": "hpanel@$HOSTNAME_PANEL", "to": "$EMAIL" },
+  "apps": { "docker_socket": "$DOCKER_SOCK" }
 }
 JSON
 chown root:"$PANEL_USER" "$ETC/config.json"; chmod 0640 "$ETC/config.json"
 
+# ---------------------------------------------------------------- firewall
+log "Firewall"
+FW_PORTS="${SSH_PORT:-$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | head -1)}"
+FW_PORTS="${FW_PORTS:-22},80,443${OPEN_PORTS:+,$OPEN_PORTS}"
+if [[ $FIREWALL == auto ]]; then
+  if systemctl is-active --quiet firewalld; then FIREWALL=firewalld; else FIREWALL=nftables; fi
+fi
+case "$FIREWALL" in
+  firewalld)
+    # firewalld already drives nftables; a second nftables table would be
+    # ANDed with its rules, so open the ports in firewalld itself.
+    IFS=, read -ra P <<<"$FW_PORTS"
+    for p in "${P[@]}"; do firewall-cmd --permanent --add-port="$p/tcp" >/dev/null; done
+    firewall-cmd --permanent --add-port=443/udp >/dev/null
+    firewall-cmd --reload >/dev/null
+    echo "firewalld: deschis $FW_PORTS (tcp) + 443/udp" ;;
+  nftables)
+    sed "s/@TCP_PORTS@/${FW_PORTS//,/, }/" "$REPO_DIR/install/nftables/hpanel.nft" > "$ETC/hpanel.nft"
+    chmod 0644 "$ETC/hpanel.nft"
+    nft -c -f "$ETC/hpanel.nft" || die "regulile nftables nu sunt valide"
+    install -m 0644 "$REPO_DIR/install/systemd/hpanel-firewall.service" /etc/systemd/system/
+    systemctl daemon-reload
+    systemctl enable --now hpanel-firewall.service
+    systemctl restart hpanel-firewall.service
+    echo "nftables (table inet hpanel): deschis $FW_PORTS (tcp) + 443/udp" ;;
+  none) warn "firewall neconfigurat (--firewall none)" ;;
+  *) die "--firewall: auto|nftables|firewalld|none" ;;
+esac
+
+# ------------------------------------------------------------------ systemd
 log "Unități systemd"
 install -m 0644 "$REPO_DIR"/install/systemd/hpanel.service "$REPO_DIR"/install/systemd/hpanel-ols-reload.path \
   "$REPO_DIR"/install/systemd/hpanel-ols-reload.service /etc/systemd/system/
+[[ $WITH_DOCKER == 1 ]] && install -m 0644 "$REPO_DIR"/install/systemd/hpapps-docker.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now hpanel-ols-reload.path
+if [[ $WITH_DOCKER == 1 ]]; then
+  systemctl enable --now hpapps-docker.service
+  for _ in $(seq 1 30); do [[ -S $DOCKER_SOCK ]] && break; sleep 1; done
+  [[ -S $DOCKER_SOCK ]] || warn "Docker rootless nu a pornit: journalctl -u hpapps-docker"
+fi
+
+# SELinux (Rocky/RHEL): OLS and the panel run unconfined; site files only
+# need the default home/var labels. Allow OLS to reach app upstreams.
+if command -v getenforce >/dev/null && [[ "$(getenforce)" != Disabled ]]; then
+  setsebool -P httpd_can_network_connect 1 2>/dev/null || true
+  restorecon -R "$SITES_ROOT" "$SRV_DIR" "$DATA_DIR" "$BIN_DIR" 2>/dev/null || true
+fi
 
 log "Cont de administrator"
 ADMIN_PASS=""
@@ -203,13 +380,10 @@ if [[ ! -f "$DATA_DIR/panel.db" ]]; then
   printf '%s\n' "$ADMIN_PASS" | runuser -u "$PANEL_USER" -- "$BIN_DIR/hpanel" -config "$ETC/config.json" admin admin
 fi
 
-log "Firewall"
-ufw allow 22/tcp >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null
-ufw --force enable >/dev/null
-
 log "Pornire"
 rm -rf /tmp/lshttpd   # recreated by OLS for the new worker user
-systemctl enable --now lsws
+systemctl enable lsws
+systemctl restart lsws
 systemctl enable --now hpanel
 sleep 2
 systemctl --no-pager --lines=0 status hpanel || die "hpanel nu a pornit: journalctl -u hpanel"
@@ -217,13 +391,14 @@ systemctl --no-pager --lines=0 status hpanel || die "hpanel nu a pornit: journal
 cat <<DONE
 
 ============================================================
- hpanel instalat.
+ hpanel instalat ($PRETTY_NAME).
 
  Panel:      https://$HOSTNAME_PANEL   (certificat self-signed până
              apeși "Emite SSL pentru panel" în dashboard)
  Utilizator: admin
  Parolă:     ${ADMIN_PASS:-<neschimbată>}
  PHP:        $PHP_VERSION (implicit pentru site-uri noi)
+ Firewall:   $FIREWALL ($FW_PORTS)
 
  De aici încolo nimic din hpanel nu rulează ca root.
  Resetare parolă:  echo 'parolanoua123' | sudo -u hpanel $BIN_DIR/hpanel admin admin

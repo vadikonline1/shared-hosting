@@ -11,20 +11,23 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] SSL Let's Encrypt per site și pentru panel, reînnoire automată
 - [x] Baze MariaDB + utilizator per site
 - [x] File manager: listare, încărcare, descărcare, editare, redenumire, ștergere, chmod, director/fișier nou
-- [ ] Test complet pe un VPS curat (Ubuntu 24.04) și corecturile care rezultă
+- [x] Verificat cu OpenLiteSpeed real (stiva locală `deploy/dev`)
+- [ ] Test complet pe un VPS curat (Ubuntu 24.04 și Rocky 9)
 
-## Etapa 2: Docker / Node.js, reverse proxy, Cloudflare DNS
+## Etapa 2: Docker / Node.js, reverse proxy, Cloudflare DNS, Rocky Linux
 
-- Aplicații Node.js și containere Docker. Docker rootless sub un utilizator dedicat (`hpapps`), ca regula „fără root” să rămână valabilă
-- Tip de site „reverse proxy” (OLS → `127.0.0.1:<port>`), port alocat de panel
-- Cloudflare: token API per cont, creare zonă/înregistrări la crearea site-ului, proxy on/off
-- SSL wildcard prin DNS-01 Cloudflare (acme.sh `dns_cf`)
+- [x] Rocky/Alma/RHEL 9–10 în instalator, firewall nftables (sau firewalld)
+- [x] Aplicații Node.js și containere Docker pe Docker rootless (`hpapps`)
+- [x] Site de tip reverse proxy, port alocat de panel, WebSocket
+- [x] Cloudflare: token în Setări, A/AAAA automat, proxy on/off, ștergere doar a înregistrărilor proprii
+- [x] SSL prin DNS-01 Cloudflare pentru site-urile din Cloudflare
+- [x] Loguri: aplicație, erori și acces OLS (vizualizare în panel)
+- [ ] Certificate wildcard (opțiune în UI)
 
 ## Etapa 3: backup, cron, loguri, SSH/FTP
 
 - Backup cu restic: local, S3 și Google Drive (prin rclone), programat și cu restaurare testată
 - Cron jobs per site (în crontab-ul `hpsites`, prin panel)
-- Vizualizare loguri OLS (access/error) și loguri PHP
 - SFTP chroot per site. Necesită utilizatori de sistem, deci depinde de decizia din etapa 5
 
 ## Etapa 4: e-mail complet

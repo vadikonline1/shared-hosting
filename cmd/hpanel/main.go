@@ -5,6 +5,8 @@
 //	hpanel admin <user>       create or reset an admin (password on stdin)
 //	hpanel apply              re-render the OLS config and request a reload
 //	hpanel reload             request a graceful OLS reload (used by acme.sh)
+//	hpanel ols-prepare <httpd_config.conf> <sites user> <include path>
+//	                          installer only (root): prepare OLS's main config
 package main
 
 import (
@@ -25,6 +27,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/config"
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
+	"github.com/vadikonline1/shared-hosting/internal/docker"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
@@ -35,6 +38,12 @@ import (
 func main() {
 	cfgPath := flag.String("config", "/etc/hpanel/config.json", "config file")
 	flag.Parse()
+	if flag.Arg(0) == "ols-prepare" {
+		// The one subcommand meant for root: a pure text transform of
+		// httpd_config.conf, run by the installer. It reads no panel state.
+		olsPrepare(flag.Arg(1), flag.Arg(2), flag.Arg(3))
+		return
+	}
 	if os.Geteuid() == 0 {
 		log.Fatal("hpanel nu rulează ca root; folosește utilizatorul hpanel")
 	}
@@ -63,6 +72,20 @@ func main() {
 	}
 }
 
+func olsPrepare(path, user, include string) {
+	if path == "" || user == "" || include == "" {
+		log.Fatal("folosire: hpanel ols-prepare <httpd_config.conf> <utilizator site-uri> <cale include>")
+	}
+	b, err := os.ReadFile(path)
+	must(err)
+	fi, err := os.Stat(path)
+	must(err)
+	out := ols.PrepareServerConfig(string(b), user, include)
+	tmp := path + ".hpanel-tmp"
+	must(os.WriteFile(tmp, []byte(out), fi.Mode().Perm()))
+	must(os.Rename(tmp, path))
+}
+
 func must(err error) {
 	if err != nil {
 		log.Fatal(err)
@@ -81,17 +104,27 @@ func renderer(cfg *config.Config) *ols.Renderer {
 func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manager, func()) {
 	st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
 	must(err)
-	db, err := dbm.Open(cfg.DB.DSN)
+	db, err := dbm.Open(cfg.DB.DSN, cfg.DB.UserHost)
 	must(err)
 	self, err := os.Executable()
 	must(err)
-	return &sites.Manager{
+	m := &sites.Manager{
 		Store: st, OLS: r, DB: db, PHPVersion: cfg.PHP.Version,
 		SSL: &ssl.AcmeSh{
 			Home: cfg.ACME.Home, Email: cfg.ACME.Email, ChallengeDir: cfg.OLS.ChallengeDir,
 			ReloadCmd: self + " -config " + cfgPath + " reload",
 		},
-	}, func() { st.Close() }
+		AppsNetwork: cfg.Apps.NetworkMode, PortMin: cfg.Apps.PortMin, PortMax: cfg.Apps.PortMax,
+		DefaultIP: cfg.PublicIP, HostSites: cfg.Apps.HostSitesRoot,
+	}
+	if cfg.Apps.DockerSocket != "" {
+		m.Apps = docker.New(cfg.Apps.DockerSocket)
+		m.AppsUser = "hpapps"
+		if cfg.Apps.NetworkMode != "" {
+			m.AppsUser = "" // local dev stack: rootful Docker, no ACLs needed
+		}
+	}
+	return m, func() { st.Close() }
 }
 
 func adminCmd(cfg *config.Config, user string) {

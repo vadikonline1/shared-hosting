@@ -1,0 +1,27 @@
+# Rootless Docker daemon for hpanel apps (Node.js / Docker sites). It runs as
+# the unprivileged hpapps user: a container that breaks out lands as hpapps,
+# not as root. The panel reaches it through the socket (group hpapps).
+[Unit]
+Description=Rootless Docker for hpanel apps
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=hpapps
+Group=hpapps
+RuntimeDirectory=hpapps
+RuntimeDirectoryMode=0750
+Environment=XDG_RUNTIME_DIR=/run/hpapps
+Environment=HOME=/var/lib/hpapps
+Environment=PATH=/usr/bin:/usr/sbin:/bin:/sbin
+Environment=DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER=builtin
+ExecStart=/usr/bin/dockerd-rootless.sh --host unix:///run/hpapps/docker.sock --data-root /var/lib/hpapps/docker
+ExecStartPost=/bin/sh -c 'for i in $(seq 1 30); do [ -S /run/hpapps/docker.sock ] && chmod 0660 /run/hpapps/docker.sock && exit 0; sleep 1; done; exit 1'
+Restart=on-failure
+Delegate=yes
+KillMode=mixed
+LimitNOFILE=infinity
+TasksMax=infinity
+
+[Install]
+WantedBy=multi-user.target

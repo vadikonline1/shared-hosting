@@ -17,15 +17,33 @@ Panel de hosting propriu (în stilul cPanel / CyberPanel / FastPanel), construit
 | Baze de date | MariaDB | Standard în hosting |
 | SSL | acme.sh + Let's Encrypt (HTTP-01; DNS-01 Cloudflare în etapa 2) | Rulează ca utilizatorul panelului, inclusiv reînnoirea din crontab-ul lui |
 | E-mail | Exim local (`127.0.0.1:25`) | Notificări panel și `mail()` din PHP; căsuțe poștale în etapa 4 |
-| UI | HTML randat pe server (`html/template`), fără JS obligatoriu | Suprafață de atac mică, CSP strict (`default-src 'self'`) |
+| Aplicații Node.js / Docker | Docker **rootless**, daemon al utilizatorului `hpapps` | Un container compromis ajunge cel mult `hpapps`, nu root |
+| DNS | Cloudflare API (token cu `Zone:Read` + `DNS:Edit`) | Înregistrări create automat; SSL prin DNS-01 |
+| Firewall | nftables (tabel propriu `inet hpanel`) sau firewalld dacă rulează | Același comportament pe Ubuntu/Debian și Rocky/Alma |
+| UI | HTML randat pe server (`html/template`), JS doar pentru afișarea câmpurilor | Suprafață de atac mică, CSP strict (`default-src 'self'`) |
+
+## Distribuții suportate
+
+Ubuntu 22.04/24.04, Debian 12/13, Rocky Linux / AlmaLinux / RHEL 9 și 10. Diferențele sunt toate în `install/install.sh`:
+
+| | Ubuntu / Debian | Rocky / Alma / RHEL |
+|---|---|---|
+| Pachete | apt | dnf + EPEL (pentru Exim) + CRB |
+| PHP | `lsphpXX` din repo LiteSpeed, cel mai nou | la fel |
+| Exim | `exim4-daemon-light`, `update-exim4.conf` | `exim` din EPEL, `exim.conf` editat; Postfix oprit |
+| Firewall | nftables, tabel `inet hpanel` | firewalld dacă e activ (implicit pe Rocky), altfel nftables |
+| SELinux | — | `httpd_can_network_connect`, `restorecon` pe directoarele panelului |
+| Docker | repo `download.docker.com/linux/{ubuntu,debian}` | repo `download.docker.com/linux/rhel` |
 
 ## Utilizatori și permisiuni
 
 | Utilizator | Ce rulează | Poate | Nu poate |
 |---|---|---|---|
-| `root` | `install.sh` (o dată); masterul OLS (ca să deschidă portul 443) ; unitatea fixă `hpanel-ols-reload.service` | tot | — |
-| `hpanel` | procesul panelului, acme.sh, cron-ul de reînnoire SSL | să scrie în `/var/lib/hpanel`, `/home/hpsites`, `/srv/hpanel`, `/usr/local/lsws/conf/hpanel`; să creeze baze MariaDB | sudo, setuid, capabilități (`NoNewPrivileges`, `CapabilityBoundingSet=` gol), să scrie în restul sistemului (`ProtectSystem=strict`) |
-| `hpsites` | workerii OLS și procesele PHP ale site-urilor | să citească/scrie fișierele site-urilor | să citească datele panelului (`/var/lib/hpanel` e 0700, `/etc/hpanel` e root:hpanel 0640) |
+| `root` | `install.sh` (o dată); masterul OLS (ca să deschidă portul 443); unitățile fixe `hpanel-ols-reload.service` și `hpanel-firewall.service` | tot | — |
+| `hpanel` | procesul panelului, acme.sh, cron-ul de reînnoire SSL | să scrie în `/var/lib/hpanel` (inclusiv config OLS și certificate), `/home/hpsites`, `/srv/hpanel`; să creeze baze MariaDB; să comande daemonul Docker rootless | sudo, setuid, capabilități (`NoNewPrivileges`, `CapabilityBoundingSet=` gol), să scrie în restul sistemului (`ProtectSystem=strict`) |
+| `hpsites` | procesele PHP ale site-urilor (și workerii OLS pe versiunile vechi) | să citească/scrie fișierele site-urilor | să citească datele panelului (`/var/lib/hpanel` e 0700, `/etc/hpanel` e root:hpanel 0640) |
+| `lswrkr` | workerii OLS pe versiunile noi (`workerUser`) | să citească fișierele site-urilor (membru `hpsites`) | — |
+| `hpapps` | daemonul Docker rootless și containerele aplicațiilor | să scrie în `app/` și `data/` ale site-urilor de tip aplicație (ACL-uri puse de panel) | root: containerele rulează într-un user namespace al lui `hpapps` |
 
 `hpanel` e membru al grupului `hpsites`, invers nu. Directoarele site-urilor sunt `hpanel:hpsites` cu bitul setgid, deci tot ce creează panelul sau PHP rămâne în grupul `hpsites` și poate fi gestionat de ambele părți.
 
@@ -43,7 +61,9 @@ Panelul nu poate trimite argumente, comenzi sau căi. Poate doar cere „reînca
 
 ### Ce controlează `hpanel` în configurația OLS
 
-`httpd_config.conf` rămâne al lui root. Instalatorul adaugă o singură linie, `include /usr/local/lsws/conf/hpanel/main.conf`, iar panelul generează doar acel fișier și `vhosts/*.conf`, din șabloane fixe (`internal/ols`). Toate valorile din șabloane (domenii, căi, slug-uri) trec prin validare strictă (`internal/validate`), deci nu pot injecta directive.
+`httpd_config.conf` rămâne al lui root. La instalare, `hpanel ols-prepare` (singura subcomandă care acceptă root, o transformare de text) scoate listener-ele care ocupă deja 80/443, setează `user`/`group` la `hpsites` și adaugă o linie `include /var/lib/hpanel/ols/main.conf`. Panelul generează doar acel fișier și `vhosts/*.conf`, din șabloane fixe (`internal/ols`).
+
+Configurația și certificatele panelului stau în `/var/lib/hpanel`, **nu** în `/usr/local/lsws/conf`: la fiecare pornire OLS schimbă proprietarul întregului `conf/` în `lsadm:<grupul serverului>`, ceea ce ar fi făcut cheile private citibile de PHP (găsit la testul cu OLS real). Toate valorile din șabloane (domenii, căi, slug-uri) trec prin validare strictă (`internal/validate`), deci nu pot injecta directive.
 
 **Risc rămas, de știut:** cine compromite utilizatorul `hpanel` poate scrie configurație OLS arbitrară în fișierul inclus. Masterul OLS citește acel fișier ca root. Workerii și PHP rulează însă ca `hpsites`, nu ca root, deci nu e echivalent cu root direct, dar e cea mai sensibilă suprafață și trebuie tratată ca atare (vezi etapa 5: validarea config-ului de un helper root înainte de reload).
 
@@ -54,6 +74,25 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 **Etapa 1** rulează toate site-urile ca `hpsites` și le separă prin `open_basedir`, `upload_tmp_dir`, `session.save_path` și `sys_temp_dir` per site (forțate cu `php_admin_value`, deci nu pot fi schimbate din `.htaccess` sau `ini_set`) și prin `restrained 1` în OLS. E suficient pentru site-urile tale. **Nu e suficient pentru clienți care nu au încredere unul în altul**: un proces PHP poate citi fișierele altui site prin `exec()`/`proc_open()` dacă nu sunt dezactivate.
 
 **Opțiunea pentru mai târziu (etapa 5, opțională):** un helper root minim (`hpanel-priv`) declanșat tot printr-o unitate `.path`, care acceptă doar `useradd`/`userdel` pentru nume care respectă un regex strict, cu prefix fix (`hp_`). Panelul tot nu ar avea root; ar avea o „cerere” foarte îngustă, auditată. Decizia îți aparține când ajungem acolo.
+
+## Aplicații Node.js și Docker (etapa 2)
+
+- Tipuri noi de site: **Node.js** (imaginea oficială `node:<versiune>-alpine`, codul în `app/`, pornit cu `npm install --omit=dev && npm start`), **Docker** (orice imagine, port intern, variabile de mediu, `data/` montat opțional) și **reverse proxy** (spre orice `host:port`).
+- Fiecare aplicație e un container `hpapp-<slug>` pe daemonul Docker rootless al lui `hpapps` (`hpapps-docker.service`, socket `/run/hpapps/docker.sock`, grup `hpapps`). Panelul vorbește direct cu API-ul Docker prin socket (`internal/docker`).
+- Portul e alocat de panel (20000–29999) și publicat doar pe `127.0.0.1`; OLS face proxy către el, inclusiv WebSocket.
+- Limite per container: 1 GiB RAM, 512 procese, `no-new-privileges`, loguri rotite (10 MB × 3).
+- Panelul pune ACL-uri implicite pe `app/`/`data/` (`setfacl`, ca proprietar, fără root) ca root-ul din container (= `hpapps` pe host) să poată scrie, iar panelul să poată șterge ce creează aplicația.
+
+## Cloudflare (etapa 2)
+
+- Tokenul se salvează în Setări (verificat la salvare) și stă în baza panelului (0700).
+- La crearea unui site (sau cu „Sincronizează DNS”) panelul găsește zona, creează/actualizează A/AAAA pentru `domeniu`, `www` și, dacă e activ aliasul, `panel`/`admin`, cu sau fără proxy (nor portocaliu). Înregistrările create poartă comentariul `hpanel`; la ștergerea site-ului se șterg doar acelea.
+- Site-urile din Cloudflare primesc certificatul prin **DNS-01** (`acme.sh --dns dns_cf`), deci funcționează și cu proxy-ul Cloudflare pornit.
+
+## Firewall
+
+- Fără firewalld: `hpanel-firewall.service` încarcă `/etc/hpanel/hpanel.nft`, un tabel nftables propriu (`inet hpanel`, politică `drop` pe input). Nu atinge `/etc/nftables.conf` și nici tabelele Docker. Deschise: portul SSH detectat (sau `--ssh-port`), 80, 443/tcp, 443/udp (HTTP/3) și `--open-ports`.
+- Cu firewalld activ (Rocky): porturile se deschid în firewalld, care folosește oricum nftables; un al doilea tabel cu `drop` s-ar cumula cu regulile lui.
 
 ## Rețea și 443
 
@@ -101,7 +140,10 @@ internal/ssl           acme.sh
 internal/files         file manager prin os.Root (nu poate ieși din directorul site-ului)
 internal/notify        e-mail prin Exim local
 internal/web           handlere HTTP + șabloane
-install/               install.sh + unități systemd
+internal/docker        client minimal pentru API-ul Docker (socket unix)
+internal/cloudflare    client DNS Cloudflare
+install/               install.sh, unități systemd, regulile nftables
+deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 ```
 
 ## Securitatea panelului (ce e deja în etapa 1)
@@ -113,11 +155,14 @@ install/               install.sh + unități systemd
 - File manager-ul folosește `os.Root`: `..`, căi absolute și symlink-uri spre afara site-ului sunt refuzate. `chmod` nu poate seta setuid/setgid/sticky.
 - Ștergerea unui site cere tastarea domeniului.
 
-## Ce trebuie verificat pe un server real
+## Ce a fost verificat și ce nu
 
-Codul are teste automate (validare, randare OLS, file manager, flux complet în UI cu MariaDB și ACME simulate), dar nu a fost încă rulat pe un server cu OLS real. La primul test pe un VPS curat trebuie confirmate:
+**Verificat local cu OpenLiteSpeed 1.9 real** (stiva din `deploy/dev`, imaginea oficială `litespeedtech/openlitespeed`, MariaDB 11):
 
-- că `include` în `httpd_config.conf` acceptă blocurile `listener` și `virtualhost` generate;
-- că directiva `umask 002` din `extprocessor` e acceptată (altfel fișierele create de PHP nu vor fi scriibile de panel);
-- că OLS citește cheile din `/usr/local/lsws/conf/hpanel/ssl` (0700 hpanel) când pornește masterul ca root;
-- schimbarea `user/group` din `httpd_config.conf` în `hpsites`.
+- `include` cu listener-e și vhost-uri generate; reload prin fișierul-trigger;
+- panelul pe 443 prin OLS, redirect 80 → 443, alias `panel.<domeniu>`;
+- PHP rulează ca `hpsites`, `open_basedir` activ, **nu** poate citi baza panelului sau cheile TLS, `umask 002` funcționează (fișiere 0664, directoare 2775), conexiune MariaDB din PHP;
+- aplicație Node.js 22, container nginx și reverse proxy, servite prin OLS;
+- fără erori sau avertismente OLS pentru directivele generate (inclusiv `websocket`, `umask`).
+
+**Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea efectivă pe Ubuntu și pe Rocky (repo-urile LiteSpeed/Rocky nu sunt accesibile din mediul de test), Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat).

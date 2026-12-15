@@ -2,29 +2,59 @@
 <h1>Site-uri</h1>
 <div class="card">
   <h2>Site nou</h2>
-  <form method="post" action="/sites" class="row">
+  <form method="post" action="/sites" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="domain" placeholder="exemplu.ro" required>
-    <select name="kind">
-      <option value="php">PHP {{.Data.PHP}}</option>
-      <option value="static">HTML static</option>
-    </select>
-    <label><input type="checkbox" name="panel_alias" value="1" checked> panel.&lt;domeniu&gt; și admin.&lt;domeniu&gt;</label>
-    <button>Creează</button>
+    <div class="row">
+      <input name="domain" placeholder="exemplu.ro" required>
+      <select name="kind">
+        <option value="php">PHP {{.Data.PHP}}</option>
+        <option value="static">HTML static</option>
+        {{if .Apps}}<option value="node">Node.js</option>
+        <option value="docker">Container Docker</option>{{end}}
+        <option value="proxy">Reverse proxy</option>
+      </select>
+      <label><input type="checkbox" name="panel_alias" value="1" checked> panel.&lt;domeniu&gt; și admin.&lt;domeniu&gt;</label>
+    </div>
+    <div class="row" data-kinds="node">
+      <label>Node.js <select name="node_version">{{range .Data.NodeVersions}}<option>{{.}}</option>{{end}}</select></label>
+      <span class="mute">Fișierele aplicației merg în <code>app/</code>; aplicația ascultă pe <code>$PORT</code>.</span>
+    </div>
+    <div class="row" data-kinds="docker">
+      <input name="image" placeholder="imagine, ex: ghcr.io/org/app:1.0">
+      <input name="container_port" placeholder="port în container, ex: 8080" size="22">
+      <input name="mount_path" placeholder="montează data/ în, ex: /data" size="26">
+    </div>
+    <div class="row" data-kinds="node docker">
+      <input name="cmd" placeholder="comandă (opțional)" size="40">
+    </div>
+    <div data-kinds="node docker">
+      <textarea name="env" class="small" placeholder="variabile de mediu, câte una pe linie: CHEIE=valoare"></textarea>
+    </div>
+    <div class="row" data-kinds="proxy">
+      <input name="upstream" placeholder="upstream, ex: 127.0.0.1:3000" size="30">
+    </div>
+    <div class="row">
+      {{if .Data.CFReady}}
+      <label><input type="checkbox" name="cloudflare" value="1" checked> creează DNS în Cloudflare</label>
+      <label><input type="checkbox" name="cf_proxied" value="1"> proxy Cloudflare (nor portocaliu)</label>
+      {{else}}<span class="mute">Pentru DNS automat adaugă un token Cloudflare în <a href="/settings">Setări</a>.</span>{{end}}
+      <button>Creează</button>
+    </div>
   </form>
 </div>
 <div class="card">
   <table>
-    <tr><th>Domeniu</th><th>Tip</th><th>SSL</th><th>Creat</th></tr>
+    <tr><th>Domeniu</th><th>Tip</th><th>SSL</th><th>DNS</th><th>Creat</th></tr>
     {{range .Data.Sites}}
     <tr>
       <td><a href="/sites/{{.ID}}">{{.Domain}}</a></td>
-      <td>{{if eq .Kind "php"}}PHP {{.PHPVersion}}{{else}}static{{end}}</td>
+      <td>{{if eq .Kind "php"}}PHP {{.PHPVersion}}{{else if eq .Kind "node"}}{{.Image}}{{else if eq .Kind "docker"}}Docker{{else if eq .Kind "proxy"}}proxy → {{.Upstream}}{{else}}static{{end}}</td>
       <td>{{if .SSL}}<span class="badge on">activ</span>{{else}}<span class="badge">nu</span>{{end}}</td>
+      <td>{{if .CFZone}}<span class="badge on">Cloudflare</span>{{else}}<span class="mute">manual</span>{{end}}</td>
       <td class="mute">{{time .CreatedAt}}</td>
     </tr>
     {{else}}
-    <tr><td colspan="4" class="mute">Niciun site încă.</td></tr>
+    <tr><td colspan="5" class="mute">Niciun site încă.</td></tr>
     {{end}}
   </table>
 </div>

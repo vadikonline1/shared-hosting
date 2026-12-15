@@ -5,12 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{.Title}} · hpanel</title>
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
 </head>
 <body>
 {{if .CSRF}}
 <header>
   <a class="brand" href="/">hpanel</a>
   <a href="/">Site-uri</a>
+  <a href="/settings">Setări</a>
   <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost" style="color:#fff">Ieșire</button></form>
 </header>
 {{end}}
