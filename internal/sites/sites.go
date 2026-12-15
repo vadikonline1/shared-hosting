@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +37,9 @@ type Manager struct {
 	DB         dbm.Admin
 	SSL        ssl.Issuer
 	PHPVersion string
+	// LSWSDir is where lsphpXY/ live (/usr/local/lsws); used to find the
+	// other installed PHP versions. Empty: only PHPVersion is offered.
+	LSWSDir string
 
 	// Apps (nil Apps disables node/docker sites).
 	Apps        Containers
@@ -77,7 +82,93 @@ func (m *Manager) upstream(s *store.Site) string {
 }
 
 func (m *Manager) toOLS(s store.Site) ols.Site {
-	return ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s)}
+	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s)}
+	if s.Kind == "php" {
+		o.PHPBinary = m.phpBinary(s.PHPVersion)
+		if disableOK(s.DisableFunctions) {
+			o.DisableFunctions = s.DisableFunctions
+		}
+	}
+	return o
+}
+
+// phpBinary returns the lsphp binary for a site's version, or "" for the
+// server default (also when that version was uninstalled).
+func (m *Manager) phpBinary(v string) string {
+	if v == "" || v == m.PHPVersion || m.LSWSDir == "" {
+		return ""
+	}
+	b := ols.PHPBinaryFor(m.LSWSDir, v)
+	if _, err := os.Stat(b); err != nil {
+		return ""
+	}
+	return b
+}
+
+// PHPVersions lists the PHP versions a site can use, newest first.
+func (m *Manager) PHPVersions() []string {
+	var out []string
+	if m.LSWSDir != "" {
+		out = ols.PHPVersions(m.LSWSDir)
+	}
+	if !slices.Contains(out, m.PHPVersion) {
+		out = append([]string{m.PHPVersion}, out...)
+	}
+	return out
+}
+
+// DisableFunctionsHardened is the suggested disable_functions value: no
+// shell or process control from PHP.
+const DisableFunctionsHardened = "exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec,pcntl_fork,dl"
+
+var fnNameRe = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,63}$`)
+
+// disableOK accepts "" or up to 100 comma-separated PHP function names.
+func disableOK(v string) bool {
+	if v == "" {
+		return true
+	}
+	parts := strings.Split(v, ",")
+	if len(parts) > 100 {
+		return false
+	}
+	for _, p := range parts {
+		if !fnNameRe.MatchString(p) {
+			return false
+		}
+	}
+	return true
+}
+
+// SetPHP changes a PHP site's version and disable_functions.
+func (m *Manager) SetPHP(id int64, version, disable string) error {
+	site, err := m.Store.Site(id)
+	if err != nil {
+		return err
+	}
+	if site.Kind != "php" {
+		return fmt.Errorf("site-ul nu e PHP")
+	}
+	if !slices.Contains(m.PHPVersions(), version) {
+		return fmt.Errorf("versiunea PHP %q nu e instalată pe server", version)
+	}
+	var fns []string
+	for _, f := range strings.FieldsFunc(strings.ToLower(disable), func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\r' || r == '\t' }) {
+		if !slices.Contains(fns, f) {
+			fns = append(fns, f)
+		}
+	}
+	disable = strings.Join(fns, ",")
+	if !disableOK(disable) {
+		return fmt.Errorf("disable_functions: nume de funcții separate prin virgulă (litere, cifre, _), maxim 100")
+	}
+	if err := m.Store.SetSitePHP(id, version, disable); err != nil {
+		return err
+	}
+	if err := m.WriteCron(); err != nil {
+		return err
+	}
+	return m.Apply()
 }
 
 // Apply re-renders the OLS config from the store and requests a reload.

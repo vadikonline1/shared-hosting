@@ -168,7 +168,7 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 	self, err := os.Executable()
 	must(err)
 	m := &sites.Manager{
-		Store: st, OLS: r, DB: db, PHPVersion: cfg.PHP.Version,
+		Store: st, OLS: r, DB: db, PHPVersion: cfg.PHP.Version, LSWSDir: lswsDir(cfg.PHP.Binary),
 		SSL: &ssl.AcmeSh{
 			Home: cfg.ACME.Home, Email: cfg.ACME.Email, ChallengeDir: cfg.OLS.ChallengeDir,
 			ReloadCmd: self + " -config " + cfgPath + " reload",
@@ -366,4 +366,13 @@ func firewallSeed(cfg *config.Config, cfgPath string, ips []string) {
 		must(st.SetSetting("firewall_seeded", time.Now().UTC().Format(time.RFC3339)))
 	}
 	must(web.SyncFirewallRules(st, filepath.Join(cfg.DataDir, "run", "firewall-rules.json")))
+}
+
+// lswsDir derives /usr/local/lsws from the default lsphp binary
+// (<lsws>/lsphpXY/bin/lsphp).
+func lswsDir(phpBin string) string {
+	if phpBin == "" {
+		return ""
+	}
+	return filepath.Dir(filepath.Dir(filepath.Dir(phpBin)))
 }

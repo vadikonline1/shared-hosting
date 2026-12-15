@@ -21,6 +21,9 @@ type Job struct {
 	Dir      string `json:"dir"` // site root; also the working directory
 	Schedule string `json:"schedule"`
 	Command  string `json:"command"`
+	// PHPDir is the site's lsphp bin dir when it differs from the server's
+	// default PHP; it replaces File.PathExtra for this job.
+	PHPDir string `json:"php_dir,omitempty"`
 }
 
 type File struct {
@@ -99,10 +102,24 @@ func Daemon(ctx context.Context, jobsPath string) {
 			}
 			go func(j Job) {
 				defer running.Delete(j.ID)
-				Run(ctx, j, f.PathExtra, next)
+				extra := f.PathExtra
+				if phpDirOK(j.PHPDir) {
+					extra = j.PHPDir
+				}
+				Run(ctx, j, extra, next)
 			}(j)
 		}
 	}
+}
+
+// phpDirOK accepts only an lsphp bin directory as a job's PATH prefix.
+func phpDirOK(d string) bool {
+	if d == "" || filepath.Clean(d) != d {
+		return false
+	}
+	rest, ok := strings.CutPrefix(d, "/usr/local/lsws/lsphp")
+	num, ok2 := strings.CutSuffix(rest, "/bin")
+	return ok && ok2 && num != "" && strings.Trim(num, "0123456789") == ""
 }
 
 func insideRoot(root, dir string) bool {
