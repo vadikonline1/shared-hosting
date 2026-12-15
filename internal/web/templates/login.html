@@ -1,12 +1,11 @@
 {{define "content"}}
-<div class="card login">
-  <h1>hpanel</h1>
-  <form method="post" action="/login">
-    <input name="username" placeholder="Utilizator" autocomplete="username" required autofocus>
-    <input name="password" type="password" placeholder="Parolă" autocomplete="current-password" required>
-    {{with .Data}}{{if .Captcha.On}}<div class="{{.Captcha.WidgetClass}}" data-sitekey="{{.Captcha.SiteKey}}"></div>
-    <script src="{{.Captcha.Script}}" async defer></script>{{end}}{{end}}
-    <button>Intră</button>
-  </form>
-</div>
+<h1>Autentificare</h1>
+<p class="sub">Intră în panoul de administrare.</p>
+<form method="post" action="/login">
+  <label class="field">Utilizator<span class="input-icon"><svg class="i i-sm"><use href="/static/icons.svg#user"/></svg><input name="username" autocomplete="username" required autofocus></span></label>
+  <label class="field">Parolă<span class="input-icon"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg><input name="password" type="password" autocomplete="current-password" required></span></label>
+  {{with .Data}}{{if .Captcha.On}}<div class="{{.Captcha.WidgetClass}}" data-sitekey="{{.Captcha.SiteKey}}"></div>
+  <script src="{{.Captcha.Script}}" async defer></script>{{end}}{{end}}
+  <button>Intră</button>
+</form>
 {{end}}

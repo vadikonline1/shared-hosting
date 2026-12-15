@@ -107,27 +107,6 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 // --- sites ---
 
-func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Store.Sites()
-	if err != nil {
-		http.Error(w, err.Error(), 500)
-		return
-	}
-	if u := user(r); !u.IsAdmin() {
-		var mine []store.Site
-		for _, st := range list {
-			if s.Store.CanAccess(u.ID, st.ID) {
-				mine = append(mine, st)
-			}
-		}
-		list = mine
-	}
-	s.render(w, r, "dashboard", "Site-uri", map[string]any{
-		"Sites": list, "PHP": s.PHP, "PanelCert": s.Sites.OLS.PanelHasCert(),
-		"NodeVersions": sites.NodeVersions, "CFReady": s.Store.Setting(sites.SettingCFToken) != "",
-	}, "", "")
-}
-
 func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	port, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("container_port")))
 	site, err := s.Sites.Create(r.Context(), sites.CreateOpts{
@@ -202,7 +181,7 @@ func (s *Server) appAction(w http.ResponseWriter, r *http.Request) {
 	}
 	action := r.PathValue("action")
 	err := s.Sites.AppAction(r.Context(), site.ID, action)
-	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Aplicație: "+action+" efectuat")
+	back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, "Aplicație: "+action+" efectuat")
 }
 
 func (s *Server) appUpdate(w http.ResponseWriter, r *http.Request) {
@@ -215,7 +194,7 @@ func (s *Server) appUpdate(w http.ResponseWriter, r *http.Request) {
 		Upstream: r.FormValue("upstream"), Image: r.FormValue("image"), Cmd: r.FormValue("cmd"),
 		Env: r.FormValue("env"), MountPath: r.FormValue("mount_path"), ContainerPort: port,
 	})
-	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Setări salvate și aplicate")
+	back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, "Setări salvate și aplicate")
 }
 
 func (s *Server) siteDNS(w http.ResponseWriter, r *http.Request) {
@@ -309,7 +288,7 @@ func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.FormValue("confirm") != site.Domain {
-		back(w, r, fmt.Sprintf("/sites/%d", site.ID), fmt.Errorf("scrie exact %s pentru confirmare", site.Domain), "")
+		back(w, r, fmt.Sprintf("/sites/%d#danger", site.ID), fmt.Errorf("scrie exact %s pentru confirmare", site.Domain), "")
 		return
 	}
 	if err := s.Sites.Delete(r.Context(), site.ID); err != nil {
@@ -342,14 +321,14 @@ func (s *Server) createDB(w http.ResponseWriter, r *http.Request) {
 	}
 	d, pass, err := s.Sites.CreateDatabase(r.Context(), site.ID, r.FormValue("name"))
 	if err != nil {
-		back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "")
+		back(w, r, fmt.Sprintf("/sites/%d#db", site.ID), err, "")
 		return
 	}
 	// The password is shown once, through the one-shot flash cookie, and
 	// never stored.
 	http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: urlq("ok|Baza " + d.Name + " a fost creată. Utilizator: " + d.User +
 		" · parolă: " + pass + " · host: localhost. Copiaz-o acum: nu va mai fi afișată."), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-	http.Redirect(w, r, fmt.Sprintf("/sites/%d", site.ID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/sites/%d#db", site.ID), http.StatusSeeOther)
 }
 
 func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
@@ -361,7 +340,7 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = s.Sites.DeleteDatabase(r.Context(), site.ID, dbID)
 	}
-	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Baza de date a fost ștearsă")
+	back(w, r, fmt.Sprintf("/sites/%d#db", site.ID), err, "Baza de date a fost ștearsă")
 }
 
 // --- file manager ---

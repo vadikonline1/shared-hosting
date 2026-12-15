@@ -1,77 +1,84 @@
 {{define "content"}}
-<h1>Backup</h1>
-{{if not .Data.Enabled}}<div class="flash err">restic nu e instalat pe server; backup-ul e dezactivat.</div>{{end}}
-<div class="card">
-  <h2>Destinații</h2>
-  <p class="mute">Fiecare destinație e un depozit restic criptat. Pentru fiecare site se salvează fișierele (fără <code>tmp</code>, <code>logs</code>, <code>node_modules</code>) și un dump al fiecărei baze de date.</p>
-  <table>
-    <tr><th>Nume</th><th>Tip</th><th>Păstrare</th><th>Stare</th><th></th></tr>
+<div class="page-head">
+  <div><h1>Backup</h1><p>Depozite restic criptate. Pentru fiecare site se salvează fișierele (fără <code>tmp</code>, <code>logs</code>, <code>node_modules</code>) și un dump al fiecărei baze de date.</p></div>
+  <div class="actions"><button type="button" data-open="new-target"><svg><use href="/static/icons.svg#plus"/></svg>Destinație nouă</button></div>
+</div>
+{{if not .Data.Enabled}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>restic nu e instalat pe server; backup-ul e dezactivat.</div></div>{{end}}
+
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#hard-drive"/></svg>Destinații</h2>
+    <form method="post" action="/backups/schedule" class="inline-form">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label for="bk-hour" class="mute small">Zilnic la ora</label>
+      <input id="bk-hour" name="hour" value="{{.Data.Hour}}" size="4" title="0–23, ora serverului; off dezactivează">
+      <button class="ghost sm">Salvează</button>
+    </form></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Nume</th><th>Tip</th><th class="hide-sm">Păstrare</th><th>Stare</th><th></th></tr></thead>
+    <tbody>
     {{range .Data.Targets}}
-    <tr><td>{{.Name}}</td><td>{{if eq .Kind "local"}}local{{else if eq .Kind "s3"}}S3{{else}}Google Drive{{end}}</td>
-      <td class="mute">{{.KeepDaily}} zilnice · {{.KeepWeekly}} săpt. · {{.KeepMonthly}} lunare</td>
+    <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#{{if eq .Kind "local"}}hard-drive{{else}}cloud{{end}}"/></svg>{{.Name}}</span></td>
+      <td><span class="tag">{{if eq .Kind "local"}}local{{else if eq .Kind "s3"}}S3{{else}}Google Drive{{end}}</span></td>
+      <td class="mute small hide-sm">{{.KeepDaily}} zilnice · {{.KeepWeekly}} săpt. · {{.KeepMonthly}} lunare</td>
       <td>{{if .Enabled}}<span class="badge on">activă</span>{{else}}<span class="badge">oprită</span>{{end}}</td>
-      <td class="row">
-        <form method="post" action="/backups/targets/{{.ID}}/run" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost">Rulează acum</button></form>
-        <form method="post" action="/backups/targets/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost">{{if .Enabled}}Oprește{{else}}Pornește{{end}}</button></form>
-        <details><summary>Parola depozitului</summary><code>{{.Password}}</code></details>
-        <form method="post" action="/backups/targets/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Scoate</button></form>
+      <td class="actions">
+        <form method="post" action="/backups/targets/{{.ID}}/run" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#play"/></svg>Rulează acum</button></form>
+        <form method="post" action="/backups/targets/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm">{{if .Enabled}}Oprește{{else}}Pornește{{end}}</button></form>
+        <details class="more"><summary class="btn ghost sm icon" aria-label="Parola depozitului" title="Parola depozitului restic"><svg><use href="/static/icons.svg#key"/></svg></summary>
+          <div class="pop"><p class="section-title">Parola depozitului restic</p><p class="secret">{{.Password}}</p><p class="mute small">Păstreaz-o în siguranță: fără ea backup-ul nu poate fi restaurat de pe alt server.</p></div></details>
+        <form method="post" action="/backups/targets/{{.ID}}/delete" class="inline" data-confirm="Scoți destinația {{.Name}}? Datele din depozit rămân acolo."><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Scoate" title="Scoate"><svg><use href="/static/icons.svg#trash"/></svg></button></form>
       </td></tr>
-    {{else}}<tr><td colspan="5" class="mute">Nicio destinație.</td></tr>{{end}}
-  </table>
-</div>
+    {{else}}<tr><td colspan="5" class="empty"><div class="empty-state"><span class="stat-icon"><svg class="i i-lg"><use href="/static/icons.svg#archive"/></svg></span><h3>Nicio destinație</h3><p>Adaugă un director local, un bucket S3 sau Google Drive.</p><button type="button" data-open="new-target"><svg><use href="/static/icons.svg#plus"/></svg>Destinație nouă</button></div></td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
 
-<div class="card">
-  <h2>Destinație nouă</h2>
-  <form method="post" action="/backups/targets" class="stack">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <div class="row">
-      <input name="name" placeholder="nume, ex: s3-zilnic" required>
-      <select name="kind">
-        <option value="local">Director local</option>
-        <option value="s3">S3 (AWS, B2, Wasabi, R2, MinIO)</option>
-        <option value="gdrive">Google Drive</option>
-      </select>
-    </div>
-    <div class="row" data-kinds="local"><input name="path" placeholder="/var/backups/hpanel" value="/var/backups/hpanel" size="40"></div>
-    <div class="row" data-kinds="s3">
-      <input name="endpoint" placeholder="s3.eu-central-1.amazonaws.com" size="32">
-      <input name="bucket" placeholder="bucket">
-      <input name="prefix" placeholder="prefix (opțional)">
-      <input name="region" placeholder="regiune (opțional)" size="14">
-      <input name="access_key" placeholder="access key">
-      <input name="secret_key" type="password" placeholder="secret key" autocomplete="off">
-    </div>
-    <div data-kinds="gdrive" class="stack">
-      <input name="folder" placeholder="dosar în Drive, ex: hpanel-backup" size="40">
-      <textarea name="token" class="small" placeholder='rulează pe calculatorul tău: rclone authorize "drive"  — apoi lipește aici JSON-ul afișat'></textarea>
-    </div>
-    <div class="row">
-      <label>Zilnice <input name="keep_daily" value="7" size="3"></label>
-      <label>Săptămânale <input name="keep_weekly" value="4" size="3"></label>
-      <label>Lunare <input name="keep_monthly" value="6" size="3"></label>
-      <button>Adaugă și inițializează</button>
-    </div>
-  </form>
-</div>
-
-<div class="card">
-  <h2>Programare</h2>
-  <form method="post" action="/backups/schedule" class="row">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label>Zilnic la ora <input name="hour" value="{{.Data.Hour}}" size="4"></label>
-    <span class="mute">(0–23, ora serverului; <code>off</code> dezactivează)</span>
-    <button>Salvează</button>
-  </form>
-</div>
-
-<div class="card">
-  <h2>Ultimele rulări</h2>
-  <table>
-    <tr><th>Început</th><th>Destinație</th><th>Site</th><th>Rezultat</th></tr>
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Ultimele rulări</h2></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Început</th><th>Destinație</th><th>Site</th><th>Rezultat</th></tr></thead>
+    <tbody>
     {{range .Data.Runs}}
-    <tr><td class="mute">{{time .StartedAt}}</td><td>{{.TargetName}}</td><td>{{.Site}}</td>
-      <td>{{if .OK}}<span class="badge on">ok</span>{{else if .FinishedAt.IsZero}}<span class="badge">rulează</span>{{else}}<span class="badge">eșuat</span>{{end}} <span class="mute">{{.Message}}</span></td></tr>
-    {{else}}<tr><td colspan="4" class="mute">Nicio rulare încă.</td></tr>{{end}}
-  </table>
-</div>
+    <tr><td class="mute nowrap">{{time .StartedAt}}</td><td>{{.TargetName}}</td><td>{{.Site}}</td>
+      <td>{{if .OK}}<span class="badge on">ok</span>{{else if .FinishedAt.IsZero}}<span class="badge info">rulează</span>{{else}}<span class="badge err">eșuat</span>{{end}} <span class="mute small">{{.Message}}</span></td></tr>
+    {{else}}<tr><td colspan="4" class="empty">Nicio rulare încă.</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+
+<dialog id="new-target" aria-labelledby="new-target-t">
+  <form method="post" action="/backups/targets">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="dialog-head"><h2 id="new-target-t">Destinație nouă</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <label class="field">Nume<input name="name" placeholder="s3-zilnic" required></label>
+      <div class="field"><span>Tip</span>
+        <div class="kinds" role="radiogroup" aria-label="Tip destinație">
+          <label><input type="radio" name="kind" value="local" checked><svg class="i"><use href="/static/icons.svg#hard-drive"/></svg>Local<small>director pe server</small></label>
+          <label><input type="radio" name="kind" value="s3"><svg class="i"><use href="/static/icons.svg#cloud"/></svg>S3<small>AWS, B2, Wasabi, R2, MinIO</small></label>
+          <label><input type="radio" name="kind" value="gdrive"><svg class="i"><use href="/static/icons.svg#cloud"/></svg>Google Drive<small>prin rclone</small></label>
+        </div></div>
+      <div data-kinds="local"><label class="field">Director<input name="path" value="/var/backups/hpanel" class="mono"></label></div>
+      <div class="form-grid" data-kinds="s3">
+        <label class="field span-all">Endpoint<input name="endpoint" placeholder="s3.eu-central-1.amazonaws.com"></label>
+        <label class="field">Bucket<input name="bucket" placeholder="bucket"></label>
+        <label class="field">Prefix <span class="hint">opțional</span><input name="prefix"></label>
+        <label class="field">Regiune <span class="hint">opțional</span><input name="region"></label>
+        <label class="field">Access key<input name="access_key" autocomplete="off"></label>
+        <label class="field span-all">Secret key<input name="secret_key" type="password" autocomplete="off"></label>
+      </div>
+      <div class="stack" data-kinds="gdrive">
+        <label class="field">Dosar în Drive<input name="folder" placeholder="hpanel-backup"></label>
+        <label class="field">Token rclone<textarea name="token" class="small code" placeholder="JSON-ul afișat de comanda de mai jos"></textarea>
+          <span class="hint">Rulează pe calculatorul tău <code>rclone authorize "drive"</code> și lipește aici JSON-ul afișat.</span></label>
+      </div>
+      <div class="form-grid">
+        <label class="field">Zilnice<input name="keep_daily" value="7" inputmode="numeric"></label>
+        <label class="field">Săptămânale<input name="keep_weekly" value="4" inputmode="numeric"></label>
+        <label class="field">Lunare<input name="keep_monthly" value="6" inputmode="numeric"></label>
+      </div>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#plus"/></svg>Adaugă și inițializează</button></div>
+  </form>
+</dialog>
 {{end}}

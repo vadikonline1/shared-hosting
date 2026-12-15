@@ -1,37 +1,40 @@
+{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Backup</span>{{end}}
 {{define "content"}}
 {{$s := .Data.Site}}
-<h1><a href="/sites/{{$s.ID}}">{{$s.Domain}}</a> · backup</h1>
+{{template "siteHead" .}}
+{{template "siteTabs" .}}
 {{range .Data.Snaps}}
-<div class="card">
-  <h2>{{.Target.Name}}</h2>
-  <form method="post" action="/sites/{{$s.ID}}/backups/now" class="inline">
-    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="target" value="{{.Target.ID}}">
-    <button class="ghost">Backup acum</button>
-  </form>
-  {{if .Err}}<div class="flash err">{{.Err}}</div>{{end}}
-  <table>
-    <tr><th>Snapshot</th><th>Data</th><th></th></tr>
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#archive"/></svg>{{.Target.Name}}</h2><p>Snapshot-uri ale acestui site</p></div>
+    <form method="post" action="/sites/{{$s.ID}}/backups/now" class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="target" value="{{.Target.ID}}">
+      <button class="sm"><svg><use href="/static/icons.svg#play"/></svg>Backup acum</button>
+    </form></div>
+  {{if .Err}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.Err}}</div></div>{{end}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Snapshot</th><th>Data</th><th></th></tr></thead>
+    <tbody>
     {{$t := .Target}}
     {{range .List}}
-    <tr><td><code>{{.ShortID}}</code></td><td>{{time .Time}}</td><td>
-      <form method="post" action="/sites/{{$s.ID}}/backups/restore" class="inline">
+    <tr><td><code>{{.ShortID}}</code></td><td>{{time .Time}}</td><td class="actions">
+      <form method="post" action="/sites/{{$s.ID}}/backups/restore" class="inline" data-confirm="Restaurezi snapshot-ul {{.ShortID}} într-un director nou, lângă fișierele curente?">
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="target" value="{{$t.ID}}"><input type="hidden" name="snapshot" value="{{.ID}}">
-        <button class="ghost">Restaurează lângă fișierele curente</button>
+        <button class="ghost sm"><svg><use href="/static/icons.svg#history"/></svg>Restaurează lângă fișierele curente</button>
       </form></td></tr>
-    {{else}}<tr><td colspan="3" class="mute">Niciun snapshot.</td></tr>{{end}}
-  </table>
-</div>
+    {{else}}<tr><td colspan="3" class="empty">Niciun snapshot.</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
 {{else}}
-<div class="card"><p class="mute">Nicio destinație de backup. Adaugă una în <a href="/backups">Backup</a>.</p></div>
+<section class="card"><div class="empty-state"><span class="stat-icon"><svg class="i i-lg"><use href="/static/icons.svg#archive"/></svg></span><h3>Nicio destinație de backup</h3><p>{{if .Admin}}Adaugă una în <a href="/backups">Backup</a>.{{else}}Cere administratorului să configureze backup-ul.{{end}}</p></div></section>
 {{end}}
-<div class="card">
-  <h2>Importă un fișier SQL</h2>
-  <p class="mute">După restaurare, dump-urile sunt în <code>restore-…/…/databases/</code>. Calea e relativă la directorul site-ului.</p>
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#database"/></svg>Importă un fișier SQL</h2><p>După restaurare, dump-urile sunt în <code>restore-…/…/databases/</code>. Calea e relativă la directorul site-ului.</p></div></div>
   <form method="post" action="/sites/{{$s.ID}}/backups/import" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="path" placeholder="restore-20261215-030000/.../databases/{{$s.Slug}}_wp.sql" size="60" required>
-    <select name="db">{{range .Data.DBs}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
-    <button>Importă</button>
+    <input name="path" placeholder="restore-20261215-030000/.../databases/{{$s.Slug}}_wp.sql" size="56" required aria-label="Cale fișier SQL" class="mono">
+    <select name="db" aria-label="Bază de date">{{range .Data.DBs}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+    <button><svg><use href="/static/icons.svg#upload"/></svg>Importă</button>
   </form>
-</div>
+</section>
 {{end}}

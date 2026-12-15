@@ -1,60 +1,68 @@
 {{define "content"}}
-<h1>Setări</h1>
-<div class="card">
-  <h2>Cloudflare</h2>
-  <p class="mute">Token API cu permisiunile <code>Zone:Read</code> și <code>DNS:Edit</code>. Se verifică la salvare. Se folosește pentru DNS automat și pentru SSL prin DNS-01.</p>
-  {{if .Data.CFToken}}<p>Token salvat: <code>{{.Data.CFToken}}</code></p>{{end}}
+<div class="page-head"><div><h1>Setări</h1><p>Integrări, rețea, securitate și actualizări ale panelului.</p></div></div>
+<nav class="tabs" aria-label="Secțiuni setări">
+  <a href="#cloudflare"><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg>Cloudflare</a>
+  <a href="#network"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>Rețea</a>
+  <a href="#captcha"><svg class="i i-sm"><use href="/static/icons.svg#shield-check"/></svg>Captcha</a>
+  {{if .Data.Updates}}<a href="#updates"><svg class="i i-sm"><use href="/static/icons.svg#refresh"/></svg>Actualizări</a>{{end}}
+  <a href="#apps"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicații</a>
+</nav>
+<div class="stack-lg">
+<section class="card" id="cloudflare">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>Cloudflare</h2><p>Token API cu permisiunile <code>Zone:Read</code> și <code>DNS:Edit</code>; se verifică la salvare. Folosit pentru DNS automat și SSL prin DNS-01.</p></div>
+    {{if .Data.CFToken}}<span class="badge on">conectat</span>{{else}}<span class="badge">neconfigurat</span>{{end}}</div>
+  {{if .Data.CFToken}}<p class="small">Token salvat: <code>{{.Data.CFToken}}</code></p>{{end}}
   <form method="post" action="/settings" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="cloudflare">
-    <input name="cf_token" type="password" placeholder="token nou" size="44" autocomplete="off">
+    <input name="cf_token" type="password" placeholder="token nou" size="44" autocomplete="off" aria-label="Token Cloudflare">
     <button>Salvează</button>
-    {{if .Data.CFToken}}<button class="danger" name="remove" value="1">Șterge tokenul</button>{{end}}
+    {{if .Data.CFToken}}<button class="danger-ghost" name="remove" value="1">Șterge tokenul</button>{{end}}
   </form>
-</div>
-<div class="card">
-  <h2>IP public</h2>
-  <p class="mute">Adresa spre care panelul creează înregistrările DNS.</p>
+</section>
+<section class="card" id="network">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>IP public</h2><p>Adresa spre care panelul creează înregistrările DNS.</p></div></div>
   <form method="post" action="/settings" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="ip">
-    <input name="public_ip" value="{{.Data.PublicIP}}" placeholder="203.0.113.10">
+    <input name="public_ip" value="{{.Data.PublicIP}}" placeholder="203.0.113.10" aria-label="IP public" class="mono">
     <button>Salvează</button>
   </form>
-</div>
-<div class="card" id="captcha">
-  <h2>Captcha la autentificare</h2>
-  <p class="mute">Cloudflare Turnstile sau Google reCAPTCHA v2 (căsuța „Nu sunt robot”). Cheile pot veni și din <code>/etc/hpanel/hpanel.env</code> (<code>TURNSTILE_SITE_KEY</code>, <code>TURNSTILE_SECRET</code>, <code>RECAPTCHA_SITE_KEY</code>, <code>RECAPTCHA_SECRET</code>); cele salvate aici au prioritate.
-  Acum: {{if .Data.Captcha.On}}<span class="badge on">{{.Data.Captcha.Kind}}</span>{{else}}<span class="badge">oprit</span>{{end}}.
-  Dacă rămâi blocat: <code>sudo -u hpanel /opt/hpanel/bin/hpanel captcha-off</code>.</p>
+</section>
+<section class="card" id="captcha">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Captcha la autentificare</h2><p>Cloudflare Turnstile sau Google reCAPTCHA v2 (căsuța „Nu sunt robot”).</p></div>
+    {{if .Data.Captcha.On}}<span class="badge on">{{.Data.Captcha.Kind}}</span>{{else}}<span class="badge">oprit</span>{{end}}</div>
   <form method="post" action="/settings" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="captcha">
-    <label>Furnizor
+    <label class="field">Furnizor
       <select name="provider">
         <option value="" {{if eq .Data.CaptchaProvider ""}}selected{{end}}>automat (cel care are chei, întâi Turnstile)</option>
         <option value="turnstile" {{if eq .Data.CaptchaProvider "turnstile"}}selected{{end}}>Cloudflare Turnstile</option>
         <option value="recaptcha" {{if eq .Data.CaptchaProvider "recaptcha"}}selected{{end}}>Google reCAPTCHA v2</option>
         <option value="off" {{if eq .Data.CaptchaProvider "off"}}selected{{end}}>oprit</option>
       </select></label>
-    <div class="row">
-      <input name="turnstile_site_key" value="{{.Data.TSSite}}" placeholder="TURNSTILE_SITE_KEY" size="34" autocomplete="off">
-      <input name="turnstile_secret" type="password" placeholder="{{if .Data.TSSecret}}TURNSTILE_SECRET salvat (gol = neschimbat){{else}}TURNSTILE_SECRET{{end}}" size="34" autocomplete="off">
+    <div class="form-grid">
+      <label class="field">Turnstile site key<input name="turnstile_site_key" value="{{.Data.TSSite}}" placeholder="TURNSTILE_SITE_KEY" autocomplete="off" class="mono"></label>
+      <label class="field">Turnstile secret<input name="turnstile_secret" type="password" placeholder="{{if .Data.TSSecret}}salvat (gol = neschimbat){{else}}TURNSTILE_SECRET{{end}}" autocomplete="off"></label>
+      <label class="field">reCAPTCHA site key<input name="recaptcha_site_key" value="{{.Data.RCSite}}" placeholder="RECAPTCHA_SITE_KEY" autocomplete="off" class="mono"></label>
+      <label class="field">reCAPTCHA secret<input name="recaptcha_secret" type="password" placeholder="{{if .Data.RCSecret}}salvat (gol = neschimbat){{else}}RECAPTCHA_SECRET{{end}}" autocomplete="off"></label>
     </div>
-    <div class="row">
-      <input name="recaptcha_site_key" value="{{.Data.RCSite}}" placeholder="RECAPTCHA_SITE_KEY" size="34" autocomplete="off">
-      <input name="recaptcha_secret" type="password" placeholder="{{if .Data.RCSecret}}RECAPTCHA_SECRET salvat (gol = neschimbat){{else}}RECAPTCHA_SECRET{{end}}" size="34" autocomplete="off">
-    </div>
-    <div><button>Salvează</button></div>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Cheile pot veni și din <code>/etc/hpanel/hpanel.env</code> (<code>TURNSTILE_SITE_KEY</code>, <code>TURNSTILE_SECRET</code>, <code>RECAPTCHA_SITE_KEY</code>, <code>RECAPTCHA_SECRET</code>); cele salvate aici au prioritate. Dacă rămâi blocat: <code>sudo -u hpanel /opt/hpanel/bin/hpanel captcha-off</code>.</span></p>
+    <div class="form-actions"><button>Salvează</button></div>
   </form>
-</div>
-{{if .Data.Updates}}<div class="card">
-  <h2>Actualizări</h2>
-  {{with .Data.Update}}<p>Ultima verificare: {{.checked}} · versiune <code>{{.commit}}</code> ·
-    {{if eq .result "ok"}}<span class="badge on">ok</span>{{else if eq .result "rolled_back"}}<span class="badge">revenit</span>{{else}}<span class="badge">eșuat</span>{{end}}<br>
-    <span class="mute">{{.message}}</span></p>{{end}}
-  <p class="mute">Serverul verifică ramura <code>main</code> la fiecare oră și rulează din nou installerul când apare o versiune nouă. Dacă panelul nu pornește după actualizare, revine automat la versiunea anterioară. Log: <code>/var/log/hpanel-update.log</code>. Oprire: <code>systemctl disable --now hpanel-update.timer</code>.</p>
-  <form method="post" action="/settings/update"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Verifică acum</button></form>
-</div>{{end}}
-<div class="card">
-  <h2>Aplicații</h2>
-  <p>{{if .Data.AppsEnabled}}Docker rootless este activ: site-urile Node.js și Docker rulează ca utilizatorul <code>hpapps</code>, fără root.{{else}}Docker nu este configurat pe acest server (reinstalează fără <code>--no-docker</code>).{{end}}</p>
+</section>
+{{if .Data.Updates}}<section class="card" id="updates">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#refresh"/></svg>Actualizări</h2><p>Serverul verifică ramura <code>main</code> la fiecare oră și reinstalează când apare o versiune nouă; dacă panelul nu pornește, revine automat.</p></div>
+    {{with .Data.Update}}{{if eq .result "ok"}}<span class="badge on">ok</span>{{else if eq .result "rolled_back"}}<span class="badge warn">revenit</span>{{else if .result}}<span class="badge err">eșuat</span>{{end}}{{end}}</div>
+  {{with .Data.Update}}<dl class="kv">
+    <dt>Ultima verificare</dt><dd>{{.checked}}</dd>
+    <dt>Versiune</dt><dd><code>{{.commit}}</code></dd>
+    {{if .message}}<dt>Mesaj</dt><dd class="mute">{{.message}}</dd>{{end}}
+  </dl>{{end}}
+  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Log: <code>/var/log/hpanel-update.log</code>. Oprire: <code>systemctl disable --now hpanel-update.timer</code>.</span></p>
+  <form method="post" action="/settings/update"><input type="hidden" name="csrf" value="{{.CSRF}}"><button><svg><use href="/static/icons.svg#refresh"/></svg>Verifică acum</button></form>
+</section>{{end}}
+<section class="card" id="apps">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#box"/></svg>Aplicații</h2>{{if .Data.AppsEnabled}}<span class="badge on">Docker rootless</span>{{else}}<span class="badge">indisponibil</span>{{end}}</div>
+  <p>{{if .Data.AppsEnabled}}Site-urile Node.js și Docker rulează ca utilizatorul <code>hpapps</code>, fără root.{{else}}Docker nu este configurat pe acest server (reinstalează fără <code>--no-docker</code>).{{end}}</p>
+</section>
 </div>
 {{end}}

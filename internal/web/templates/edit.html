@@ -1,12 +1,19 @@
+{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><a href="/sites/{{.Data.Site.ID}}/files?p={{parent .Data.Path}}">Fișiere</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>{{.Data.Path}}</span>{{end}}
 {{define "content"}}
 {{$s := .Data.Site}}
-<h1><a href="/sites/{{$s.ID}}/files?p={{parent .Data.Path}}">{{$s.Domain}}</a> · {{.Data.Path}}</h1>
-<div class="card">
-  <form method="post" action="/sites/{{$s.ID}}/files/save">
+<form method="post" action="/sites/{{$s.ID}}/files/save">
+  <div class="page-head">
+    <div><h1 class="mono">{{.Data.Path}}</h1><p>{{$s.Domain}}</p></div>
+    <div class="actions">
+      <a class="btn ghost" href="/sites/{{$s.ID}}/files?p={{parent .Data.Path}}"><svg><use href="/static/icons.svg#arrow-left"/></svg>Înapoi</a>
+      <a class="btn ghost" href="/sites/{{$s.ID}}/files/download?p={{.Data.Path}}"><svg><use href="/static/icons.svg#download"/></svg>Descarcă</a>
+      <button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button>
+    </div>
+  </div>
+  <div class="card">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="path" value="{{.Data.Path}}">
-    <textarea name="content" spellcheck="false">{{.Data.Text}}</textarea>
-    <p><button>Salvează</button> <a href="/sites/{{$s.ID}}/files/download?p={{.Data.Path}}">descarcă</a></p>
-  </form>
-</div>
+    <textarea name="content" class="editor" spellcheck="false" aria-label="Conținut {{.Data.Path}}">{{.Data.Text}}</textarea>
+  </div>
+</form>
 {{end}}

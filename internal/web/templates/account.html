@@ -1,41 +1,45 @@
 {{define "content"}}
 {{$u := .Data.U}}
-<h1>Contul meu: {{$u.Name}}</h1>
-<div class="card">
-  <h2>Parolă</h2>
-  <form method="post" action="/account/password" class="row">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="current" type="password" placeholder="parola actuală" autocomplete="current-password" required>
-    <input name="new" type="password" placeholder="parola nouă (min. 10)" autocomplete="new-password" required>
-    <button>Schimbă parola</button>
-  </form>
+<div class="page-head">
+  <div class="title-row"><span class="avatar site-icon">{{initial $u.Name}}</span><div><h1>{{$u.Name}}</h1><p>Contul meu · {{if .Admin}}administrator{{else}}client{{end}}</p></div></div>
 </div>
-<div class="card" id="2fa">
-  <h2>Autentificare în doi pași (TOTP)</h2>
+<div class="grid grid-2">
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#key"/></svg>Parolă</h2></div>
+  <form method="post" action="/account/password" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="field">Parola actuală<input name="current" type="password" autocomplete="current-password" required></label>
+    <label class="field">Parola nouă<input name="new" type="password" autocomplete="new-password" required><span class="hint">Minimum 10 caractere.</span></label>
+    <div class="form-actions"><button>Schimbă parola</button></div>
+  </form>
+</section>
+<section class="card" id="2fa">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#smartphone"/></svg>Autentificare în doi pași</h2>{{if $u.TOTPSecret}}<span class="badge on">activă</span>{{else}}<span class="badge warn">inactivă</span>{{end}}</div>
   {{if .Data.RecoveryCodes}}
-  <p><strong>Coduri de rezervă</strong> (fiecare merge o singură dată, dacă pierzi telefonul). Nu vor mai fi afișate:</p>
-  <pre>{{range .Data.RecoveryCodes}}{{.}}
-{{end}}</pre>
+  <div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><strong>Coduri de rezervă</strong>: fiecare merge o singură dată, dacă pierzi telefonul. Nu vor mai fi afișate.</div></div>
+  <div class="codes"><pre>{{range .Data.RecoveryCodes}}{{.}}
+{{end}}</pre></div>
   {{end}}
   {{if $u.TOTPSecret}}
-  <p><span class="badge on">activă</span> Coduri de rezervă rămase: {{.Data.RecoveryLeft}}.</p>
+  <p>La autentificare se cere un cod din aplicație. Coduri de rezervă rămase: <strong>{{.Data.RecoveryLeft}}</strong>.</p>
   <form method="post" action="/account/totp-disable" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="current" type="password" placeholder="parola actuală" autocomplete="current-password" required>
+    <input name="current" type="password" placeholder="parola actuală" autocomplete="current-password" required aria-label="Parola actuală">
     <button class="danger">Dezactivează</button>
   </form>
   {{else if $u.TOTPPending}}
   <p>Scanează codul cu Google Authenticator, Aegis, 1Password sau altă aplicație TOTP, apoi introdu codul afișat.</p>
-  <p><img src="/account/totp.png" alt="cod QR" width="246"></p>
-  <p class="mute">Sau introdu manual cheia: <code>{{$u.TOTPPending}}</code></p>
+  <p><img src="/account/totp.png" alt="cod QR pentru aplicația de autentificare" width="200" height="200" class="qr"></p>
+  <p class="small mute">Sau introdu manual cheia: <code>{{$u.TOTPPending}}</code></p>
   <form method="post" action="/account/totp-confirm" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="code" placeholder="cod din aplicație" inputmode="numeric" autocomplete="one-time-code" required>
+    <input name="code" placeholder="123456" inputmode="numeric" autocomplete="one-time-code" required aria-label="Cod din aplicație" class="mono" size="10">
     <button>Confirmă și activează</button>
   </form>
   {{else}}
-  <p class="mute">La autentificare se cere, pe lângă parolă, un cod din aplicația de pe telefon.</p>
-  <form method="post" action="/account/totp-start"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Configurează</button></form>
+  <p class="mute">Pe lângă parolă, la autentificare se cere un cod din aplicația de pe telefon. Recomandat pentru toți administratorii.</p>
+  <form method="post" action="/account/totp-start"><input type="hidden" name="csrf" value="{{.CSRF}}"><button><svg><use href="/static/icons.svg#shield-check"/></svg>Configurează</button></form>
   {{end}}
+</section>
 </div>
 {{end}}

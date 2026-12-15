@@ -1,50 +1,74 @@
+{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Fișiere</span>{{end}}
 {{define "content"}}
 {{$s := .Data.Site}}{{$dir := .Data.Dir}}
-<h1><a href="/sites/{{$s.ID}}">{{$s.Domain}}</a> · fișiere</h1>
-<div class="card">
-  <p class="crumbs"><a href="/sites/{{$s.ID}}/files">/</a>{{if ne $dir "."}} {{$dir}} · <a href="/sites/{{$s.ID}}/files?p={{parent $dir}}">↑ sus</a>{{end}}</p>
-  <div class="row">
-    <form method="post" action="/sites/{{$s.ID}}/files/upload" enctype="multipart/form-data" class="row">
-      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
-      <input type="file" name="file" multiple required><button>Încarcă</button>
-    </form>
-    <form method="post" action="/sites/{{$s.ID}}/files/mkdir" class="row">
-      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
-      <input name="name" placeholder="director nou" required><button class="ghost">Creează director</button>
-    </form>
-    <form method="post" action="/sites/{{$s.ID}}/files/newfile" class="row">
-      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
-      <input name="name" placeholder="fisier.php" required><button class="ghost">Fișier nou</button>
-    </form>
+{{template "siteHead" .}}
+{{template "siteTabs" .}}
+<section class="card">
+  <div class="toolbar">
+    <nav class="path" aria-label="Cale"><a href="/sites/{{$s.ID}}/files"><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg> {{$s.Domain}}</a>{{if ne $dir "."}}<span>/</span><span>{{$dir}}</span>{{end}}</nav>
+    <div class="row push">
+      {{if ne $dir "."}}<a class="btn ghost sm" href="/sites/{{$s.ID}}/files?p={{parent $dir}}"><svg><use href="/static/icons.svg#arrow-up"/></svg>Sus</a>{{end}}
+      <button type="button" class="ghost sm" data-open="fm-mkdir"><svg><use href="/static/icons.svg#folder"/></svg>Director nou</button>
+      <button type="button" class="ghost sm" data-open="fm-newfile"><svg><use href="/static/icons.svg#file"/></svg>Fișier nou</button>
+      <button type="button" class="sm" data-open="fm-upload"><svg><use href="/static/icons.svg#upload"/></svg>Încarcă</button>
+    </div>
   </div>
-</div>
-<div class="card">
-  <table>
-    <tr><th>Nume</th><th>Mărime</th><th>Permisiuni</th><th>Modificat</th><th>Acțiuni</th></tr>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Nume</th><th>Mărime</th><th>Permisiuni</th><th class="hide-sm">Modificat</th><th></th></tr></thead>
+    <tbody>
     {{range .Data.Entries}}
     <tr>
-      <td>{{if .IsDir}}📁 <a href="/sites/{{$s.ID}}/files?p={{.Path}}">{{.Name}}</a>{{else}}<a href="/sites/{{$s.ID}}/files/edit?p={{.Path}}">{{.Name}}</a>{{end}}{{if .IsLink}} <span class="mute">↪</span>{{end}}</td>
-      <td class="mute">{{if not .IsDir}}{{size .Size}}{{end}}</td>
+      <td><span class="fm-name">{{if .IsDir}}<svg class="i dir"><use href="/static/icons.svg#folder"/></svg><a href="/sites/{{$s.ID}}/files?p={{.Path}}">{{.Name}}</a>{{else}}<svg class="i"><use href="/static/icons.svg#file"/></svg><a href="/sites/{{$s.ID}}/files/edit?p={{.Path}}">{{.Name}}</a>{{end}}{{if .IsLink}} <span class="mute" title="link simbolic">↪</span>{{end}}</span></td>
+      <td class="mute nowrap">{{if not .IsDir}}{{size .Size}}{{else}}—{{end}}</td>
       <td>
-        <form method="post" action="/sites/{{$s.ID}}/files/chmod" class="inline">
+        <form method="post" action="/sites/{{$s.ID}}/files/chmod" class="inline-form">
           <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}"><input type="hidden" name="path" value="{{.Path}}">
-          <input name="mode" value="{{mode .Mode}}" size="4">
+          <input name="mode" value="{{mode .Mode}}" class="perm" aria-label="Permisiuni {{.Name}}" title="Enter pentru a aplica">
         </form>
       </td>
-      <td class="mute">{{time .ModTime}}</td>
-      <td class="row">
-        {{if not .IsDir}}<a href="/sites/{{$s.ID}}/files/download?p={{.Path}}">descarcă</a>{{end}}
-        <form method="post" action="/sites/{{$s.ID}}/files/rename" class="inline">
+      <td class="mute nowrap hide-sm">{{time .ModTime}}</td>
+      <td class="actions">
+        {{if not .IsDir}}<a class="btn ghost sm icon" href="/sites/{{$s.ID}}/files/download?p={{.Path}}" aria-label="Descarcă {{.Name}}" title="Descarcă"><svg><use href="/static/icons.svg#download"/></svg></a>{{end}}
+        <details class="more"><summary class="btn ghost sm icon" aria-label="Redenumește {{.Name}}" title="Redenumește"><svg><use href="/static/icons.svg#pencil"/></svg></summary>
+          <div class="pop"><form method="post" action="/sites/{{$s.ID}}/files/rename" class="stack">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}"><input type="hidden" name="path" value="{{.Path}}">
+            <label class="field">Nume nou<input name="name" value="{{.Name}}"></label>
+            <div class="form-actions"><button>Redenumește</button></div>
+          </form></div>
+        </details>
+        <form method="post" action="/sites/{{$s.ID}}/files/delete" class="inline" data-confirm="Ștergi {{.Name}}{{if .IsDir}} cu tot conținutul{{end}}?">
           <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}"><input type="hidden" name="path" value="{{.Path}}">
-          <input name="name" value="{{.Name}}" size="12"><button class="ghost">Redenumește</button>
-        </form>
-        <form method="post" action="/sites/{{$s.ID}}/files/delete" class="inline">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}"><input type="hidden" name="path" value="{{.Path}}">
-          <button class="danger">Șterge</button>
+          <button class="danger-ghost sm icon" aria-label="Șterge {{.Name}}" title="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></button>
         </form>
       </td>
     </tr>
-    {{else}}<tr><td colspan="5" class="mute">Director gol.</td></tr>{{end}}
-  </table>
-</div>
+    {{else}}<tr><td colspan="5" class="empty">Director gol.</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+
+<dialog id="fm-upload" aria-labelledby="fm-upload-t">
+  <form method="post" action="/sites/{{$s.ID}}/files/upload" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
+    <div class="dialog-head"><h2 id="fm-upload-t">Încarcă fișiere</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack"><label class="field">În <code>{{if eq $dir "."}}/{{else}}{{$dir}}{{end}}</code><input type="file" name="file" multiple required></label></div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#upload"/></svg>Încarcă</button></div>
+  </form>
+</dialog>
+<dialog id="fm-mkdir" aria-labelledby="fm-mkdir-t">
+  <form method="post" action="/sites/{{$s.ID}}/files/mkdir">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
+    <div class="dialog-head"><h2 id="fm-mkdir-t">Director nou</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body"><label class="field">Nume<input name="name" placeholder="imagini" required></label></div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button>Creează director</button></div>
+  </form>
+</dialog>
+<dialog id="fm-newfile" aria-labelledby="fm-newfile-t">
+  <form method="post" action="/sites/{{$s.ID}}/files/newfile">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
+    <div class="dialog-head"><h2 id="fm-newfile-t">Fișier nou</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body"><label class="field">Nume<input name="name" placeholder="index.php" required></label></div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button>Creează fișier</button></div>
+  </form>
+</dialog>
 {{end}}

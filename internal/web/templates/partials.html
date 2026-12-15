@@ -1,0 +1,115 @@
+{{/* Shared pieces used by several pages. */}}
+
+{{define "kind"}}{{if eq .Kind "php"}}PHP {{.PHPVersion}}{{else if eq .Kind "node"}}Node.js{{else if eq .Kind "docker"}}Docker{{else if eq .Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}{{end}}
+
+{{define "kindicon"}}{{if eq .Kind "php"}}code{{else if eq .Kind "node"}}box{{else if eq .Kind "docker"}}layers{{else if eq .Kind "proxy"}}link-2{{else}}file-text{{end}}{{end}}
+
+{{define "sitesTable"}}
+<div class="table-wrap">
+<table id="sites-table">
+  <thead><tr><th>Domeniu</th><th>Tip</th><th>SSL</th><th class="hide-sm">DNS</th><th class="hide-sm">Creat</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data.Sites}}
+  <tr data-row>
+    <td><a class="cell-main" href="/sites/{{.ID}}"><svg class="i"><use href="/static/icons.svg#globe"/></svg><span>{{.Domain}}{{if .IsProxied}}{{if .Upstream}}<span class="cell-sub"> → {{.Upstream}}</span>{{else if .Image}}<span class="cell-sub"> · {{.Image}}</span>{{end}}{{end}}</span></a></td>
+    <td><span class="tag">{{template "kind" .}}</span></td>
+    <td>{{if .SSL}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
+    <td class="hide-sm">{{if .CFZone}}<span class="badge info">Cloudflare{{if .CFProxied}} · proxy{{end}}</span>{{else}}<span class="mute small">manual</span>{{end}}</td>
+    <td class="hide-sm mute nowrap">{{time .CreatedAt}}</td>
+    <td class="actions"><a class="btn ghost sm" href="/sites/{{.ID}}">Administrează<svg><use href="/static/icons.svg#chevron-right"/></svg></a></td>
+  </tr>
+  {{end}}
+  <tr data-none {{if .Data.Sites}}hidden{{end}}><td colspan="6" class="empty">
+    {{if .Data.Sites}}Niciun site nu se potrivește căutării.{{else}}
+    <div class="empty-state"><span class="stat-icon green"><svg class="i i-lg"><use href="/static/icons.svg#globe"/></svg></span>
+      <h3>{{if .Admin}}Niciun site încă{{else}}Niciun site atribuit contului tău{{end}}</h3>
+      {{if .Admin}}<p>Creează primul site: PHP, HTML static, Node.js, Docker sau reverse proxy.</p>
+      <button type="button" data-open="new-site"><svg><use href="/static/icons.svg#plus"/></svg>Site nou</button>{{end}}
+    </div>{{end}}
+  </td></tr>
+  </tbody>
+</table>
+</div>
+{{end}}
+
+{{define "newSiteDialog"}}
+{{if .Admin}}
+<dialog id="new-site" aria-labelledby="new-site-title">
+  <form method="post" action="/sites">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="dialog-head"><h2 id="new-site-title">Site nou</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <label class="field">Domeniu
+        <input name="domain" placeholder="exemplu.ro" required autocomplete="off" spellcheck="false">
+        <span class="hint">Se creează automat și www.&lt;domeniu&gt;.</span></label>
+      <div class="field"><span>Tip</span>
+        <div class="kinds" role="radiogroup" aria-label="Tipul site-ului">
+          <label><input type="radio" name="kind" value="php" checked><svg class="i"><use href="/static/icons.svg#code"/></svg>PHP<small>{{.Data.PHP}} · LSAPI</small></label>
+          <label><input type="radio" name="kind" value="static"><svg class="i"><use href="/static/icons.svg#file-text"/></svg>HTML<small>static</small></label>
+          {{if .Apps}}<label><input type="radio" name="kind" value="node"><svg class="i"><use href="/static/icons.svg#box"/></svg>Node.js<small>container</small></label>
+          <label><input type="radio" name="kind" value="docker"><svg class="i"><use href="/static/icons.svg#layers"/></svg>Docker<small>orice imagine</small></label>{{end}}
+          <label><input type="radio" name="kind" value="proxy"><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Proxy<small>upstream</small></label>
+        </div>
+      </div>
+      <div class="form-grid" data-kinds="node">
+        <label class="field">Versiune Node.js <select name="node_version">{{range .Data.NodeVersions}}<option>{{.}}</option>{{end}}</select></label>
+        <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Fișierele aplicației merg în <code>app/</code>; aplicația ascultă pe <code>$PORT</code>.</span></p>
+      </div>
+      <div class="form-grid" data-kinds="docker">
+        <label class="field span-all">Imagine <input name="image" placeholder="ghcr.io/org/app:1.0"></label>
+        <label class="field">Port în container <input name="container_port" placeholder="8080" inputmode="numeric"></label>
+        <label class="field">Montează data/ în <input name="mount_path" placeholder="/data"></label>
+      </div>
+      <div class="stack" data-kinds="node docker">
+        <label class="field">Comandă <span class="hint">opțional</span><input name="cmd" placeholder="npm start"></label>
+        <label class="field">Variabile de mediu <textarea name="env" class="small code" placeholder="CHEIE=valoare (câte una pe linie)"></textarea></label>
+      </div>
+      <div data-kinds="proxy">
+        <label class="field">Upstream <input name="upstream" placeholder="127.0.0.1:3000"></label>
+      </div>
+      <div class="stack">
+        <label class="check"><input type="checkbox" name="panel_alias" value="1" checked> Panel la panel.&lt;domeniu&gt; și admin.&lt;domeniu&gt;</label>
+        {{if .Data.CFReady}}
+        <label class="check"><input type="checkbox" name="cloudflare" value="1" checked> Creează înregistrările DNS în Cloudflare</label>
+        <label class="check"><input type="checkbox" name="cf_proxied" value="1"> Proxy Cloudflare (nor portocaliu)</label>
+        {{else}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg><span>Pentru DNS automat adaugă un token Cloudflare în <a href="/settings">Setări</a>.</span></p>{{end}}
+      </div>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#plus"/></svg>Creează site</button></div>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{/* Site header + tabs. Call with the page and the active tab name. */}}
+{{define "siteHead"}}
+{{$s := .Data.Site}}
+<div class="page-head">
+  <div class="title-row">
+    <span class="site-icon"><svg class="i i-lg"><use href="/static/icons.svg#{{template "kindicon" $s}}"/></svg></span>
+    <div>
+      <h1>{{$s.Domain}}</h1>
+      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if $s.SSL}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}</p>
+    </div>
+  </div>
+  <div class="actions"><a class="btn ghost" href="https://{{$s.Domain}}" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#external"/></svg>Deschide site-ul</a></div>
+</div>
+{{end}}
+
+{{define "siteTabs"}}
+{{$id := .Data.Site.ID}}
+<nav class="tabs" aria-label="Secțiuni site">
+  <a href="/sites/{{$id}}#overview"><svg class="i i-sm"><use href="/static/icons.svg#dashboard"/></svg>Prezentare</a>
+  {{if or .Data.Site.IsApp (eq .Data.Site.Kind "proxy")}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
+  <a href="/sites/{{$id}}/files"{{if hasPrefix .Path (printf "/sites/%d/files" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
+  <a href="/sites/{{$id}}#db"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg>Baze de date</a>
+  <a href="/sites/{{$id}}#mail"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg>E-mail</a>
+  <a href="/sites/{{$id}}#cron"><svg class="i i-sm"><use href="/static/icons.svg#clock"/></svg>Cron</a>
+  <a href="/sites/{{$id}}#sftp"><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>SFTP</a>
+  <a href="/sites/{{$id}}/logs"{{if eq .Path (printf "/sites/%d/logs" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
+  <a href="/sites/{{$id}}/backups"{{if eq .Path (printf "/sites/%d/backups" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#archive"/></svg>Backup</a>
+  {{if .Admin}}<a href="/sites/{{$id}}#danger"><svg class="i i-sm"><use href="/static/icons.svg#trash"/></svg>Ștergere</a>{{end}}
+</nav>
+{{end}}
+
+{{define "siteCrumbs"}}<a href="/">hpanel</a><svg><use href="/static/icons.svg#chevron-right"/></svg><a href="/sites">Site-uri</a><svg><use href="/static/icons.svg#chevron-right"/></svg>{{end}}
