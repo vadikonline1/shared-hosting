@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/captcha"
@@ -229,7 +230,35 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		"Captcha": s.captcha(), "CaptchaProvider": st("captcha_provider"),
 		"TSSite": st("turnstile_site_key"), "TSSecret": st("turnstile_secret") != "",
 		"RCSite": st("recaptcha_site_key"), "RCSecret": st("recaptcha_secret") != "",
+		"Updates": s.UpdateTrigger != "", "Update": s.updateStatus(),
 	}, "", "")
+}
+
+// updateStatus reads the key=value file install/update.sh writes.
+func (s *Server) updateStatus() map[string]string {
+	out := map[string]string{}
+	b, err := os.ReadFile(s.UpdateStatus)
+	if err != nil || s.UpdateStatus == "" {
+		return out
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if k, v, ok := strings.Cut(l, "="); ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// checkUpdate asks systemd (hpanel-update.path) for an update check. The
+// panel only touches a file: what runs as root is fixed.
+func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
+	var err error
+	if s.UpdateTrigger == "" {
+		err = fmt.Errorf("actualizarea automată nu e configurată")
+	} else {
+		err = os.WriteFile(s.UpdateTrigger, []byte(time.Now().UTC().Format(time.RFC3339Nano)+"\n"), 0o640)
+	}
+	back(w, r, "/settings", err, "Verificare pornită: dacă există o versiune nouă în main, se instalează în câteva minute")
 }
 
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {

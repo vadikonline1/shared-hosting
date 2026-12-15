@@ -10,7 +10,11 @@
 #
 #   sudo ./install/install.sh --hostname panel.example.com --email you@example.com \
 #        [--ssh-port 22] [--sftp-port 2222] [--open-ports 8080] [--no-docker] [--no-mail]
-#        [--firewall auto|nftables|firewalld|none]
+#        [--firewall auto|nftables|firewalld|none] [--no-auto-update] [--update-repo URL]
+#
+# Auto-update (default on): a root-owned clone in /opt/hpanel/src is checked
+# hourly; when main moves, this installer is re-run with the same arguments
+# (install/update.sh, rollback to the previous commit on failure).
 #
 # --no-mail keeps Exim as a local-only SMTP (notifications, PHP mail()) and
 # installs no mailboxes server.
@@ -24,6 +28,8 @@ OPEN_PORTS=""
 WITH_DOCKER=1
 WITH_MAIL=1
 FIREWALL=auto
+AUTO_UPDATE=1
+UPDATE_REPO=""
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 while [[ $# -gt 0 ]]; do
@@ -36,6 +42,8 @@ while [[ $# -gt 0 ]]; do
     --no-docker) WITH_DOCKER=0; shift ;;
     --no-mail) WITH_MAIL=0; shift ;;
     --firewall) FIREWALL="$2"; shift 2 ;;
+    --no-auto-update) AUTO_UPDATE=0; shift ;;
+    --update-repo) UPDATE_REPO="$2"; shift 2 ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
 done
@@ -77,6 +85,7 @@ OLS_CONF="$DATA_DIR/ols"
 SSL_DIR="$DATA_DIR/ssl"
 ETC=/etc/hpanel
 BIN_DIR=/opt/hpanel/bin
+SRC_DIR=/opt/hpanel/src
 MAIL_DIR=/var/lib/hpanel-mail
 VMAIL_DIR=/var/vmail
 
@@ -438,6 +447,51 @@ if [[ $WITH_DOCKER == 1 ]]; then
   [[ -S $DOCKER_SOCK ]] || warn "Docker rootless nu a pornit: journalctl -u hpapps-docker"
 fi
 
+# ------------------------------------------------------------- auto-update
+log "Actualizare automată"
+# Arguments for re-runs by install/update.sh (root only).
+UPD_ARGS=(--hostname "$HOSTNAME_PANEL" --email "$EMAIL" --sftp-port "$SFTP_PORT" --firewall "$FIREWALL")
+[[ -n "$SSH_PORT" ]] && UPD_ARGS+=(--ssh-port "$SSH_PORT")
+[[ -n "$OPEN_PORTS" ]] && UPD_ARGS+=(--open-ports "$OPEN_PORTS")
+[[ $WITH_DOCKER == 0 ]] && UPD_ARGS+=(--no-docker)
+[[ $WITH_MAIL == 0 ]] && UPD_ARGS+=(--no-mail)
+[[ $AUTO_UPDATE == 0 ]] && UPD_ARGS+=(--no-auto-update)
+[[ -n "$UPDATE_REPO" ]] && UPD_ARGS+=(--update-repo "$UPDATE_REPO")
+( umask 077; printf 'ARGS=(%s)\n' "$(printf '%q ' "${UPD_ARGS[@]}")" > "$ETC/install.args" )
+chown root:root "$ETC/install.args"; chmod 0600 "$ETC/install.args"
+
+# Root-owned source clone the updater builds from (hpanel cannot write it).
+if [[ "$REPO_DIR" != "$SRC_DIR" ]]; then
+  URL="$UPDATE_REPO"
+  [[ -z "$URL" ]] && URL="$(git -C "$REPO_DIR" remote get-url origin 2>/dev/null || true)"
+  [[ -z "$URL" ]] && URL="https://github.com/vadikonline1/shared-hosting"
+  install -d -o root -g root -m 0755 "$(dirname "$SRC_DIR")"
+  if [[ -d "$SRC_DIR/.git" ]]; then
+    git -C "$SRC_DIR" remote set-url origin "$URL"
+  else
+    rm -rf "$SRC_DIR"
+    git clone -q --branch main "$URL" "$SRC_DIR" || warn "nu am putut clona $URL: actualizarea automată nu va merge"
+  fi
+  # Start from the commit being installed, so the first check sees what is new.
+  HEAD_NOW="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || true)"
+  if [[ -n "$HEAD_NOW" && -d "$SRC_DIR/.git" ]] && git -C "$SRC_DIR" cat-file -e "$HEAD_NOW^{commit}" 2>/dev/null; then
+    git -C "$SRC_DIR" reset -q --hard "$HEAD_NOW"
+  fi
+  chown -R root:root "$SRC_DIR" 2>/dev/null || true
+  chmod -R go-w "$SRC_DIR" 2>/dev/null || true
+fi
+touch "$DATA_DIR/run/update-trigger"; chown "$PANEL_USER:$PANEL_USER" "$DATA_DIR/run/update-trigger"
+install -m 0644 "$REPO_DIR"/install/systemd/hpanel-update.service "$REPO_DIR"/install/systemd/hpanel-update.timer \
+  "$REPO_DIR"/install/systemd/hpanel-update.path /etc/systemd/system/
+systemctl daemon-reload
+if [[ $AUTO_UPDATE == 1 && -x "$SRC_DIR/install/update.sh" ]]; then
+  systemctl enable --now hpanel-update.timer hpanel-update.path
+  echo "verificare la fiecare oră din $(git -C "$SRC_DIR" remote get-url origin) (main)"
+else
+  systemctl disable --now hpanel-update.timer hpanel-update.path 2>/dev/null || true
+  echo "dezactivată"
+fi
+
 # SELinux (Rocky/RHEL): OLS and the panel run unconfined; site files only
 # need the default home/var labels. Allow OLS to reach app upstreams.
 if command -v getenforce >/dev/null && [[ "$(getenforce)" != Disabled ]]; then
@@ -475,6 +529,7 @@ cat <<DONE
  PHP:        $PHP_VERSION (implicit pentru site-uri noi)
  Firewall:   $FIREWALL ($FW_PORTS)
  SFTP:       port $SFTP_PORT (conturi create din panel, per site)
+ Actualizare: $( [[ $AUTO_UPDATE == 1 ]] && echo "automată din main, la fiecare oră (log: /var/log/hpanel-update.log)" || echo "dezactivată (--no-auto-update)" )
  E-mail:     $( [[ $WITH_MAIL == 1 ]] && echo "IMAP 993, POP3 995, SMTP 587/465 la $HOSTNAME_PANEL (activare per site din panel)" || echo "doar SMTP local (--no-mail)" )
              Setează PTR (reverse DNS) pentru IP-ul serverului la $HOSTNAME_PANEL.
 

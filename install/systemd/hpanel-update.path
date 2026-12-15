@@ -1,0 +1,10 @@
+# The panel writes this file (Settings -> "Verifică acum") to ask for a check.
+[Unit]
+Description=hpanel update check requested by the panel
+
+[Path]
+PathModified=/var/lib/hpanel/run/update-trigger
+Unit=hpanel-update.service
+
+[Install]
+WantedBy=multi-user.target

@@ -45,6 +45,14 @@
     <div><button>Salvează</button></div>
   </form>
 </div>
+{{if .Data.Updates}}<div class="card">
+  <h2>Actualizări</h2>
+  {{with .Data.Update}}<p>Ultima verificare: {{.checked}} · versiune <code>{{.commit}}</code> ·
+    {{if eq .result "ok"}}<span class="badge on">ok</span>{{else if eq .result "rolled_back"}}<span class="badge">revenit</span>{{else}}<span class="badge">eșuat</span>{{end}}<br>
+    <span class="mute">{{.message}}</span></p>{{end}}
+  <p class="mute">Serverul verifică ramura <code>main</code> la fiecare oră și rulează din nou installerul când apare o versiune nouă. Dacă panelul nu pornește după actualizare, revine automat la versiunea anterioară. Log: <code>/var/log/hpanel-update.log</code>. Oprire: <code>systemctl disable --now hpanel-update.timer</code>.</p>
+  <form method="post" action="/settings/update"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Verifică acum</button></form>
+</div>{{end}}
 <div class="card">
   <h2>Aplicații</h2>
   <p>{{if .Data.AppsEnabled}}Docker rootless este activ: site-urile Node.js și Docker rulează ca utilizatorul <code>hpapps</code>, fără root.{{else}}Docker nu este configurat pe acest server (reinstalează fără <code>--no-docker</code>).{{end}}</p>

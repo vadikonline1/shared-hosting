@@ -244,6 +244,8 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	srv := &web.Server{
 		Auth: auth.New(m.Store), Sites: m, Store: m.Store,
 		PanelHost: cfg.Hostname, PHP: cfg.PHP.Version, Secure: true, SFTPListen: cfg.SFTP.Listen,
+		UpdateStatus:  filepath.Join(cfg.DataDir, "run", "update-status"),
+		UpdateTrigger: filepath.Join(cfg.DataDir, "run", "update-trigger"),
 	}
 	h, err := srv.Handler()
 	must(err)

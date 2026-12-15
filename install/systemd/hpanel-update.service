@@ -1,0 +1,12 @@
+# Root-run auto-update (re-runs the installer from /opt/hpanel/src when main
+# moves). Root runs only code from that root-owned clone; the panel can only
+# ask for a check through hpanel-update.path.
+[Unit]
+Description=hpanel auto-update from git main
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/hpanel/src/install/update.sh
+TimeoutStartSec=3600
