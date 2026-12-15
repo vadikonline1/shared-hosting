@@ -3,7 +3,7 @@
 <h1>{{$s.Domain}}</h1>
 <div class="card">
   <table>
-    <tr><th>Director</th><td><code>{{.Data.Root}}</code> · <a href="/sites/{{$s.ID}}/files">File manager</a> · <a href="/sites/{{$s.ID}}/logs">Loguri</a></td></tr>
+    <tr><th>Director</th><td><code>{{.Data.Root}}</code> · <a href="/sites/{{$s.ID}}/files">File manager</a> · <a href="/sites/{{$s.ID}}/logs">Loguri</a> · <a href="/sites/{{$s.ID}}/backups">Backup</a></td></tr>
     <tr><th>Tip</th><td>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}</td></tr>
     <tr><th>Gazde</th><td>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.PanelAlias}} · panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}{{end}}</td></tr>
     <tr><th>SSL</th><td>
@@ -74,9 +74,6 @@
 
 <div class="card">
   <h2>Baze de date MariaDB</h2>
-  {{if .Data.NewPass}}
-  <div class="flash ok">Bază: <code>{{.Data.NewDB.Name}}</code> · utilizator: <code>{{.Data.NewDB.User}}</code> · parolă: <code>{{.Data.NewPass}}</code> · host: <code>localhost</code></div>
-  {{end}}
   <table>
     <tr><th>Bază</th><th>Utilizator</th><th></th></tr>
     {{range .Data.DBs}}
@@ -92,6 +89,58 @@
     <span class="mute">{{$s.Slug}}_</span><input name="name" placeholder="wp" pattern="[a-z][a-z0-9_]{0,15}" required>
     <button>Creează bază + utilizator</button>
   </form>
+</div>
+
+<div class="card" id="cron">
+  <h2>Cron</h2>
+  <p class="mute">Rulează ca utilizatorul site-urilor (<code>hpsites</code>), în directorul site-ului, cu <code>php</code> = PHP-ul serverului. Ieșirea merge în <a href="/sites/{{$s.ID}}/logs">logs/cron.log</a>.</p>
+  <table>
+    <tr><th>Programare</th><th>Comandă</th><th>Stare</th><th></th></tr>
+    {{range .Data.Cron}}
+    <tr><td><code>{{.Schedule}}</code></td><td><code>{{.Command}}</code></td>
+      <td>{{if .Enabled}}<span class="badge on">activ</span>{{else}}<span class="badge">oprit</span>{{end}}</td>
+      <td class="row">
+        <form method="post" action="/sites/{{$s.ID}}/cron/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost">{{if .Enabled}}Oprește{{else}}Pornește{{end}}</button></form>
+        <form method="post" action="/sites/{{$s.ID}}/cron/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Șterge</button></form>
+      </td></tr>
+    {{else}}<tr><td colspan="4" class="mute">Niciun job.</td></tr>{{end}}
+  </table>
+  <form method="post" action="/sites/{{$s.ID}}/cron" class="row" style="margin-top:.8rem">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="schedule" placeholder="*/5 * * * *" size="14" required>
+    <input name="command" placeholder="php public_html/artisan schedule:run" size="50" required>
+    <button>Adaugă</button>
+  </form>
+</div>
+
+<div class="card" id="sftp">
+  <h2>SFTP</h2>
+  {{if .Data.SFTPListen}}
+  <p class="mute">Server: <code>{{.Data.PanelHost}}</code>, port <code>{{.Data.SFTPListen}}</code>. Contul vede doar directorul acestui site. Fără shell.</p>
+  <table>
+    <tr><th>Utilizator</th><th>Autentificare</th><th></th></tr>
+    {{range .Data.SFTP}}
+    <tr><td><code>{{.Username}}</code></td><td>{{if .PasswordHash}}parolă{{end}}{{if and .PasswordHash .AuthorizedKeys}} + {{end}}{{if .AuthorizedKeys}}cheie SSH{{end}}</td>
+      <td>
+        <details><summary>Modifică</summary>
+          <form method="post" action="/sites/{{$s.ID}}/sftp/{{.ID}}/update" class="stack">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input name="password" type="password" placeholder="parolă nouă (gol = neschimbată)" autocomplete="new-password">
+            <textarea name="keys" class="small" placeholder="chei publice (authorized_keys)">{{.AuthorizedKeys}}</textarea>
+            <div><button>Salvează</button></div>
+          </form>
+        </details>
+        <form method="post" action="/sites/{{$s.ID}}/sftp/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Șterge</button></form>
+      </td></tr>
+    {{else}}<tr><td colspan="3" class="mute">Niciun cont.</td></tr>{{end}}
+  </table>
+  <form method="post" action="/sites/{{$s.ID}}/sftp" class="stack" style="margin-top:.8rem">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="row"><input name="username" placeholder="utilizator" required><input name="password" type="password" placeholder="parolă (min. 12)" autocomplete="new-password"></div>
+    <textarea name="keys" class="small" placeholder="și/sau chei publice SSH, câte una pe linie"></textarea>
+    <div><button>Creează cont SFTP</button></div>
+  </form>
+  {{else}}<p class="mute">Serverul SFTP e dezactivat în configurație.</p>{{end}}
 </div>
 
 <div class="card">

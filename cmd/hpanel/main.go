@@ -5,6 +5,7 @@
 //	hpanel admin <user>       create or reset an admin (password on stdin)
 //	hpanel apply              re-render the OLS config and request a reload
 //	hpanel reload             request a graceful OLS reload (used by acme.sh)
+//	hpanel cron-daemon -jobs <file>  run site cron jobs (as the sites user)
 //	hpanel ols-prepare <httpd_config.conf> <sites user> <include path>
 //	                          installer only (root): prepare OLS's main config
 package main
@@ -16,8 +17,10 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -25,10 +28,14 @@ import (
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
+	"github.com/vadikonline1/shared-hosting/internal/backup"
 	"github.com/vadikonline1/shared-hosting/internal/config"
+	"github.com/vadikonline1/shared-hosting/internal/cron"
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
 	"github.com/vadikonline1/shared-hosting/internal/docker"
+	"github.com/vadikonline1/shared-hosting/internal/notify"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
+	"github.com/vadikonline1/shared-hosting/internal/sftpd"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
 	"github.com/vadikonline1/shared-hosting/internal/store"
@@ -46,6 +53,12 @@ func main() {
 	}
 	if os.Geteuid() == 0 {
 		log.Fatal("hpanel nu rulează ca root; folosește utilizatorul hpanel")
+	}
+	if flag.Arg(0) == "cron-daemon" {
+		// Runs as hpsites and must not need the panel config (unreadable
+		// for that user).
+		cronDaemon(flag.Args()[1:])
+		return
 	}
 	// Files the panel creates stay writable for the sites group (PHP).
 	syscall.Umask(0o002)
@@ -86,6 +99,16 @@ func olsPrepare(path, user, include string) {
 	must(os.Rename(tmp, path))
 }
 
+func cronDaemon(args []string) {
+	fs := flag.NewFlagSet("cron-daemon", flag.ExitOnError)
+	jobs := fs.String("jobs", "/srv/hpanel/cron/jobs.json", "jobs file written by the panel")
+	_ = fs.Parse(args)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	log.Printf("cron: citesc %s", *jobs)
+	cron.Daemon(ctx, *jobs)
+}
+
 func must(err error) {
 	if err != nil {
 		log.Fatal(err)
@@ -117,6 +140,20 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		AppsNetwork: cfg.Apps.NetworkMode, PortMin: cfg.Apps.PortMin, PortMax: cfg.Apps.PortMax,
 		DefaultIP: cfg.PublicIP, HostSites: cfg.Apps.HostSitesRoot,
 	}
+	m.CronFile, m.CronPathExt = cfg.Cron.JobsFile, cfg.Cron.PathExtra
+	mailer := &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, To: cfg.SMTP.To}
+	if restic, err := exec.LookPath("restic"); err == nil {
+		m.Backups = &sites.Backups{
+			Runner: &backup.Runner{Bin: restic, CacheDir: filepath.Join(cfg.DataDir, "restic-cache")},
+			Dumper: &dbm.Dumper{DSN: cfg.DB.DSN},
+			TmpDir: filepath.Join(cfg.DataDir, "backup-tmp"),
+			Notify: func(subj, body string) {
+				if err := mailer.Send(subj, body); err != nil {
+					log.Printf("notificare: %v", err)
+				}
+			},
+		}
+	}
 	if cfg.Apps.DockerSocket != "" {
 		m.Apps = docker.New(cfg.Apps.DockerSocket)
 		m.AppsUser = "hpapps"
@@ -147,13 +184,32 @@ func adminCmd(cfg *config.Config, user string) {
 func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	m, closeFn := manager(cfg, cfgPath, r)
 	defer closeFn()
-	// Make sure the OLS config matches the store on every start.
+	// Make sure the OLS config and cron file match the store on every start.
 	if err := m.Apply(); err != nil {
 		log.Printf("apply la pornire: %v", err)
 	}
+	if err := m.WriteCron(); err != nil {
+		log.Printf("cron la pornire: %v", err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if m.Backups != nil {
+		go m.BackupScheduler(ctx)
+	}
+	if cfg.SFTP.Listen != "" {
+		ln, err := net.Listen("tcp", cfg.SFTP.Listen)
+		must(err)
+		sd := &sftpd.Server{Store: m.Store, SitesRoot: cfg.SitesRoot, HostKeyPath: filepath.Join(cfg.DataDir, "sftp_host_ed25519")}
+		go func() {
+			log.Printf("SFTP ascultă pe %s", cfg.SFTP.Listen)
+			if err := sd.Serve(ctx, ln); err != nil {
+				log.Printf("sftp: %v", err)
+			}
+		}()
+	}
 	srv := &web.Server{
 		Auth: auth.New(m.Store), Sites: m, Store: m.Store,
-		PanelHost: cfg.Hostname, PHP: cfg.PHP.Version, Secure: true,
+		PanelHost: cfg.Hostname, PHP: cfg.PHP.Version, Secure: true, SFTPListen: cfg.SFTP.Listen,
 	}
 	h, err := srv.Handler()
 	must(err)
@@ -167,8 +223,6 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 			log.Fatal(err)
 		}
 	}()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	<-ctx.Done()
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

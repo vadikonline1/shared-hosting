@@ -1,6 +1,6 @@
 # hpanel
 
-Panel de hosting propriu pe OpenLiteSpeed: site-uri PHP/HTML, aplicații Node.js și Docker, reverse proxy, SSL Let's Encrypt, DNS Cloudflare, MariaDB, file manager, panel pe 443 la `panel.<domeniu>`.
+Panel de hosting propriu pe OpenLiteSpeed: site-uri PHP/HTML, aplicații Node.js și Docker, reverse proxy, SSL Let's Encrypt, DNS Cloudflare, MariaDB, file manager, cron, SFTP, backup (local/S3/Google Drive), panel pe 443 la `panel.<domeniu>`.
 
 Rulează ca root **doar la instalare**. După aceea panelul rulează ca utilizatorul `hpanel`, fără sudo, iar site-urile ca `hpsites`.
 
@@ -15,7 +15,7 @@ cd shared-hosting
 sudo ./install/install.sh --hostname panel.exemplu.ro --email tu@exemplu.ro
 ```
 
-Opțiuni: `--ssh-port 2222`, `--open-ports 25,587`, `--firewall auto|nftables|firewalld|none`, `--no-docker`.
+Opțiuni: `--ssh-port 22`, `--sftp-port 2222`, `--open-ports 25,587`, `--firewall auto|nftables|firewalld|none`, `--no-docker`.
 
 DNS-ul pentru `panel.exemplu.ro` trebuie să indice serverul înainte de emiterea certificatului. Instalatorul afișează parola contului `admin` la final.
 
@@ -29,6 +29,7 @@ docker compose -f deploy/dev/compose.yml up -d --build      # din rădăcina rep
 
 - Panel: <https://panel.localhost:8443> (`admin` / `admin-dev-123`, certificat self-signed)
 - Site-uri: adaugă în `/etc/hosts` `127.0.0.1 exemplu.test`, apoi <http://exemplu.test:8080>
+- SFTP: `sftp -P 2222 <utilizator>@localhost` (contul se creează din pagina site-ului)
 - Aplicațiile Node.js/Docker folosesc daemonul Docker al mașinii tale (doar local; pe server e Docker rootless).
 
 ## Dezvoltare

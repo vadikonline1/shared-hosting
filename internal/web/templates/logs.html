@@ -5,5 +5,6 @@
 <div class="card"><h2>Aplicație (ultimele 300 de linii)</h2><pre class="log">{{.Data.App}}</pre></div>
 {{end}}
 <div class="card"><h2>Erori web server</h2><pre class="log">{{or .Data.Error "— gol —"}}</pre></div>
+<div class="card"><h2>Cron</h2><pre class="log">{{or .Data.Cron "— gol —"}}</pre></div>
 <div class="card"><h2>Acces</h2><pre class="log">{{or .Data.Access "— gol —"}}</pre></div>
 {{end}}

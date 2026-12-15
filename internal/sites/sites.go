@@ -43,6 +43,13 @@ type Manager struct {
 	AppsUser    string // Unix user the rootless daemon runs as, for ACLs on app dirs
 	HostSites   string // SitesRoot as the Docker daemon sees it (dev); empty = same
 
+	// Backups is nil when restic is not available.
+	Backups *Backups
+
+	// Cron: the jobs file read by the cron daemon (runs as the sites user).
+	CronFile    string
+	CronPathExt string // prepended to PATH for jobs, e.g. the lsphp bin dir
+
 	// DNS returns a Cloudflare client for a token (replaceable in tests).
 	DNS func(token string) DNSProvider
 	// DefaultIP is used for DNS records until one is saved in Settings.
@@ -282,6 +289,9 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	}
 	if err := m.Store.DeleteSite(id); err != nil {
 		return err
+	}
+	if err := m.WriteCron(); err != nil {
+		log.Printf("cron: %v", err)
 	}
 	if err := m.Apply(); err != nil {
 		return err

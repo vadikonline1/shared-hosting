@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
+	"github.com/vadikonline1/shared-hosting/internal/backup"
 	"github.com/vadikonline1/shared-hosting/internal/docker"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
@@ -98,17 +99,45 @@ func (f *fakeDNS) DeleteOwned(_ context.Context, _, name string) error {
 	return nil
 }
 
+type fakeDumper struct{ dumped, imported []string }
+
+func (f *fakeDumper) Dump(_ context.Context, db, path string) error {
+	f.dumped = append(f.dumped, db)
+	return os.WriteFile(path, []byte("-- dump "+db), 0o600)
+}
+func (f *fakeDumper) Import(_ context.Context, db string, r io.Reader) error {
+	b, _ := io.ReadAll(r)
+	f.imported = append(f.imported, db+":"+string(b))
+	return nil
+}
+
+// fakeRestic records calls and answers like restic does.
+const fakeRestic = `#!/bin/sh
+echo "$@" >> "$RESTIC_CACHE_DIR.log"
+shift 2 # --repo X
+case "$1" in
+  cat) exit 1 ;;
+  init) exit 0 ;;
+  backup) echo '{"message_type":"status"}'; echo '{"message_type":"summary","snapshot_id":"abcdef0123456789"}' ;;
+  forget) exit 0 ;;
+  snapshots) echo '[{"id":"abcdef0123456789","short_id":"abcdef01","time":"2026-12-15T03:00:00Z","paths":["/x"]}]' ;;
+  restore) mkdir -p "$4/home/hpsites/x/databases" && echo restored > "$4/home/hpsites/x/databases/x.sql" ;;
+esac
+`
+
 type env struct {
-	apps *fakeApps
-	dns  *fakeDNS
-	t    *testing.T
-	c    *http.Client
-	url  string
-	root string
-	conf string
-	db   *fakeDB
-	ssl  *fakeSSL
-	csrf string
+	cronFile string
+	dumps    *fakeDumper
+	apps     *fakeApps
+	dns      *fakeDNS
+	t        *testing.T
+	c        *http.Client
+	url      string
+	root     string
+	conf     string
+	db       *fakeDB
+	ssl      *fakeSSL
+	csrf     string
 }
 
 func newEnv(t *testing.T) *env {
@@ -132,10 +161,16 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, root: r.SitesRoot, conf: r.ConfDir, db: &fakeDB{}, ssl: &fakeSSL{},
 		apps: &fakeApps{specs: map[string]docker.Spec{}, running: map[string]bool{}},
 		dns:  &fakeDNS{records: map[string]string{}, proxied: map[string]bool{}}}
+	e.cronFile = filepath.Join(d, "jobs.json")
+	e.dumps = &fakeDumper{}
+	restic := filepath.Join(d, "restic")
+	os.WriteFile(restic, []byte(fakeRestic), 0o755)
 	m := &sites.Manager{Store: st, OLS: r, DB: e.db, SSL: e.ssl, PHPVersion: "8.5",
-		Apps: e.apps, PortMin: 20000, PortMax: 20010, DefaultIP: "203.0.113.7",
+		CronFile: e.cronFile, CronPathExt: "/usr/local/lsws/lsphp85/bin",
+		Backups: &sites.Backups{Runner: &backup.Runner{Bin: restic, CacheDir: filepath.Join(d, "cache")}, Dumper: e.dumps, TmpDir: filepath.Join(d, "btmp")},
+		Apps:    e.apps, PortMin: 20000, PortMax: 20010, DefaultIP: "203.0.113.7",
 		DNS: func(string) sites.DNSProvider { return e.dns }}
-	s := &Server{Auth: auth.New(st), Sites: m, Store: st, PanelHost: "panel.host.ro", PHP: "8.5"}
+	s := &Server{Auth: auth.New(st), Sites: m, Store: st, PanelHost: "panel.host.ro", PHP: "8.5", SFTPListen: ":2222"}
 	h, err := s.Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -347,5 +382,82 @@ func TestNodeAppProxyAndCloudflare(t *testing.T) {
 	}
 	if len(e.dns.records) != 0 {
 		t.Fatalf("dns left behind: %v", e.dns.records)
+	}
+}
+
+func TestCronSFTPBackup(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	e.post("/sites", url.Values{"domain": {"blog.ro"}, "kind": {"php"}})
+	e.post("/sites/1/db", url.Values{"name": {"wp"}})
+
+	// Cron
+	if _, body := e.post("/sites/1/cron", url.Values{"schedule": {"*/5 * * * *"}, "command": {"php wp-cron.php"}}); !strings.Contains(body, "Job cron adăugat") {
+		t.Fatalf("cron add: %s", body)
+	}
+	if _, body := e.post("/sites/1/cron", url.Values{"schedule": {"61 * * * *"}, "command": {"x"}}); !strings.Contains(body, "câmpul 1") {
+		t.Fatal("bad schedule accepted")
+	}
+	b, _ := os.ReadFile(e.cronFile)
+	if !strings.Contains(string(b), `"command": "php wp-cron.php"`) || !strings.Contains(string(b), "lsphp85") {
+		t.Fatalf("jobs file = %s", b)
+	}
+	e.post("/sites/1/cron/1/disable", url.Values{})
+	if b, _ := os.ReadFile(e.cronFile); strings.Contains(string(b), "wp-cron") {
+		t.Fatal("disabled job still in jobs file")
+	}
+
+	// SFTP
+	if _, body := e.post("/sites/1/sftp", url.Values{"username": {"deploy"}, "password": {"scurta"}}); !strings.Contains(body, "12 caractere") {
+		t.Fatal("short password accepted")
+	}
+	if _, body := e.post("/sites/1/sftp", url.Values{"username": {"deploy"}, "password": {"o-parola-lunga-1"}}); !strings.Contains(body, "Cont SFTP creat") {
+		t.Fatalf("sftp add: %s", body)
+	}
+	if _, body := e.get("/sites/1"); strings.Contains(body, "o-parola-lunga-1") || !strings.Contains(body, "deploy") {
+		t.Fatal("sftp listing wrong")
+	}
+
+	// Backup target, run, snapshots, restore, import.
+	_, body := e.post("/backups/targets", url.Values{"name": {"local"}, "kind": {"local"}, "path": {filepath.Join(e.root, "..", "bk")},
+		"keep_daily": {"7"}, "keep_weekly": {"4"}, "keep_monthly": {"6"}})
+	if !strings.Contains(body, "Parola depozitului restic") {
+		t.Fatalf("target add: %s", body)
+	}
+	if _, body := e.post("/backups/targets", url.Values{"name": {"x"}, "kind": {"s3"}, "bucket": {"B!"}}); !strings.Contains(body, "invalid") {
+		t.Fatal("bad s3 target accepted")
+	}
+	if _, body := e.post("/sites/1/backups/now", url.Values{"target": {"1"}}); !strings.Contains(body, "Backup creat") {
+		t.Fatalf("backup now: %s", body)
+	}
+	if len(e.dumps.dumped) != 1 || e.dumps.dumped[0] != "blog_ro_wp" {
+		t.Fatalf("dumped = %v", e.dumps.dumped)
+	}
+	if _, body := e.get("/backups"); !strings.Contains(body, "snapshot abcdef0123456789") {
+		t.Fatal("run not recorded")
+	}
+	if _, body := e.get("/sites/1/backups"); !strings.Contains(body, "abcdef01") {
+		t.Fatal("snapshots not listed")
+	}
+	_, body = e.post("/sites/1/backups/restore", url.Values{"target": {"1"}, "snapshot": {"abcdef0123456789"}})
+	if !strings.Contains(body, "Restaurat în restore-") {
+		t.Fatalf("restore: %s", body)
+	}
+	if _, body := e.post("/sites/1/backups/restore", url.Values{"target": {"1"}, "snapshot": {"--target=/"}}); !strings.Contains(body, "snapshot invalid") {
+		t.Fatalf("option injection in snapshot id: %s", body)
+	}
+	matches, _ := filepath.Glob(filepath.Join(e.root, "blog.ro", "restore-*", "home", "hpsites", "x", "databases", "x.sql"))
+	if len(matches) != 1 {
+		t.Fatal("restore dir missing")
+	}
+	rel, _ := filepath.Rel(filepath.Join(e.root, "blog.ro"), matches[0])
+	if _, body := e.post("/sites/1/backups/import", url.Values{"db": {"1"}, "path": {rel}}); !strings.Contains(body, "importat") {
+		t.Fatalf("import: %s", body)
+	}
+	if len(e.dumps.imported) != 1 || !strings.HasPrefix(e.dumps.imported[0], "blog_ro_wp:restored") {
+		t.Fatalf("imported = %v", e.dumps.imported)
+	}
+	if _, body := e.post("/sites/1/backups/import", url.Values{"db": {"1"}, "path": {"../../../etc/passwd"}}); strings.Contains(body, "importat") {
+		t.Fatal("import outside site")
 	}
 }

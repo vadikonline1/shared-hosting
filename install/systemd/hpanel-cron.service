@@ -1,0 +1,26 @@
+# Runs site cron jobs as the sites user (the same account PHP runs as), from
+# the jobs file the panel writes. It cannot read the panel's data or config.
+[Unit]
+Description=hpanel cron for sites
+After=network-online.target mariadb.service
+
+[Service]
+User=hpsites
+Group=hpsites
+ExecStart=/opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json
+Restart=always
+RestartSec=5
+UMask=0002
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/home/hpsites
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

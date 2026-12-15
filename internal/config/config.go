@@ -32,6 +32,23 @@ type Config struct {
 	ACME ACMEConfig `json:"acme"`
 	SMTP SMTPConfig `json:"smtp"`
 	Apps AppsConfig `json:"apps"`
+	SFTP SFTPConfig `json:"sftp"`
+	Cron CronConfig `json:"cron"`
+}
+
+type SFTPConfig struct {
+	// Listen is where the built-in SFTP server accepts connections, e.g.
+	// ":2222". Empty disables it.
+	Listen string `json:"listen"`
+}
+
+type CronConfig struct {
+	// JobsFile is written by the panel and read by the cron daemon, which
+	// runs as the sites user (hpanel-cron.service).
+	JobsFile string `json:"jobs_file"`
+	// PathExtra is prepended to PATH for jobs (the lsphp bin dir, so that
+	// "php artisan schedule:run" uses the server's PHP).
+	PathExtra string `json:"path_extra"`
 }
 
 // AppsConfig is for Node.js / Docker sites, run by a rootless Docker daemon

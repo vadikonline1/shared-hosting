@@ -92,7 +92,10 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, stateErr := s.Sites.AppState(r.Context(), site)
+	jobs, _ := s.Store.CronJobs(site.ID)
+	sftpUsers, _ := s.Store.SFTPUsers(site.ID)
 	data := map[string]any{
+		"Cron": jobs, "SFTP": sftpUsers, "SFTPListen": s.SFTPListen, "PanelHost": s.PanelHost,
 		"Site": site, "DBs": dbs, "Root": s.Sites.OLS.SiteRoot(site.Domain),
 		"State": state, "StateErr": stateErr, "CFReady": s.Store.Setting(sites.SettingCFToken) != "",
 	}
@@ -140,6 +143,7 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{
 		"Site":   site,
 		"Error":  tailFile(path.Join(root, "logs", "error.log"), 200),
+		"Cron":   tailFile(path.Join(root, "logs", "cron.log"), 200),
 		"Access": tailFile(path.Join(root, "logs", "access.log"), 200),
 	}
 	if site.IsApp() {
@@ -227,12 +231,11 @@ func (s *Server) createDB(w http.ResponseWriter, r *http.Request) {
 		back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "")
 		return
 	}
-	dbs, _ := s.Store.Databases(site.ID)
-	// The password is shown once, on this response, and never stored.
-	s.render(w, r, "site", site.Domain, map[string]any{
-		"Site": site, "DBs": dbs, "Root": s.Sites.OLS.SiteRoot(site.Domain),
-		"NewDB": d, "NewPass": pass,
-	}, "Baza de date a fost creată. Copiază parola acum: nu va mai fi afișată.", "")
+	// The password is shown once, through the one-shot flash cookie, and
+	// never stored.
+	http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: urlq("ok|Baza " + d.Name + " a fost creată. Utilizator: " + d.User +
+		" · parolă: " + pass + " · host: localhost. Copiaz-o acum: nu va mai fi afișată."), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.Redirect(w, r, fmt.Sprintf("/sites/%d", site.ID), http.StatusSeeOther)
 }
 
 func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
