@@ -112,6 +112,17 @@ rspamd rulează ca utilizatorul lui (`_rspamd`) și ascultă doar pe 127.0.0.1 (
 
 Dacă rspamd nu răspunde, mailul trece nescanat (`defer_ok`). Pragurile sunt în `/etc/rspamd/local.d/actions.conf`. Panelul nu are acces la rspamd.
 
+## Webmail
+
+Roundcube (cea mai nouă versiune de pe GitHub, verificată la fiecare rulare a installerului) e instalat de `install/webmail/setup-webmail.sh`. Se poate dezactiva cu `--no-webmail` și lipsește cu `--no-mail`.
+
+- Codul e în `/opt/hpanel/webmail/roundcubemail-<versiune>` (al lui root, doar citire), cu symlink-ul `roundcube`. Installer-ul web al Roundcube e șters.
+- PHP-ul Roundcube rulează ca utilizatorul `hpwebmail`, nu ca `hpsites`. Panelul scrie un extprocessor LSAPI la nivel de server (`hpanel_webmail_php`, cu `extUser`/`extGroup hpwebmail`), folosit de vhost-ul `webmail`.
+- Configurația (`config/config.inc.php`, cu `des_key` și parola bazei de date) e root:hpwebmail 0640. Datele temporare și logurile sunt în `/var/lib/hpwebmail` (0700). PHP-ul site-urilor nu le poate citi.
+- Baza de date e în MariaDB: baza și utilizatorul `hpwebmail`, doar pe socket-ul local. Numele bazelor site-urilor au mereu `_`, deci nu se pot suprapune. Cheia și parola rămân în `/etc/hpanel/webmail.key` și `webmail-db.pass` (root 0600) între actualizări.
+- Roundcube vorbește cu Dovecot pe `ssl://127.0.0.1:993` și cu Exim pe `ssl://127.0.0.1:465`, cu adresa și parola căsuței. Expeditorul trebuie să fie căsuța autentificată, ca la orice client.
+- Adrese: `webmail.<hostname panel>` (certificat propriu, emis împreună cu cel al panelului, dar separat, ca un DNS lipsă să nu blocheze certificatul panelului) și `webmail.<domeniu>` pentru site-urile cu alias de panel (intră în certificatul și în DNS-ul site-ului, ca `panel.<domeniu>`).
+
 ## Firewall
 
 Totul e închis implicit (tabel nftables propriu `inet hpanel`, politică `drop` pe input). Tabelul nu atinge `/etc/nftables.conf` și nici tabelele Docker.

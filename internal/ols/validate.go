@@ -24,7 +24,7 @@ var (
 // Block kinds the panel generates; anything else means an interpolated value
 // broke out of its directive. Blocks are never nested.
 var (
-	mainBlocks  = map[string]bool{"virtualhost": true, "listener": true}
+	mainBlocks  = map[string]bool{"virtualhost": true, "listener": true, "extprocessor": true}
 	vhostBlocks = map[string]bool{"extprocessor": true, "context": true, "websocket": true, "index": true,
 		"scripthandler": true, "phpIniOverride": true, "rewrite": true, "vhssl": true, "errorlog": true, "accesslog": true}
 )
@@ -131,9 +131,12 @@ func Validate(mainConf string, vhosts map[string]string, vhostDir string) error 
 		return err
 	}
 	defined := map[string]bool{}
+	serverProcs := map[string]bool{} // server-level, usable from any vhost
 	for _, b := range mp.blocks {
 		kind, name := field(b.head)
 		switch kind {
+		case "extprocessor":
+			serverProcs[name] = true
 		case "virtualhost":
 			defined[name] = true
 			for _, l := range b.lines {
@@ -176,6 +179,9 @@ func Validate(mainConf string, vhosts map[string]string, vhostDir string) error 
 			return err
 		}
 		procs := map[string]bool{}
+		for n := range serverProcs {
+			procs[n] = true
+		}
 		for _, b := range vp.blocks {
 			if kind, n := field(b.head); kind == "extprocessor" {
 				procs[n] = true

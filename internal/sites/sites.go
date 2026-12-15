@@ -422,7 +422,7 @@ func (m *Manager) IssueSSL(ctx context.Context, id int64) error {
 	o := m.toOLS(*site)
 	domains := ols.Hosts(o)
 	if site.PanelAlias {
-		domains = append(domains, ols.PanelHosts(o)...)
+		domains = append(domains, m.aliasHosts(o)...)
 	}
 	opt := m.sslOptions(site)
 	if site.Wildcard {
@@ -482,6 +482,15 @@ func (m *Manager) IssuePanelSSL(ctx context.Context) error {
 	}
 	if err := m.SyncMailTLS(); err != nil {
 		log.Printf("certificat e-mail: %v", err)
+	}
+	if m.OLS.WebmailOn() {
+		// Separate certificate: webmail.<panel host> may have no DNS record
+		// yet, and that must not block the panel's own certificate.
+		wh := ols.WebmailHost(m.OLS.PanelHost)
+		wc, wk := m.OLS.CertPaths(wh)
+		if err := m.SSL.Issue(ctx, []string{wh}, wc, wk, ssl.Options{}); err != nil {
+			log.Printf("certificat webmail %s: %v", wh, err)
+		}
 	}
 	return m.Apply()
 }

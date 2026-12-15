@@ -12,6 +12,7 @@
 #        [--ssh-port 22] [--sftp-port 2222] [--open-ports 8080] [--no-docker] [--no-mail]
 #        [--firewall auto|nftables|firewalld|none] [--no-auto-update] [--update-repo URL]
 #        [--php-extra 8.3,8.4]   (other PHP versions, selectable per site) [--no-antispam]
+#        [--no-webmail]          (Roundcube at webmail.<hostname>, needs the mail server)
 #
 # Auto-update (default on): a root-owned clone in /opt/hpanel/src is checked
 # hourly; when main moves, this installer is re-run with the same arguments
@@ -33,6 +34,7 @@ AUTO_UPDATE=1
 UPDATE_REPO=""
 PHP_EXTRA=""
 WITH_ANTISPAM=1
+WITH_WEBMAIL=1
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 while [[ $# -gt 0 ]]; do
@@ -49,6 +51,7 @@ while [[ $# -gt 0 ]]; do
     --update-repo) UPDATE_REPO="$2"; shift 2 ;;
     --php-extra) PHP_EXTRA="$2"; shift 2 ;;
     --no-antispam) WITH_ANTISPAM=0; shift ;;
+    --no-webmail) WITH_WEBMAIL=0; shift ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
 done
@@ -92,6 +95,9 @@ SSL_DIR="$DATA_DIR/ssl"
 ETC=/etc/hpanel
 BIN_DIR=/opt/hpanel/bin
 SRC_DIR=/opt/hpanel/src
+WEBMAIL_ROOT=/opt/hpanel/webmail
+WEBMAIL_DATA=/var/lib/hpwebmail
+WEBMAIL_USER=hpwebmail
 MAIL_DIR=/var/lib/hpanel-mail
 VMAIL_DIR=/var/vmail
 
@@ -295,6 +301,14 @@ if [[ $WITH_MAIL == 1 ]]; then
   systemctl enable dovecot "$EXIM_SVC"
   systemctl restart dovecot "$EXIM_SVC"
   MAIL_PORTS="25,465,587,993,995"
+  WEBMAIL=0
+  if [[ $WITH_WEBMAIL == 1 ]]; then
+    log "Webmail: Roundcube (PHP ca utilizatorul $WEBMAIL_USER)"
+    if PHP_BIN="$PHP_BIN" WEBMAIL_ROOT="$WEBMAIL_ROOT" WEBMAIL_DATA="$WEBMAIL_DATA" WEBMAIL_USER="$WEBMAIL_USER" \
+       KEY_FILE="$ETC/webmail.key" DB_PASS_FILE="$ETC/webmail-db.pass" DB_SOCK="$DB_SOCK" \
+       bash "$REPO_DIR/install/webmail/setup-webmail.sh"; then WEBMAIL=1
+    else warn "Roundcube nu a putut fi instalat: e-mailul merge fără webmail (vezi mesajele de mai sus)"; fi
+  fi
 else
   log "Exim: SMTP local (doar 127.0.0.1 / ::1)"
   if [[ $FAMILY == debian ]]; then
@@ -390,6 +404,7 @@ fi
 # -------------------------------------------------------------- config file
 log "Configurație"
 MAIL_CFG_DIR=""; [[ $WITH_MAIL == 1 ]] && MAIL_CFG_DIR="$MAIL_DIR"
+WM_ROOT=""; [[ $WITH_MAIL == 1 && ${WEBMAIL:-0} == 1 ]] && WM_ROOT="$WEBMAIL_ROOT"
 PUBLIC_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -1)"
 cat > "$ETC/config.json" <<JSON
 {
@@ -414,7 +429,8 @@ cat > "$ETC/config.json" <<JSON
   "apps": { "docker_socket": "$DOCKER_SOCK" },
   "sftp": { "listen": ":$SFTP_PORT" },
   "cron": { "jobs_file": "$SRV_DIR/cron/jobs.json", "path_extra": "$(dirname "$PHP_BIN")" },
-  "mail": { "dir": "$MAIL_CFG_DIR", "vmail_dir": "$VMAIL_DIR", "reload_trigger": "$DATA_DIR/run/mail-reload", "dkim_selector": "hpanel" }
+  "mail": { "dir": "$MAIL_CFG_DIR", "vmail_dir": "$VMAIL_DIR", "reload_trigger": "$DATA_DIR/run/mail-reload", "dkim_selector": "hpanel" },
+  "webmail": { "root": "$WM_ROOT", "data": "$WEBMAIL_DATA", "user": "$WEBMAIL_USER" }
 }
 JSON
 chown root:"$PANEL_USER" "$ETC/config.json"; chmod 0640 "$ETC/config.json"
@@ -487,6 +503,7 @@ UPD_ARGS=(--hostname "$HOSTNAME_PANEL" --email "$EMAIL" --sftp-port "$SFTP_PORT"
 [[ -n "$UPDATE_REPO" ]] && UPD_ARGS+=(--update-repo "$UPDATE_REPO")
 [[ -n "$PHP_EXTRA" ]] && UPD_ARGS+=(--php-extra "$PHP_EXTRA")
 [[ $WITH_ANTISPAM == 0 ]] && UPD_ARGS+=(--no-antispam)
+[[ $WITH_WEBMAIL == 0 ]] && UPD_ARGS+=(--no-webmail)
 ( umask 077; printf 'ARGS=(%s)\n' "$(printf '%q ' "${UPD_ARGS[@]}")" > "$ETC/install.args" )
 chown root:root "$ETC/install.args"; chmod 0600 "$ETC/install.args"
 
@@ -578,6 +595,7 @@ cat <<DONE
  SFTP:       port $SFTP_PORT (conturi create din panel, per site)
  Actualizare: $( [[ $AUTO_UPDATE == 1 ]] && echo "automată din main, la fiecare oră (log: /var/log/hpanel-update.log)" || echo "dezactivată (--no-auto-update)" )
  Antispam:   $( [[ $WITH_MAIL == 1 && ${ANTISPAM:-0} == 1 ]] && echo "rspamd (respinge la scor 15, marchează X-Spam-Flag de la 6)" || echo "nu" )
+ Webmail:    $( [[ -n "$WM_ROOT" ]] && echo "https://webmail.$HOSTNAME_PANEL (și webmail.<domeniu> pentru site-urile cu alias de panel; DNS A spre server)" || echo "nu" )
  E-mail:     $( [[ $WITH_MAIL == 1 ]] && echo "IMAP 993, POP3 995, SMTP 587/465 la $HOSTNAME_PANEL (activare per site din panel)" || echo "doar SMTP local (--no-mail)" )
              Setează PTR (reverse DNS) pentru IP-ul serverului la $HOSTNAME_PANEL.
 
