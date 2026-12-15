@@ -1,0 +1,10 @@
+# The panel writes this file after changing the firewall rules.
+[Unit]
+Description=Watch for hpanel firewall changes
+
+[Path]
+PathModified=/var/lib/hpanel/run/firewall-apply
+Unit=hpanel-firewall-apply.service
+
+[Install]
+WantedBy=multi-user.target

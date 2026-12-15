@@ -39,7 +39,7 @@ Ubuntu 22.04/24.04, Debian 12/13, Rocky Linux / AlmaLinux / RHEL 9 și 10. Difer
 
 | Utilizator | Ce rulează | Poate | Nu poate |
 |---|---|---|---|
-| `root` | `install.sh` (o dată); masterul OLS (ca să deschidă portul 443); unitățile fixe `hpanel-ols-reload.service` și `hpanel-firewall.service` | tot | — |
+| `root` | `install.sh` (o dată); masterul OLS (ca să deschidă portul 443); unitățile fixe `hpanel-ols-reload.service`, `hpanel-firewall(-apply).service` și `hpanel-update.service` | tot | — |
 | `hpanel` | procesul panelului, acme.sh, cron-ul de reînnoire SSL | să scrie în `/var/lib/hpanel` (inclusiv config OLS și certificate), `/home/hpsites`, `/srv/hpanel`; să creeze baze MariaDB; să comande daemonul Docker rootless | sudo, setuid, capabilități (`NoNewPrivileges`, `CapabilityBoundingSet=` gol), să scrie în restul sistemului (`ProtectSystem=strict`) |
 | `hpsites` | procesele PHP ale site-urilor (și workerii OLS pe versiunile vechi) | să citească/scrie fișierele site-urilor | să citească datele panelului (`/var/lib/hpanel` e 0700, `/etc/hpanel` e root:hpanel 0640) |
 | `lswrkr` | workerii OLS pe versiunile noi (`workerUser`) | să citească fișierele site-urilor (membru `hpsites`) | — |
@@ -97,8 +97,14 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 
 ## Firewall
 
-- Fără firewalld: `hpanel-firewall.service` încarcă `/etc/hpanel/hpanel.nft`, un tabel nftables propriu (`inet hpanel`, politică `drop` pe input). Nu atinge `/etc/nftables.conf` și nici tabelele Docker. Deschise: portul SSH detectat (sau `--ssh-port`), 80, 443/tcp, 443/udp (HTTP/3), SFTP-ul panelului (2222 sau `--sftp-port`), e-mail (25, 465, 587, 993, 995, fără `--no-mail`) și `--open-ports`.
-- Cu firewalld activ (Rocky): porturile se deschid în firewalld, care folosește oricum nftables; un al doilea tabel cu `drop` s-ar cumula cu regulile lui.
+Totul e închis implicit (tabel nftables propriu `inet hpanel`, politică `drop` pe input). Tabelul nu atinge `/etc/nftables.conf` și nici tabelele Docker.
+
+- Deschise pentru oricine: 80 și 443/tcp, 443/udp (HTTP/3), porturile de e-mail (25, 465, 587, 993, 995; lipsesc cu `--no-mail`) și `--open-ports`. Lista o scrie installerul în `/etc/hpanel/firewall.json` (root:hpanel 0640), împreună cu backend-ul, portul SSH și portul SFTP.
+- SSH, SFTP și orice alt port se deschid doar pentru IP-urile/rețelele adăugate în panel → Firewall (doar administratori). O regulă cu acces pentru oricine trebuie bifată explicit. Panelul (443) rămâne mereu accesibil, ca să poți adăuga IP-uri.
+- Panelul nu are root. Scrie regulile în `/var/lib/hpanel/run/firewall-rules.json` și atinge `firewall-apply`. Atunci `hpanel-firewall-apply.path` pornește `hpanel firewall-apply` ca root. Comanda citește fișierul fără să urmeze symlink-uri, validează din nou fiecare câmp (port, tcp/udp, IP sau CIDR cu `net/netip`; nota nu ajunge în nft) și verifică regulile cu `nft -c`. Abia apoi le încarcă atomic. La o eroare rămân regulile vechi. Rezultatul ajunge în `/var/lib/hpanel-state/firewall-status`, un director al lui root pe care panelul doar îl citește.
+- La boot, `hpanel-firewall.service` aplică regulile. Dacă aplicarea eșuează, încarcă ultimul set bun (`/etc/hpanel/hpanel.nft`).
+- La prima instalare, IP-urile de pe care administratorul e conectat (sesiunea SSH, conexiunile SSH deschise, ultimele login-uri) primesc acces la SSH și SFTP, ca să nu fie blocat (`hpanel firewall-seed`, o singură dată).
+- Cu firewalld activ (Rocky), pachetele trec prin ambele tabele. Installerul deschide porturile și în firewalld, iar filtrarea pe IP o face tabelul `inet hpanel`.
 
 ## Rețea și 443
 
@@ -114,7 +120,7 @@ Internet ──:80/:443──► OpenLiteSpeed (master root, workeri hpsites)
 - Panelul ascultă doar pe loopback; din exterior se ajunge la el numai prin OLS pe 443.
 - Fiecare site cu „panel alias” primește un vhost propriu care trimite spre panel, ca SNI să servească certificatul site-ului pentru `panel.<domeniu>`.
 - Un site fără SSL e mapat doar pe :80. După emiterea certificatului e mapat și pe :443, iar :80 redirecționează spre HTTPS (în afară de `/.well-known/acme-challenge/`).
-- Firewall: doar SSH, 80, 443, SFTP-ul panelului și porturile de e-mail (25, 465, 587, 993, 995). Consola WebAdmin OLS (7080) rămâne închisă.
+- Firewall: public doar 80, 443 și porturile de e-mail. SSH, SFTP și restul se deschid doar pentru IP-urile permise din panel. Consola WebAdmin OLS (7080) rămâne închisă.
 
 ## SSL
 
@@ -165,7 +171,7 @@ internal/cloudflare    client DNS Cloudflare
 internal/cron          parser cron + daemon (rulează ca hpsites)
 internal/sftpd         server SFTP integrat, conturi virtuale
 internal/backup        restic (local, S3, Google Drive prin rclone)
-install/               install.sh, unități systemd, regulile nftables
+install/               install.sh, update.sh, unități systemd
 deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 ```
 

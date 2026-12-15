@@ -1,0 +1,48 @@
+{{define "content"}}
+<h1>Firewall</h1>
+{{with .Data}}
+{{if .BaseErr}}<p class="error">Configurația de bază lipsește sau e invalidă (/etc/hpanel/firewall.json): {{.BaseErr}}</p>{{end}}
+<div class="card">
+  <h2>Regula de bază: totul închis</h2>
+  <p>Deschise pentru oricine (fixate la instalare): TCP <code>{{.PublicTCP}}</code>{{if .PublicUDP}}, UDP <code>{{.PublicUDP}}</code>{{end}}.
+  Orice alt port, inclusiv SSH (<code>{{.Base.SSHPort}}</code>) și SFTP (<code>{{.Base.SFTPPort}}</code>), e închis și se deschide doar pentru IP-urile de mai jos.</p>
+  <p class="mute">Backend: {{.Base.Backend}}.
+  {{with .Status}}{{if .result}}Ultima aplicare: {{.checked}} · {{if eq .result "ok"}}<span class="badge on">ok</span>{{else}}<span class="badge">eșuat</span> {{.message}}{{end}}{{end}}{{end}}
+  Panelul (443) rămâne mereu accesibil, ca să poți adăuga IP-uri.</p>
+</div>
+<div class="card">
+  <h2>Acces permis</h2>
+  {{if .Rules}}<table>
+    <tr><th>Port</th><th>Sursă</th><th>Notă</th><th></th></tr>
+    {{range .Rules}}<tr>
+      <td>{{.Port}}/{{.Proto}}{{if eq .Port $.Data.Base.SSHPort}} (SSH){{else if eq .Port $.Data.Base.SFTPPort}} (SFTP){{end}}</td>
+      <td>{{if .Source}}<code>{{.Source}}</code>{{else}}<strong>oricine</strong>{{end}}</td>
+      <td>{{.Note}}</td>
+      <td><form method="post" action="/firewall/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Șterge</button></form></td>
+    </tr>{{end}}
+  </table>{{else}}<p class="mute">Nicio regulă: SSH și SFTP sunt închise pentru toată lumea.</p>{{end}}
+</div>
+<div class="card">
+  <h2>Adaugă acces</h2>
+  <form method="post" action="/firewall" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Serviciu
+      <select name="service">
+        <option value="ssh">SSH (port {{.Base.SSHPort}})</option>
+        <option value="sftp">SFTP (port {{.Base.SFTPPort}})</option>
+        <option value="custom">alt port</option>
+      </select></label>
+    <div class="row">
+      <input name="port" placeholder="port (doar pentru „alt port”)" size="22" inputmode="numeric">
+      <select name="proto"><option value="tcp">TCP</option><option value="udp">UDP</option></select>
+    </div>
+    <label>IP sau rețea (CIDR)
+      <input name="source" placeholder="ex. 203.0.113.7 sau 203.0.113.0/24" value="{{.MyIP}}" size="40"></label>
+    <p class="mute">IP-ul tău acum: <code>{{.MyIP}}</code></p>
+    <label><input type="checkbox" name="everyone" value="1"> oricine (doar dacă lași IP-ul gol)</label>
+    <input name="note" placeholder="notă (opțional), ex. birou" size="40" maxlength="100">
+    <div><button>Adaugă</button></div>
+  </form>
+</div>
+{{end}}
+{{end}}

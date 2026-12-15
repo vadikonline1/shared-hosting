@@ -172,6 +172,7 @@ install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SRV_DIR" "$SRV_DIR/acme" 
 install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SRV_DIR/cron"
 install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 /var/backups/hpanel
 install -d -o root -g root -m 0755 "$BIN_DIR"
+install -d -o root -g "$PANEL_USER" -m 0750 /var/lib/hpanel-state   # root-written status, read by the panel
 touch "$DATA_DIR/run/ols-reload"; chown "$PANEL_USER:$PANEL_USER" "$DATA_DIR/run/ols-reload"
 
 log "Binarul hpanel"
@@ -404,31 +405,30 @@ fi
 chown root:"$PANEL_USER" "$ETC/hpanel.env"; chmod 0640 "$ETC/hpanel.env"
 
 # ---------------------------------------------------------------- firewall
+# Closed by default. Open to everyone: web (80, 443 + QUIC) and, with mail,
+# the mail ports. SSH, SFTP and any other port: only from the IPs allowed in
+# the panel (Firewall), applied by root through hpanel-firewall-apply.path.
 log "Firewall"
-FW_PORTS="${SSH_PORT:-$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | head -1)}"
-FW_PORTS="${FW_PORTS:-22},80,443,$SFTP_PORT${MAIL_PORTS:+,$MAIL_PORTS}${OPEN_PORTS:+,$OPEN_PORTS}"
+SSH_P="${SSH_PORT:-$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | head -1)}"
+SSH_P="${SSH_P:-22}"
+PUBLIC_TCP="80,443${MAIL_PORTS:+,$MAIL_PORTS}${OPEN_PORTS:+,$OPEN_PORTS}"
+FW_PORTS="$PUBLIC_TCP (public), $SSH_P+$SFTP_PORT doar IP-uri permise"
 if [[ $FIREWALL == auto ]]; then
   if systemctl is-active --quiet firewalld; then FIREWALL=firewalld; else FIREWALL=nftables; fi
 fi
 case "$FIREWALL" in
-  firewalld)
-    # firewalld already drives nftables; a second nftables table would be
-    # ANDed with its rules, so open the ports in firewalld itself.
-    IFS=, read -ra P <<<"$FW_PORTS"
-    for p in "${P[@]}"; do firewall-cmd --permanent --add-port="$p/tcp" >/dev/null; done
-    firewall-cmd --permanent --add-port=443/udp >/dev/null
-    firewall-cmd --reload >/dev/null
-    echo "firewalld: deschis $FW_PORTS (tcp) + 443/udp" ;;
-  nftables)
-    sed "s/@TCP_PORTS@/${FW_PORTS//,/, }/" "$REPO_DIR/install/nftables/hpanel.nft" > "$ETC/hpanel.nft"
-    chmod 0644 "$ETC/hpanel.nft"
-    nft -c -f "$ETC/hpanel.nft" || die "regulile nftables nu sunt valide"
-    install -m 0644 "$REPO_DIR/install/systemd/hpanel-firewall.service" /etc/systemd/system/
-    systemctl daemon-reload
-    systemctl enable --now hpanel-firewall.service
-    systemctl restart hpanel-firewall.service
-    echo "nftables (table inet hpanel): deschis $FW_PORTS (tcp) + 443/udp" ;;
-  none) warn "firewall neconfigurat (--firewall none)" ;;
+  firewalld|nftables)
+    cat > "$ETC/firewall.json" <<FW
+{"backend": "$FIREWALL", "public_tcp": [$PUBLIC_TCP], "public_udp": [443], "ssh_port": $SSH_P, "sftp_port": $SFTP_PORT}
+FW
+    chown root:"$PANEL_USER" "$ETC/firewall.json"; chmod 0640 "$ETC/firewall.json"
+    install -m 0644 "$REPO_DIR/install/systemd/hpanel-firewall.service" "$REPO_DIR/install/systemd/hpanel-firewall-apply.service" \
+      "$REPO_DIR/install/systemd/hpanel-firewall-apply.path" /etc/systemd/system/
+    touch "$DATA_DIR/run/firewall-apply"; chown "$PANEL_USER:$PANEL_USER" "$DATA_DIR/run/firewall-apply" ;;
+  none)
+    warn "firewall neconfigurat (--firewall none)"
+    rm -f "$ETC/firewall.json"
+    systemctl disable --now hpanel-firewall-apply.path hpanel-firewall.service 2>/dev/null || true ;;
   *) die "--firewall: auto|nftables|firewalld|none" ;;
 esac
 
@@ -504,6 +504,23 @@ ADMIN_PASS=""
 if [[ ! -f "$DATA_DIR/panel.db" ]]; then
   ADMIN_PASS="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 20)"
   printf '%s\n' "$ADMIN_PASS" | runuser -u "$PANEL_USER" -- "$BIN_DIR/hpanel" -config "$ETC/config.json" admin admin
+fi
+
+if [[ -f "$ETC/firewall.json" ]]; then
+  log "Firewall: IP-uri permise pentru SSH/SFTP"
+  # Addresses the admin uses now: this SSH session, open SSH connections and
+  # recent logins. Only on the first run; afterwards the panel decides.
+  SEED_IPS="$( { echo "${SSH_CLIENT%% *}"
+                 ss -Htn state established "( sport = :$SSH_P )" 2>/dev/null | awk '{print $NF}' | sed -E 's/^\[?(.*)\]?:[0-9]+$/\1/; s/\]$//'
+                 last -i -w -n 50 2>/dev/null | awk '$3 ~ /^[0-9a-fA-F.:]+$/ && $3 != "0.0.0.0" {print $3}'
+               } | { grep -v '^$' || true; } | sort -u | head -20 | tr '\n' ' ')"
+  # shellcheck disable=SC2086
+  runuser -u "$PANEL_USER" -- "$BIN_DIR/hpanel" -config "$ETC/config.json" firewall-seed $SEED_IPS
+  systemctl daemon-reload
+  systemctl enable hpanel-firewall.service
+  systemctl restart hpanel-firewall.service || warn "firewall: vezi journalctl -u hpanel-firewall"
+  systemctl enable --now hpanel-firewall-apply.path
+  [[ -z "${SEED_IPS// /}" ]] && warn "nu am găsit IP-ul tău: SSH ($SSH_P) și SFTP ($SFTP_PORT) sunt închise pentru toți. Adaugă IP-ul din panel → Firewall."
 fi
 
 log "Pornire"

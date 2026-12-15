@@ -50,6 +50,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] 2FA (TOTP) cu cod QR și 8 coduri de rezervă, fără reutilizarea unui cod; resetare din linia de comandă (`hpanel admin`)
 - [x] Captcha la login: Turnstile sau reCAPTCHA v2, chei din Setări sau din `/etc/hpanel/hpanel.env`, dezactivare din CLI (`hpanel captcha-off`)
 - [x] Actualizare automată din `main` (timer orar, rollback dacă panelul nu pornește, buton „Verifică acum”)
+- [x] Firewall închis implicit: public doar web și mail; SSH, SFTP și alte porturi doar pentru IP-urile permise din panel
 - [x] Mai mulți utilizatori: administratori și clienți care văd doar site-urile atribuite
 - [x] Jurnal de acțiuni (cine, de pe ce IP, ce a modificat), fără valorile din formulare
 - [x] Contul MariaDB al panelului fără `FILE`, `SUPER`, `SHUTDOWN`, `PROCESS` și fără privilegiile administrative fine
