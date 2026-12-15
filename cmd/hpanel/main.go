@@ -33,6 +33,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/cron"
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
 	"github.com/vadikonline1/shared-hosting/internal/docker"
+	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/notify"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/sftpd"
@@ -71,7 +72,19 @@ func main() {
 
 	switch cmd := flag.Arg(0); cmd {
 	case "reload":
+		// Run by acme.sh after a renewal: OLS, and the mail certificate
+		// when it is the panel hostname's.
 		must(r.Reload())
+		if cfg.Mail.Dir != "" {
+			md := mailDir(cfg)
+			cert, key := r.DefaultCert, r.DefaultKey
+			if r.PanelHasCert() {
+				cert, key = r.CertPaths(r.PanelHost)
+			}
+			if err := md.SyncTLS(cert, key); err != nil {
+				log.Printf("certificat e-mail: %v", err)
+			}
+		}
 	case "apply":
 		m, closeFn := manager(cfg, *cfgPath, r)
 		defer closeFn()
@@ -141,6 +154,9 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		DefaultIP: cfg.PublicIP, HostSites: cfg.Apps.HostSitesRoot,
 	}
 	m.CronFile, m.CronPathExt = cfg.Cron.JobsFile, cfg.Cron.PathExtra
+	if cfg.Mail.Dir != "" {
+		m.Mail, m.MailHost = mailDir(cfg), cfg.Hostname
+	}
 	mailer := &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, To: cfg.SMTP.To}
 	if restic, err := exec.LookPath("restic"); err == nil {
 		m.Backups = &sites.Backups{
@@ -162,6 +178,10 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		}
 	}
 	return m, func() { st.Close() }
+}
+
+func mailDir(cfg *config.Config) *mail.Dir {
+	return &mail.Dir{Path: cfg.Mail.Dir, VmailDir: cfg.Mail.VmailDir, ReloadTrigger: cfg.Mail.ReloadTrigger, Selector: cfg.Mail.DKIMSelector}
 }
 
 func adminCmd(cfg *config.Config, user string) {
@@ -190,6 +210,12 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	}
 	if err := m.WriteCron(); err != nil {
 		log.Printf("cron la pornire: %v", err)
+	}
+	if err := m.WriteMail(); err != nil {
+		log.Printf("e-mail la pornire: %v", err)
+	}
+	if err := m.SyncMailTLS(); err != nil {
+		log.Printf("certificat e-mail la pornire: %v", err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

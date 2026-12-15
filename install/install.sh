@@ -3,13 +3,17 @@
 #
 # Supported: Ubuntu 22.04/24.04, Debian 12/13, Rocky/Alma/RHEL 9 and 10.
 #
-# It installs OpenLiteSpeed, the newest lsphp available, MariaDB, Exim (local
-# SMTP), acme.sh, rootless Docker for apps, an nftables firewall, creates the
+# It installs OpenLiteSpeed, the newest lsphp available, MariaDB, Exim and
+# Dovecot (mail), acme.sh, rootless Docker for apps, an nftables firewall, creates the
 # unprivileged users and starts the panel as "hpanel". Afterwards nothing of
 # hpanel runs as root except fixed systemd units (see docs/ARCHITECTURE.md).
 #
 #   sudo ./install/install.sh --hostname panel.example.com --email you@example.com \
-#        [--ssh-port 22] [--sftp-port 2222] [--open-ports 25,587] [--no-docker] [--firewall auto|nftables|firewalld|none]
+#        [--ssh-port 22] [--sftp-port 2222] [--open-ports 8080] [--no-docker] [--no-mail]
+#        [--firewall auto|nftables|firewalld|none]
+#
+# --no-mail keeps Exim as a local-only SMTP (notifications, PHP mail()) and
+# installs no mailboxes server.
 set -euo pipefail
 
 HOSTNAME_PANEL=""
@@ -18,6 +22,7 @@ SSH_PORT=""
 SFTP_PORT=2222
 OPEN_PORTS=""
 WITH_DOCKER=1
+WITH_MAIL=1
 FIREWALL=auto
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -29,6 +34,7 @@ while [[ $# -gt 0 ]]; do
     --sftp-port) SFTP_PORT="$2"; shift 2 ;;
     --open-ports) OPEN_PORTS="$2"; shift 2 ;;
     --no-docker) WITH_DOCKER=0; shift ;;
+    --no-mail) WITH_MAIL=0; shift ;;
     --firewall) FIREWALL="$2"; shift 2 ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
@@ -71,6 +77,8 @@ OLS_CONF="$DATA_DIR/ols"
 SSL_DIR="$DATA_DIR/ssl"
 ETC=/etc/hpanel
 BIN_DIR=/opt/hpanel/bin
+MAIL_DIR=/var/lib/hpanel-mail
+VMAIL_DIR=/var/vmail
 
 # ---------------------------------------------------------------- packages
 pkg_install() {
@@ -92,7 +100,7 @@ log "Pachete de bază"
 if [[ $FAMILY == debian ]]; then
   apt-get update -q
   pkg_install curl wget ca-certificates openssl git socat cron nftables acl mariadb-server \
-    exim4-daemon-light tar uidmap dbus-user-session restic rclone
+    tar uidmap dbus-user-session restic rclone
   CRON_SVC=cron
 else
   pkg_install dnf-plugins-core epel-release
@@ -140,6 +148,9 @@ usermod -aG "$SITES_USER" "$PANEL_USER"
 # panel unit's SupplementaryGroups always resolves.
 getent group "$APPS_USER" >/dev/null || groupadd --system "$APPS_USER"
 usermod -aG "$APPS_USER" "$PANEL_USER"
+# Mail groups exist even with --no-mail, for the same reason.
+getent group hpmail >/dev/null || groupadd --system hpmail
+getent group vmail >/dev/null || groupadd --system vmail
 # hpanel must never be able to escalate: no sudo membership, no sudoers entry.
 for g in sudo wheel adm; do gpasswd -d "$PANEL_USER" "$g" >/dev/null 2>&1 || true; done
 
@@ -210,11 +221,39 @@ DELETE FROM mysql.global_priv WHERE User='';
 DROP DATABASE IF EXISTS test;
 FLUSH PRIVILEGES;"
 
-# -------------------------------------------------------------------- Exim
-log "Exim: SMTP local (doar 127.0.0.1 / ::1)"
+# -------------------------------------------------------------------- Mail
 SMTP_ADDR="127.0.0.1:25"
-if [[ $FAMILY == debian ]]; then
-  cat > /etc/exim4/update-exim4.conf.conf <<EXIM
+MAIL_PORTS=""
+if [[ $WITH_MAIL == 1 ]]; then
+  log "E-mail: Exim (SMTP, DKIM) + Dovecot (IMAP/POP3), căsuțe virtuale"
+  if [[ $FAMILY == debian ]]; then
+    pkg_install exim4-daemon-heavy dovecot-imapd dovecot-pop3d dovecot-lmtpd
+    EXIM_SVC=exim4
+  else
+    pkg_install exim dovecot
+    systemctl disable --now postfix 2>/dev/null || true
+    alternatives --set mta /usr/sbin/sendmail.exim 2>/dev/null || true
+    EXIM_SVC=exim
+  fi
+  HOSTNAME_PANEL="$HOSTNAME_PANEL" ADMIN_EMAIL="$EMAIL" PANEL_USER="$PANEL_USER" FAMILY="$FAMILY" \
+    TLS_CERT="$SSL_DIR/default.crt" TLS_KEY="$SSL_DIR/default.key" MAIL_DIR="$MAIL_DIR" VMAIL_DIR="$VMAIL_DIR" \
+    bash "$REPO_DIR/install/mail/setup-mail.sh"
+  touch "$DATA_DIR/run/mail-reload"; chown "$PANEL_USER:$PANEL_USER" "$DATA_DIR/run/mail-reload"
+  if command -v getenforce >/dev/null && [[ "$(getenforce)" != Disabled ]]; then
+    # Exim and Dovecot are confined: label the panel-written files.
+    semanage fcontext -a -t etc_t "$MAIL_DIR(/.*)?" 2>/dev/null || semanage fcontext -m -t etc_t "$MAIL_DIR(/.*)?"
+    semanage fcontext -a -t cert_t "$MAIL_DIR/tls(/.*)?" 2>/dev/null || semanage fcontext -m -t cert_t "$MAIL_DIR/tls(/.*)?"
+    semanage fcontext -a -t mail_spool_t "$VMAIL_DIR(/.*)?" 2>/dev/null || semanage fcontext -m -t mail_spool_t "$VMAIL_DIR(/.*)?"
+    restorecon -R "$MAIL_DIR" "$VMAIL_DIR"
+  fi
+  systemctl enable dovecot "$EXIM_SVC"
+  systemctl restart dovecot "$EXIM_SVC"
+  MAIL_PORTS="25,465,587,993,995"
+else
+  log "Exim: SMTP local (doar 127.0.0.1 / ::1)"
+  if [[ $FAMILY == debian ]]; then
+    pkg_install exim4-daemon-light
+    cat > /etc/exim4/update-exim4.conf.conf <<EXIM
 dc_eximconfig_configtype='internet'
 dc_other_hostnames='$HOSTNAME_PANEL'
 dc_local_interfaces='127.0.0.1 ; ::1'
@@ -229,19 +268,20 @@ dc_hide_mailname=''
 dc_mailname_in_oh='true'
 dc_localdelivery='mail_spool'
 EXIM
-  echo "$HOSTNAME_PANEL" > /etc/mailname
-  update-exim4.conf
-  systemctl enable --now exim4 && systemctl restart exim4
-elif pkg_install exim; then
-  systemctl disable --now postfix 2>/dev/null || true
-  EXIM_CONF=/etc/exim/exim.conf
-  sed -i -E 's/^(\s*)(primary_hostname|local_interfaces)(\s*=)/\1# hpanel: \2\3/' "$EXIM_CONF"
-  sed -i "1i # hpanel: local SMTP only\nprimary_hostname = $HOSTNAME_PANEL\nlocal_interfaces = <; 127.0.0.1 ; ::1\n" "$EXIM_CONF"
-  alternatives --set mta /usr/sbin/sendmail.exim 2>/dev/null || true
-  systemctl enable --now exim && systemctl restart exim
-else
-  warn "exim nu e disponibil (EPEL); notificările pe e-mail rămân dezactivate"
-  SMTP_ADDR=""
+    echo "$HOSTNAME_PANEL" > /etc/mailname
+    update-exim4.conf
+    systemctl enable --now exim4 && systemctl restart exim4
+  elif pkg_install exim; then
+    systemctl disable --now postfix 2>/dev/null || true
+    EXIM_CONF=/etc/exim/exim.conf
+    sed -i -E 's/^(\s*)(primary_hostname|local_interfaces)(\s*=)/\1# hpanel: \2\3/' "$EXIM_CONF"
+    sed -i "1i # hpanel: local SMTP only\nprimary_hostname = $HOSTNAME_PANEL\nlocal_interfaces = <; 127.0.0.1 ; ::1\n" "$EXIM_CONF"
+    alternatives --set mta /usr/sbin/sendmail.exim 2>/dev/null || true
+    systemctl enable --now exim && systemctl restart exim
+  else
+    warn "exim nu e disponibil (EPEL); notificările pe e-mail rămân dezactivate"
+    SMTP_ADDR=""
+  fi
 fi
 
 # ------------------------------------------------------------------ acme.sh
@@ -303,6 +343,7 @@ fi
 
 # -------------------------------------------------------------- config file
 log "Configurație"
+MAIL_CFG_DIR=""; [[ $WITH_MAIL == 1 ]] && MAIL_CFG_DIR="$MAIL_DIR"
 PUBLIC_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -1)"
 cat > "$ETC/config.json" <<JSON
 {
@@ -326,7 +367,8 @@ cat > "$ETC/config.json" <<JSON
   "smtp": { "addr": "$SMTP_ADDR", "from": "hpanel@$HOSTNAME_PANEL", "to": "$EMAIL" },
   "apps": { "docker_socket": "$DOCKER_SOCK" },
   "sftp": { "listen": ":$SFTP_PORT" },
-  "cron": { "jobs_file": "$SRV_DIR/cron/jobs.json", "path_extra": "$(dirname "$PHP_BIN")" }
+  "cron": { "jobs_file": "$SRV_DIR/cron/jobs.json", "path_extra": "$(dirname "$PHP_BIN")" },
+  "mail": { "dir": "$MAIL_CFG_DIR", "vmail_dir": "$VMAIL_DIR", "reload_trigger": "$DATA_DIR/run/mail-reload", "dkim_selector": "hpanel" }
 }
 JSON
 chown root:"$PANEL_USER" "$ETC/config.json"; chmod 0640 "$ETC/config.json"
@@ -334,7 +376,7 @@ chown root:"$PANEL_USER" "$ETC/config.json"; chmod 0640 "$ETC/config.json"
 # ---------------------------------------------------------------- firewall
 log "Firewall"
 FW_PORTS="${SSH_PORT:-$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | head -1)}"
-FW_PORTS="${FW_PORTS:-22},80,443,$SFTP_PORT${OPEN_PORTS:+,$OPEN_PORTS}"
+FW_PORTS="${FW_PORTS:-22},80,443,$SFTP_PORT${MAIL_PORTS:+,$MAIL_PORTS}${OPEN_PORTS:+,$OPEN_PORTS}"
 if [[ $FIREWALL == auto ]]; then
   if systemctl is-active --quiet firewalld; then FIREWALL=firewalld; else FIREWALL=nftables; fi
 fi
@@ -363,10 +405,12 @@ esac
 # ------------------------------------------------------------------ systemd
 log "Unități systemd"
 install -m 0644 "$REPO_DIR"/install/systemd/hpanel.service "$REPO_DIR"/install/systemd/hpanel-ols-reload.path \
-  "$REPO_DIR"/install/systemd/hpanel-ols-reload.service "$REPO_DIR"/install/systemd/hpanel-cron.service /etc/systemd/system/
+  "$REPO_DIR"/install/systemd/hpanel-ols-reload.service "$REPO_DIR"/install/systemd/hpanel-cron.service \
+  "$REPO_DIR"/install/systemd/hpanel-mail-reload.path "$REPO_DIR"/install/systemd/hpanel-mail-reload.service /etc/systemd/system/
 [[ $WITH_DOCKER == 1 ]] && install -m 0644 "$REPO_DIR"/install/systemd/hpapps-docker.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now hpanel-ols-reload.path
+[[ $WITH_MAIL == 1 ]] && systemctl enable --now hpanel-mail-reload.path
 if [[ $WITH_DOCKER == 1 ]]; then
   systemctl enable --now hpapps-docker.service
   for _ in $(seq 1 30); do [[ -S $DOCKER_SOCK ]] && break; sleep 1; done
@@ -408,6 +452,8 @@ cat <<DONE
  PHP:        $PHP_VERSION (implicit pentru site-uri noi)
  Firewall:   $FIREWALL ($FW_PORTS)
  SFTP:       port $SFTP_PORT (conturi create din panel, per site)
+ E-mail:     $( [[ $WITH_MAIL == 1 ]] && echo "IMAP 993, POP3 995, SMTP 587/465 la $HOSTNAME_PANEL (activare per site din panel)" || echo "doar SMTP local (--no-mail)" )
+             Setează PTR (reverse DNS) pentru IP-ul serverului la $HOSTNAME_PANEL.
 
  De aici încolo nimic din hpanel nu rulează ca root.
  Resetare parolă:  echo 'parolanoua123' | sudo -u hpanel $BIN_DIR/hpanel admin admin

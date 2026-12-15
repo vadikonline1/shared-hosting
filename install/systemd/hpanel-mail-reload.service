@@ -1,0 +1,9 @@
+[Unit]
+Description=Reload Dovecot and Exim after hpanel changed the mail certificate
+StartLimitIntervalSec=60
+StartLimitBurst=20
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/doveadm reload
+ExecStart=-/usr/bin/systemctl try-reload-or-restart exim4.service exim.service

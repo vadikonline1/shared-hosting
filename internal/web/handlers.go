@@ -99,6 +99,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 		"Site": site, "DBs": dbs, "Root": s.Sites.OLS.SiteRoot(site.Domain),
 		"State": state, "StateErr": stateErr, "CFReady": s.Store.Setting(sites.SettingCFToken) != "",
 	}
+	s.mailData(site, data)
 	s.render(w, r, "site", site.Domain, data, "", "")
 }
 

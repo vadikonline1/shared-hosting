@@ -16,6 +16,7 @@ import (
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
+	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
 	"github.com/vadikonline1/shared-hosting/internal/store"
@@ -49,6 +50,11 @@ type Manager struct {
 	// Cron: the jobs file read by the cron daemon (runs as the sites user).
 	CronFile    string
 	CronPathExt string // prepended to PATH for jobs, e.g. the lsphp bin dir
+
+	// Mail is nil when the mail server is not installed. MailHost is the
+	// server hostname used as MX target and for IMAP/SMTP clients.
+	Mail     *mail.Dir
+	MailHost string
 
 	// DNS returns a Cloudflare client for a token (replaceable in tests).
 	DNS func(token string) DNSProvider
@@ -273,6 +279,7 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 			return fmt.Errorf("oprire container: %w", err)
 		}
 	}
+	m.deleteSiteMail(ctx, site)
 	if site.CFZone != "" {
 		if err := m.removeDNS(ctx, site); err != nil {
 			log.Printf("ștergere DNS %s: %v", site.Domain, err)
@@ -341,6 +348,9 @@ func (m *Manager) IssuePanelSSL(ctx context.Context) error {
 	cert, key := m.OLS.CertPaths(m.OLS.PanelHost)
 	if err := m.SSL.Issue(ctx, []string{m.OLS.PanelHost}, cert, key, ssl.Options{}); err != nil {
 		return err
+	}
+	if err := m.SyncMailTLS(); err != nil {
+		log.Printf("certificat e-mail: %v", err)
 	}
 	return m.Apply()
 }

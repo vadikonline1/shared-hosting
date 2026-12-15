@@ -114,3 +114,41 @@ func TestDNSFlow(t *testing.T) {
 		t.Fatal("bad token accepted")
 	}
 }
+
+func TestEnsureLeavesForeignRecords(t *testing.T) {
+	f := &fakeCF{zones: map[string]string{"exemplu.ro": "z1"}, records: map[string]Record{
+		"g":   {ID: "g", Type: "MX", Name: "altul.ro", Content: "aspmx.l.google.com", Comment: ""},
+		"ver": {ID: "ver", Type: "TXT", Name: "exemplu.ro", Content: "google-site-verification=x"},
+	}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	c := New("tok")
+	c.BaseURL = srv.URL
+	ctx := context.Background()
+	prio := 10
+	if err := c.Ensure(ctx, "z1", Record{Type: "MX", Name: "altul.ro", Content: "mail.host.ro", Priority: &prio}, nil); err != ErrForeign {
+		t.Fatalf("foreign MX: %v", err)
+	}
+	spf := func(r Record) bool { return strings.HasPrefix(r.Content, "v=spf1") }
+	if err := c.Ensure(ctx, "z1", Record{Type: "TXT", Name: "exemplu.ro", Content: "v=spf1 mx ~all"}, spf); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Ensure(ctx, "z1", Record{Type: "TXT", Name: "exemplu.ro", Content: "v=spf1 mx ip4:1.2.3.4 ~all"}, spf); err != nil {
+		t.Fatal(err)
+	}
+	var spfs []Record
+	for _, r := range f.records {
+		if r.Type == "TXT" && spf(r) {
+			spfs = append(spfs, r)
+		}
+	}
+	if len(spfs) != 1 || spfs[0].Content != "v=spf1 mx ip4:1.2.3.4 ~all" || spfs[0].Comment != Marker {
+		t.Fatalf("spf records: %+v", spfs)
+	}
+	if err := c.DeleteOwnedTypes(ctx, "z1", "exemplu.ro", "TXT", "MX"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.records["ver"]; !ok || len(f.records) != 2 {
+		t.Fatalf("deleted too much or too little: %+v", f.records)
+	}
+}

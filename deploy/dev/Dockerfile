@@ -20,10 +20,13 @@ COPY bin/hpanel /out/hpanel
 FROM ${BIN_STAGE} AS bin
 
 FROM ${OLS_IMAGE}
-# Backup tools (restic, rclone for Google Drive) and the MariaDB client for dumps.
-RUN command -v restic >/dev/null || (apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends restic rclone mariadb-client acl && \
+# Backup tools (restic, rclone for Google Drive), the MariaDB client for
+# dumps, and the mail server (Exim + Dovecot), as install.sh installs them.
+RUN (command -v restic >/dev/null && command -v dovecot >/dev/null) || (apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends restic rclone mariadb-client acl \
+      exim4-daemon-heavy dovecot-imapd dovecot-pop3d dovecot-lmtpd && \
     rm -rf /var/lib/apt/lists/*)
+COPY install/mail /opt/hpanel/install/mail
 COPY --from=bin /out/hpanel /opt/hpanel/bin/hpanel
 COPY deploy/dev/entrypoint.sh /usr/local/sbin/hpanel-dev-entrypoint
 RUN chmod 0755 /opt/hpanel/bin/hpanel /usr/local/sbin/hpanel-dev-entrypoint

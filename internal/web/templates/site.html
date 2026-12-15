@@ -143,9 +143,73 @@
   {{else}}<p class="mute">Serverul SFTP e dezactivat în configurație.</p>{{end}}
 </div>
 
+<div class="card" id="mail">
+  <h2>E-mail</h2>
+  {{if not .Data.MailOn}}<p class="mute">Serverul de e-mail nu e instalat pe acest server.</p>
+  {{else if not .Data.MailEnabled}}
+  <p class="mute">Activează e-mailul pentru <code>{{$s.Domain}}</code>: căsuțe IMAP/POP3, aliasuri și redirecționări, semnătură DKIM. Cu Cloudflare, înregistrările MX, SPF, DKIM și DMARC se publică automat.</p>
+  <form method="post" action="/sites/{{$s.ID}}/mail/enable"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Activează e-mail</button></form>
+  {{else}}
+  <p class="mute">Programe de e-mail: IMAP <code>{{.Data.MailHost}}</code> port 993 (SSL), POP3 port 995 (SSL), SMTP <code>{{.Data.MailHost}}</code> port 587 (STARTTLS) sau 465 (SSL). Utilizator: adresa completă.</p>
+  <h3>Căsuțe</h3>
+  <table>
+    <tr><th>Adresă</th><th>Spațiu folosit</th><th>Cotă</th><th></th></tr>
+    {{range .Data.Mailboxes}}
+    <tr><td><code>{{.Local}}@{{$s.Domain}}</code></td><td>{{size .Usage}}</td><td>{{if .QuotaMB}}{{.QuotaMB}} MB{{else}}nelimitat{{end}}</td>
+      <td>
+        <details><summary>Modifică</summary>
+          <form method="post" action="/sites/{{$s.ID}}/mail/mailbox/{{.ID}}/update" class="stack">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input name="password" type="password" placeholder="parolă nouă (gol = neschimbată)" autocomplete="new-password">
+            <input name="quota_mb" type="number" min="0" value="{{.QuotaMB}}" title="cotă în MB, 0 = nelimitat">
+            <div><button>Salvează</button></div>
+          </form>
+        </details>
+        <form method="post" action="/sites/{{$s.ID}}/mail/mailbox/{{.ID}}/delete" class="inline" data-confirm="Ștergi căsuța și toate mesajele ei?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Șterge</button></form>
+      </td></tr>
+    {{else}}<tr><td colspan="4" class="mute">Nicio căsuță.</td></tr>{{end}}
+  </table>
+  <form method="post" action="/sites/{{$s.ID}}/mail/mailbox" class="row" style="margin-top:.8rem">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="local" placeholder="nume (înainte de @)" required>
+    <input name="password" type="password" placeholder="parolă (min. 10)" autocomplete="new-password" required>
+    <input name="quota_mb" type="number" min="0" placeholder="cotă MB (0 = nelimitat)">
+    <button>Creează căsuță</button>
+  </form>
+
+  <h3>Aliasuri și redirecționări</h3>
+  <table>
+    <tr><th>Adresă</th><th>Trimite la</th><th></th></tr>
+    {{range .Data.Aliases}}
+    <tr><td><code>{{.Local}}@{{$s.Domain}}</code></td><td>{{.Dest}}</td>
+      <td><form method="post" action="/sites/{{$s.ID}}/mail/alias/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Șterge</button></form></td></tr>
+    {{else}}<tr><td colspan="3" class="mute">Niciun alias.</td></tr>{{end}}
+  </table>
+  <form method="post" action="/sites/{{$s.ID}}/mail/alias" class="row" style="margin-top:.8rem">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="local" placeholder="nume (ex. info)" required>
+    <input name="dest" placeholder="destinații, separate prin virgulă" required>
+    <button>Creează alias</button>
+  </form>
+
+  <h3>DNS pentru e-mail</h3>
+  {{if .Data.MailRecordsErr}}<p class="flash err">{{.Data.MailRecordsErr}}</p>{{end}}
+  <table>
+    <tr><th>Tip</th><th>Nume</th><th>Valoare</th></tr>
+    {{range .Data.MailRecords}}<tr><td>{{.Type}}</td><td><code>{{.Name}}</code></td><td><code class="wrap">{{if .Priority}}{{.Priority}} {{end}}{{.Content}}</code></td></tr>{{end}}
+  </table>
+  {{if $s.CFZone}}
+  <form method="post" action="/sites/{{$s.ID}}/mail/dns" style="margin-top:.8rem"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Publică în Cloudflare</button></form>
+  <p class="mute">Înregistrările existente care nu au fost create de panel (alt MX, alt SPF) nu sunt modificate.</p>
+  {{else}}<p class="mute">Domeniul nu e în Cloudflare: adaugă înregistrările de mai sus la furnizorul DNS.</p>{{end}}
+  <p class="mute">Pentru livrare bună: setează la furnizorul serverului reverse DNS (PTR) pentru IP-ul serverului la <code>{{.Data.MailHost}}</code>, iar <code>{{.Data.MailHost}}</code> trebuie să indice direct serverul (fără proxy Cloudflare).</p>
+  <form method="post" action="/sites/{{$s.ID}}/mail/disable" style="margin-top:.8rem"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Dezactivează e-mail</button></form>
+  {{end}}
+</div>
+
 <div class="card">
   <h2>Ștergere site</h2>
-  <p class="mute">Șterge fișierele, bazele de date, containerul, înregistrările DNS create de panel, certificatul și configurația. Nu se poate anula.</p>
+  <p class="mute">Șterge fișierele, bazele de date, căsuțele de e-mail, containerul, înregistrările DNS create de panel, certificatul și configurația. Nu se poate anula.</p>
   <form method="post" action="/sites/{{$s.ID}}/delete" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input name="confirm" placeholder="scrie {{$s.Domain}}" required>

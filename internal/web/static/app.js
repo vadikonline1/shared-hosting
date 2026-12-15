@@ -10,3 +10,9 @@ document.addEventListener("DOMContentLoaded", () => {
   kind.addEventListener("change", sync);
   sync();
 });
+
+// Asks before submitting forms marked data-confirm (deleting mailboxes).
+document.addEventListener("submit", (e) => {
+  const msg = e.target.dataset && e.target.dataset.confirm;
+  if (msg && !window.confirm(msg)) e.preventDefault();
+});

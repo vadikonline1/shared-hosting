@@ -34,6 +34,21 @@ type Config struct {
 	Apps AppsConfig `json:"apps"`
 	SFTP SFTPConfig `json:"sftp"`
 	Cron CronConfig `json:"cron"`
+	Mail MailConfig `json:"mail"`
+}
+
+// MailConfig is for the Exim + Dovecot mail server. Empty Dir = not installed.
+type MailConfig struct {
+	// Dir holds the lookup files, passwd file, DKIM keys and TLS copy
+	// (owner hpanel, group hpmail), e.g. /var/lib/hpanel-mail.
+	Dir string `json:"dir"`
+	// VmailDir is the mail store, owned by vmail (group-writable for the
+	// panel so that deleted mailboxes can be removed).
+	VmailDir string `json:"vmail_dir"`
+	// ReloadTrigger is watched by hpanel-mail-reload.path (root): reloads
+	// Dovecot and Exim after a certificate change.
+	ReloadTrigger string `json:"reload_trigger"`
+	DKIMSelector  string `json:"dkim_selector"`
 }
 
 type SFTPConfig struct {

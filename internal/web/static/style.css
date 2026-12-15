@@ -24,3 +24,4 @@ form.inline{display:inline}.row{display:flex;gap:.6rem;flex-wrap:wrap;align-item
 textarea.small{min-height:5rem}
 pre.log{background:#0f1420;color:#d6dbe6;padding:.8rem;border-radius:8px;overflow:auto;max-height:60vh;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
 [hidden]{display:none!important}
+code.wrap{word-break:break-all;white-space:pre-wrap}
