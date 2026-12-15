@@ -5,12 +5,18 @@
 # Required environment: HOSTNAME_PANEL ADMIN_EMAIL PANEL_USER FAMILY (debian|rhel)
 #   TLS_CERT TLS_KEY (initial certificate: the panel's self-signed one)
 # Optional: MAIL_DIR (/var/lib/hpanel-mail) VMAIL_DIR (/var/vmail) DKIM_SELECTOR (hpanel)
+#   ANTISPAM (1: rspamd is installed and Exim should ask it; see setup-antispam.sh)
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${HOSTNAME_PANEL:?}" "${ADMIN_EMAIL:?}" "${PANEL_USER:?}" "${FAMILY:?}" "${TLS_CERT:?}" "${TLS_KEY:?}"
 MAIL_DIR="${MAIL_DIR:-/var/lib/hpanel-mail}"
 VMAIL_DIR="${VMAIL_DIR:-/var/vmail}"
 DKIM_SELECTOR="${DKIM_SELECTOR:-hpanel}"
+ANTISPAM_LINE="# antispam dezactivat"
+if [[ "${ANTISPAM:-0}" == 1 ]]; then
+  if exim -bV 2>/dev/null | grep -q Content_Scanning; then ANTISPAM_LINE="HP_ANTISPAM = yes"
+  else echo "ATENȚIE: Exim fără Content_Scanning: antispam dezactivat" >&2; fi
+fi
 NOLOGIN="$(command -v nologin || echo /sbin/nologin)"
 
 if [[ $FAMILY == debian ]]; then
@@ -47,7 +53,7 @@ LISTEN="*"; [[ -s /proc/net/if_inet6 ]] && LISTEN="*, ::"
 render() {
   sed -e "s|@HOSTNAME@|$HOSTNAME_PANEL|g" -e "s|@MAILDIR@|$MAIL_DIR|g" -e "s|@VMAIL@|$VMAIL_DIR|g" \
       -e "s|@VMAIL_UID@|$VMAIL_UID|g" -e "s|@EXIM_USER@|$EXIM_USER|g" -e "s|@ADMIN_EMAIL@|$ADMIN_EMAIL|g" \
-      -e "s|@DKIM_SELECTOR@|$DKIM_SELECTOR|g" -e "s|@LISTEN@|$LISTEN|g" "$1"
+      -e "s|@DKIM_SELECTOR@|$DKIM_SELECTOR|g" -e "s|@LISTEN@|$LISTEN|g" -e "s|@ANTISPAM@|$ANTISPAM_LINE|g" "$1"
 }
 
 # ----------------------------------------------------------------- Exim
