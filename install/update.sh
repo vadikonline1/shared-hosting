@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# hpanel auto-update. Run as root by hpanel-update.service (timer, or the
+# panel's "Verifică acum" button through hpanel-update.path).
+#
+# It uses only the root-owned clone in /opt/hpanel/src (the panel user cannot
+# write to it): fetch main, and when main moved, re-run the installer with the
+# arguments saved at install time. If the installer fails or the panel does
+# not answer afterwards, it goes back to the previous commit and re-runs the
+# installer again.
+set -uo pipefail
+
+SRC=/opt/hpanel/src
+ARGS_FILE=/etc/hpanel/install.args
+STATUS=/var/lib/hpanel/run/update-status
+LOG=/var/log/hpanel-update.log
+BRANCH="${HPANEL_UPDATE_BRANCH:-main}"
+
+exec 9>/run/hpanel-update.lock
+flock -n 9 || { echo "o actualizare rulează deja"; exit 0; }
+exec >>"$LOG" 2>&1
+echo "=== $(date -Is) verificare actualizări"
+
+status() { # result, commit, message
+  local tmp="$STATUS.tmp"
+  printf 'result=%s\ncommit=%s\nchecked=%s\nmessage=%s\n' "$1" "$2" "$(date -Is)" "$3" >"$tmp"
+  chown root:hpanel "$tmp" 2>/dev/null; chmod 0640 "$tmp"
+  mv -f "$tmp" "$STATUS"
+}
+
+[[ -d $SRC/.git && -f $ARGS_FILE ]] || { echo "lipsește $SRC sau $ARGS_FILE"; exit 1; }
+cd "$SRC" || exit 1
+OLD="$(git rev-parse HEAD)"
+if ! git fetch -q origin "$BRANCH"; then
+  status failed "${OLD:0:12}" "git fetch a eșuat"
+  exit 1
+fi
+NEW="$(git rev-parse FETCH_HEAD)"
+if [[ "$OLD" == "$NEW" ]]; then
+  echo "la zi (${OLD:0:12})"
+  status ok "${OLD:0:12}" "la zi"
+  exit 0
+fi
+
+declare -a ARGS
+# shellcheck disable=SC1090
+. "$ARGS_FILE"   # sets ARGS=(...)
+
+healthy() {
+  systemctl is-active -q hpanel || return 1
+  for _ in $(seq 1 15); do
+    curl -skf -o /dev/null --max-time 5 https://127.0.0.1/login && return 0
+    sleep 2
+  done
+  return 1
+}
+
+run_install() {
+  git reset -q --hard "$1" && bash "$SRC/install/install.sh" "${ARGS[@]}" && healthy
+}
+
+echo "actualizare ${OLD:0:12} -> ${NEW:0:12}"
+if run_install "$NEW"; then
+  echo "actualizat la ${NEW:0:12}"
+  status ok "${NEW:0:12}" "actualizat de la ${OLD:0:12} ($(git log -1 --format=%s | tr -d '\n' | cut -c1-120))"
+  exit 0
+fi
+
+echo "actualizarea la ${NEW:0:12} a eșuat, revin la ${OLD:0:12}"
+if run_install "$OLD"; then
+  status rolled_back "${OLD:0:12}" "actualizarea la ${NEW:0:12} a eșuat; am revenit (vezi $LOG)"
+else
+  status failed "${OLD:0:12}" "actualizarea și revenirea au eșuat (vezi $LOG)"
+fi
+exit 1

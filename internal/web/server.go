@@ -43,6 +43,9 @@ type Server struct {
 	SFTPListen string
 	// Getenv reads captcha keys from the environment (os.Getenv when nil).
 	Getenv func(string) string
+	// UpdateStatus is the file install/update.sh writes; UpdateTrigger the
+	// file hpanel-update.path watches. Empty: the updates card is hidden.
+	UpdateStatus, UpdateTrigger string
 
 	pages map[string]*template.Template
 }
@@ -129,6 +132,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /backups/schedule", adminOnly(s.backupSchedule))
 	authed.HandleFunc("GET /settings", adminOnly(s.settingsPage))
 	authed.HandleFunc("POST /settings", adminOnly(s.saveSettings))
+	authed.HandleFunc("POST /settings/update", adminOnly(s.checkUpdate))
 	authed.HandleFunc("GET /account", s.accountPage)
 	authed.HandleFunc("GET /account/totp.png", s.totpQR)
 	authed.HandleFunc("POST /account/{op}", s.accountOp)
