@@ -1,5 +1,5 @@
 # Local stack: docker compose -f deploy/dev/compose.yml up --build
-# Panel: https://panel.localhost:8443  (admin / admin-dev-123)
+# Panel: https://panel.localhost:8443  (admin / admin-dev-123), SFTP on port 2222
 # Sites: add "127.0.0.1 example.test www.example.test" to /etc/hosts,
 #        then http://example.test:8080
 # Run it from the repository root (site files land in ./.hpanel-dev/sites).
@@ -24,6 +24,7 @@ services:
       dockerfile: deploy/dev/Dockerfile
       args:
         BIN_STAGE: ${HPANEL_BIN_STAGE:-build}
+        OLS_IMAGE: ${HPANEL_OLS_IMAGE:-litespeedtech/openlitespeed:latest}
     container_name: hpanel-dev-panel
     environment:
       HPANEL_HOSTNAME: panel.localhost
@@ -36,10 +37,13 @@ services:
     ports:
       - "8080:80"
       - "8443:443"
+      - "2222:2222"
     volumes:
       - ${PWD}/.hpanel-dev/sites:/home/hpsites
       - data:/var/lib/hpanel
+      - backups:/var/backups/hpanel
       - /var/run/docker.sock:/var/run/docker.sock
 volumes:
   db:
   data:
+  backups:

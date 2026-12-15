@@ -141,6 +141,34 @@ func (f *FM) Remove(p string) error {
 	return f.root.RemoveAll(p)
 }
 
+// OpenFile opens p with the given flags inside the site.
+func (f *FM) OpenFile(p string, flag int, perm fs.FileMode) (*os.File, error) {
+	return f.root.OpenFile(Clean(p), flag, perm&0o777)
+}
+
+// ReadDir returns the entries of a directory (symlinks are not followed).
+func (f *FM) ReadDir(p string) ([]fs.FileInfo, error) {
+	d, err := f.root.Open(Clean(p))
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	return d.Readdir(-1)
+}
+
+// RemoveOne removes a file or an empty directory.
+func (f *FM) RemoveOne(p string) error {
+	p = Clean(p)
+	if p == "." {
+		return errors.New("nu se poate șterge rădăcina site-ului")
+	}
+	return f.root.Remove(p)
+}
+
+func (f *FM) Chtimes(p string, atime, mtime time.Time) error {
+	return f.root.Chtimes(Clean(p), atime, mtime)
+}
+
 // Chmod accepts only permission bits; setuid/setgid/sticky are dropped.
 func (f *FM) Chmod(p string, mode fs.FileMode) error {
 	return f.root.Chmod(Clean(p), mode&0o777)

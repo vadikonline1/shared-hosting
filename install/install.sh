@@ -9,12 +9,13 @@
 # hpanel runs as root except fixed systemd units (see docs/ARCHITECTURE.md).
 #
 #   sudo ./install/install.sh --hostname panel.example.com --email you@example.com \
-#        [--ssh-port 22] [--open-ports 25,587] [--no-docker] [--firewall auto|nftables|firewalld|none]
+#        [--ssh-port 22] [--sftp-port 2222] [--open-ports 25,587] [--no-docker] [--firewall auto|nftables|firewalld|none]
 set -euo pipefail
 
 HOSTNAME_PANEL=""
 EMAIL=""
 SSH_PORT=""
+SFTP_PORT=2222
 OPEN_PORTS=""
 WITH_DOCKER=1
 FIREWALL=auto
@@ -25,6 +26,7 @@ while [[ $# -gt 0 ]]; do
     --hostname) HOSTNAME_PANEL="$2"; shift 2 ;;
     --email) EMAIL="$2"; shift 2 ;;
     --ssh-port) SSH_PORT="$2"; shift 2 ;;
+    --sftp-port) SFTP_PORT="$2"; shift 2 ;;
     --open-ports) OPEN_PORTS="$2"; shift 2 ;;
     --no-docker) WITH_DOCKER=0; shift ;;
     --firewall) FIREWALL="$2"; shift 2 ;;
@@ -40,6 +42,7 @@ warn() { echo "ATENȚIE: $*" >&2; }
 [[ -n "$HOSTNAME_PANEL" && -n "$EMAIL" ]] || die "folosire: $0 --hostname panel.example.com --email you@example.com"
 [[ "$HOSTNAME_PANEL" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "hostname invalid"
 [[ -z "$OPEN_PORTS" || "$OPEN_PORTS" =~ ^[0-9]+(,[0-9]+)*$ ]] || die "--open-ports: listă de porturi separate prin virgulă"
+[[ "$SFTP_PORT" =~ ^[0-9]+$ && "$SFTP_PORT" -ge 1024 ]] || die "--sftp-port: un port >= 1024 (panelul nu are voie să deschidă porturi privilegiate)"
 
 . /etc/os-release
 case "$ID" in
@@ -89,13 +92,13 @@ log "Pachete de bază"
 if [[ $FAMILY == debian ]]; then
   apt-get update -q
   pkg_install curl wget ca-certificates openssl git socat cron nftables acl mariadb-server \
-    exim4-daemon-light tar uidmap dbus-user-session
+    exim4-daemon-light tar uidmap dbus-user-session restic rclone
   CRON_SVC=cron
 else
   pkg_install dnf-plugins-core epel-release
   dnf config-manager --set-enabled crb 2>/dev/null || true
   pkg_install curl wget ca-certificates openssl git socat cronie nftables acl mariadb-server tar \
-    shadow-utils policycoreutils-python-utils
+    shadow-utils policycoreutils-python-utils restic rclone
   CRON_SVC=crond
 fi
 systemctl enable --now "$CRON_SVC"
@@ -146,6 +149,8 @@ install -d -o root -g "$PANEL_USER" -m 0750 "$ETC"
 install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$DATA_DIR" "$DATA_DIR/run" "$OLS_CONF" "$OLS_CONF/vhosts" "$SSL_DIR"
 install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SITES_ROOT"
 install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SRV_DIR" "$SRV_DIR/acme" "$SRV_DIR/acme/.well-known" "$SRV_DIR/acme/.well-known/acme-challenge"
+install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SRV_DIR/cron"
+install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 /var/backups/hpanel
 install -d -o root -g root -m 0755 "$BIN_DIR"
 touch "$DATA_DIR/run/ols-reload"; chown "$PANEL_USER:$PANEL_USER" "$DATA_DIR/run/ols-reload"
 
@@ -319,7 +324,9 @@ cat > "$ETC/config.json" <<JSON
   "mariadb": { "dsn": "hpanel:$DB_PASS@unix($DB_SOCK)/" },
   "acme": { "home": "$ACME_HOME", "email": "$EMAIL" },
   "smtp": { "addr": "$SMTP_ADDR", "from": "hpanel@$HOSTNAME_PANEL", "to": "$EMAIL" },
-  "apps": { "docker_socket": "$DOCKER_SOCK" }
+  "apps": { "docker_socket": "$DOCKER_SOCK" },
+  "sftp": { "listen": ":$SFTP_PORT" },
+  "cron": { "jobs_file": "$SRV_DIR/cron/jobs.json", "path_extra": "$(dirname "$PHP_BIN")" }
 }
 JSON
 chown root:"$PANEL_USER" "$ETC/config.json"; chmod 0640 "$ETC/config.json"
@@ -327,7 +334,7 @@ chown root:"$PANEL_USER" "$ETC/config.json"; chmod 0640 "$ETC/config.json"
 # ---------------------------------------------------------------- firewall
 log "Firewall"
 FW_PORTS="${SSH_PORT:-$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | head -1)}"
-FW_PORTS="${FW_PORTS:-22},80,443${OPEN_PORTS:+,$OPEN_PORTS}"
+FW_PORTS="${FW_PORTS:-22},80,443,$SFTP_PORT${OPEN_PORTS:+,$OPEN_PORTS}"
 if [[ $FIREWALL == auto ]]; then
   if systemctl is-active --quiet firewalld; then FIREWALL=firewalld; else FIREWALL=nftables; fi
 fi
@@ -356,7 +363,7 @@ esac
 # ------------------------------------------------------------------ systemd
 log "Unități systemd"
 install -m 0644 "$REPO_DIR"/install/systemd/hpanel.service "$REPO_DIR"/install/systemd/hpanel-ols-reload.path \
-  "$REPO_DIR"/install/systemd/hpanel-ols-reload.service /etc/systemd/system/
+  "$REPO_DIR"/install/systemd/hpanel-ols-reload.service "$REPO_DIR"/install/systemd/hpanel-cron.service /etc/systemd/system/
 [[ $WITH_DOCKER == 1 ]] && install -m 0644 "$REPO_DIR"/install/systemd/hpapps-docker.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now hpanel-ols-reload.path
@@ -385,6 +392,7 @@ rm -rf /tmp/lshttpd   # recreated by OLS for the new worker user
 systemctl enable lsws
 systemctl restart lsws
 systemctl enable --now hpanel
+systemctl enable --now hpanel-cron
 sleep 2
 systemctl --no-pager --lines=0 status hpanel || die "hpanel nu a pornit: journalctl -u hpanel"
 
@@ -399,6 +407,7 @@ cat <<DONE
  Parolă:     ${ADMIN_PASS:-<neschimbată>}
  PHP:        $PHP_VERSION (implicit pentru site-uri noi)
  Firewall:   $FIREWALL ($FW_PORTS)
+ SFTP:       port $SFTP_PORT (conturi create din panel, per site)
 
  De aici încolo nimic din hpanel nu rulează ca root.
  Resetare parolă:  echo 'parolanoua123' | sudo -u hpanel $BIN_DIR/hpanel admin admin

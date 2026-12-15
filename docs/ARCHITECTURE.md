@@ -89,9 +89,15 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 - La crearea unui site (sau cu „Sincronizează DNS”) panelul găsește zona, creează/actualizează A/AAAA pentru `domeniu`, `www` și, dacă e activ aliasul, `panel`/`admin`, cu sau fără proxy (nor portocaliu). Înregistrările create poartă comentariul `hpanel`; la ștergerea site-ului se șterg doar acelea.
 - Site-urile din Cloudflare primesc certificatul prin **DNS-01** (`acme.sh --dns dns_cf`), deci funcționează și cu proxy-ul Cloudflare pornit.
 
+## Cron, SFTP și backup (etapa 3)
+
+- **Cron**: panelul scrie `/srv/hpanel/cron/jobs.json`; `hpanel-cron.service` (`hpanel cron-daemon`) rulează ca `hpsites`, în directorul site-ului, cu `umask 002`, timeout 1h și ieșirea în `<site>/logs/cron.log`. `php` din PATH e versiunea implicită a serverului. Nu se folosește crontab-ul de sistem.
+- **SFTP**: server SFTP integrat în panel (`golang.org/x/crypto/ssh` + `pkg/sftp`), implicit pe portul 2222. Conturile sunt virtuale (în baza panelului, parolă bcrypt și/sau chei publice), fiecare închis prin `os.Root` în directorul unui site. Fără shell, exec, port forwarding sau symlink-uri. Fișierele rămân `hpanel:hpsites`, deci PHP le poate citi. SSH-ul de sistem (22) rămâne doar pentru administratorul serverului.
+- **Backup**: restic, cu destinații local (`/var/backups/hpanel/...`), S3 sau Google Drive (prin rclone, configurat din variabile de mediu, fără fișier). Parola repo-ului e generată de panel. Fiecare backup conține fișierele site-ului și câte un dump `mariadb-dump` per bază. Programare zilnică (ora din panel, sau oprit), retenție `--keep-daily/--keep-weekly`. Restaurarea nu suprascrie nimic: merge în `<site>/restore-<data>/`, iar un dump se poate importa apoi din panel.
+
 ## Firewall
 
-- Fără firewalld: `hpanel-firewall.service` încarcă `/etc/hpanel/hpanel.nft`, un tabel nftables propriu (`inet hpanel`, politică `drop` pe input). Nu atinge `/etc/nftables.conf` și nici tabelele Docker. Deschise: portul SSH detectat (sau `--ssh-port`), 80, 443/tcp, 443/udp (HTTP/3) și `--open-ports`.
+- Fără firewalld: `hpanel-firewall.service` încarcă `/etc/hpanel/hpanel.nft`, un tabel nftables propriu (`inet hpanel`, politică `drop` pe input). Nu atinge `/etc/nftables.conf` și nici tabelele Docker. Deschise: portul SSH detectat (sau `--ssh-port`), 80, 443/tcp, 443/udp (HTTP/3), SFTP-ul panelului (2222 sau `--sftp-port`) și `--open-ports`.
 - Cu firewalld activ (Rocky): porturile se deschid în firewalld, care folosește oricum nftables; un al doilea tabel cu `drop` s-ar cumula cu regulile lui.
 
 ## Rețea și 443
@@ -108,7 +114,7 @@ Internet ──:80/:443──► OpenLiteSpeed (master root, workeri hpsites)
 - Panelul ascultă doar pe loopback; din exterior se ajunge la el numai prin OLS pe 443.
 - Fiecare site cu „panel alias” primește un vhost propriu care trimite spre panel, ca SNI să servească certificatul site-ului pentru `panel.<domeniu>`.
 - Un site fără SSL e mapat doar pe :80. După emiterea certificatului e mapat și pe :443, iar :80 redirecționează spre HTTPS (în afară de `/.well-known/acme-challenge/`).
-- Firewall: doar 22, 80, 443. Consola WebAdmin OLS (7080) rămâne închisă.
+- Firewall: doar SSH, 80, 443 și SFTP-ul panelului. Consola WebAdmin OLS (7080) rămâne închisă.
 
 ## SSL
 
@@ -128,7 +134,7 @@ Exim e configurat ca server local: ascultă doar pe `127.0.0.1`/`::1`, livrează
 ## Structura codului
 
 ```
-cmd/hpanel/            CLI: serve | admin | apply | reload
+cmd/hpanel/            CLI: serve | admin | apply | reload | cron-daemon | ols-prepare (doar instalator)
 internal/config        /etc/hpanel/config.json
 internal/store         SQLite: admini, sesiuni, site-uri, baze
 internal/auth          bcrypt, sesiuni (token hash-uit în DB), CSRF, rate limit login
@@ -142,6 +148,9 @@ internal/notify        e-mail prin Exim local
 internal/web           handlere HTTP + șabloane
 internal/docker        client minimal pentru API-ul Docker (socket unix)
 internal/cloudflare    client DNS Cloudflare
+internal/cron          parser cron + daemon (rulează ca hpsites)
+internal/sftpd         server SFTP integrat, conturi virtuale
+internal/backup        restic (local, S3, Google Drive prin rclone)
 install/               install.sh, unități systemd, regulile nftables
 deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 ```
@@ -163,6 +172,7 @@ deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 - panelul pe 443 prin OLS, redirect 80 → 443, alias `panel.<domeniu>`;
 - PHP rulează ca `hpsites`, `open_basedir` activ, **nu** poate citi baza panelului sau cheile TLS, `umask 002` funcționează (fișiere 0664, directoare 2775), conexiune MariaDB din PHP;
 - aplicație Node.js 22, container nginx și reverse proxy, servite prin OLS;
+- cron rulat ca `hpsites` cu PHP-ul serverului; SFTP cu cheie (exec și ieșirea din director refuzate, fișierul urcat servit de OLS); backup restic local, restaurare și import SQL;
 - fără erori sau avertismente OLS pentru directivele generate (inclusiv `websocket`, `umask`).
 
-**Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea efectivă pe Ubuntu și pe Rocky (repo-urile LiteSpeed/Rocky nu sunt accesibile din mediul de test), Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat).
+**Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea efectivă pe Ubuntu și pe Rocky (repo-urile LiteSpeed/Rocky nu sunt accesibile din mediul de test), Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive.

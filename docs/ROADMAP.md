@@ -2,7 +2,7 @@
 
 Fiecare etapă se termină cu ceva utilizabil pe un server real.
 
-## Etapa 1: site-uri PHP/HTML, SSL, baze de date, file manager (acest PR)
+## Etapa 1: site-uri PHP/HTML, SSL, baze de date, file manager
 
 - [x] Instalator unic ca root: OLS, ultimul lsphp, MariaDB, Exim local, acme.sh, utilizatori, firewall
 - [x] Panel ca `hpanel`, fără sudo; reload OLS prin unitate systemd `.path`
@@ -24,11 +24,14 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Loguri: aplicație, erori și acces OLS (vizualizare în panel)
 - [ ] Certificate wildcard (opțiune în UI)
 
-## Etapa 3: backup, cron, loguri, SSH/FTP
+## Etapa 3: backup, cron, loguri, SFTP
 
-- Backup cu restic: local, S3 și Google Drive (prin rclone), programat și cu restaurare testată
-- Cron jobs per site (în crontab-ul `hpsites`, prin panel)
-- SFTP chroot per site. Necesită utilizatori de sistem, deci depinde de decizia din etapa 5
+- [x] Backup cu restic: local, S3 și Google Drive (prin rclone), fișiere + dump MariaDB, programat zilnic, retenție
+- [x] Restaurare într-un director nou al site-ului (`restore-<data>/`) și import SQL din panel
+- [x] Cron jobs per site, rulate de `hpanel-cron` ca `hpsites` (fără crontab de sistem), log în `logs/cron.log`
+- [x] SFTP integrat în panel (port 2222), conturi virtuale per site, închise în directorul site-ului, fără shell
+- [x] Verificat pe stiva locală: cron, SFTP cu cheie, backup + restaurare + import SQL
+- [ ] Test real cu S3 și Google Drive
 
 ## Etapa 4: e-mail complet
 

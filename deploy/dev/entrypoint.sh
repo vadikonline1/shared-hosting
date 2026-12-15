@@ -27,7 +27,8 @@ WORKER_USER="$(awk '/^workerUser/{print $2}' $LSWS/conf/httpd_config.conf)"
 
 install -d -o root -g hpanel -m 0750 /etc/hpanel
 install -d -o hpanel -g hpanel -m 0700 $DATA $DATA/run
-install -d -o hpanel -g hpsites -m 2750 /home/hpsites /srv/hpanel /srv/hpanel/acme /srv/hpanel/acme/.well-known /srv/hpanel/acme/.well-known/acme-challenge
+install -d -o hpanel -g hpsites -m 2750 /home/hpsites /srv/hpanel /srv/hpanel/acme /srv/hpanel/acme/.well-known /srv/hpanel/acme/.well-known/acme-challenge /srv/hpanel/cron
+install -d -o hpanel -g hpanel -m 0700 /var/backups/hpanel
 install -d -o hpanel -g hpanel -m 0700 $OLS_CONF $OLS_CONF/vhosts $SSL
 touch $DATA/run/ols-reload && chown hpanel:hpanel $DATA/run/ols-reload
 
@@ -69,7 +70,9 @@ cat > /etc/hpanel/config.json <<JSON
     "docker_socket": "$( [ -S /var/run/docker.sock ] && echo /var/run/docker.sock )",
     "network_mode": "${HPANEL_APPS_NETWORK:-}",
     "host_sites_root": "${HPANEL_HOST_SITES_ROOT:-}"
-  }
+  },
+  "sftp": { "listen": ":2222" },
+  "cron": { "jobs_file": "/srv/hpanel/cron/jobs.json", "path_extra": "$(dirname "$PHP_BIN")" }
 }
 JSON
 chown root:hpanel /etc/hpanel/config.json && chmod 0640 /etc/hpanel/config.json
@@ -98,6 +101,9 @@ $LSWS/bin/lswsctrl start
   done
 ) &
 
-echo "[hpanel-dev] panel: https://$HOST (admin / $ADMIN_PASS)"
+# Stand-in for hpanel-cron.service: site cron jobs run as hpsites.
+runuser -u hpsites -- /opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json &
+
+echo "[hpanel-dev] panel: https://$HOST (admin / $ADMIN_PASS), SFTP: port 2222"
 cd $DATA
 exec runuser -u hpanel -- /opt/hpanel/bin/hpanel serve

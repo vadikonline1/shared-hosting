@@ -1,0 +1,77 @@
+{{define "content"}}
+<h1>Backup</h1>
+{{if not .Data.Enabled}}<div class="flash err">restic nu e instalat pe server; backup-ul e dezactivat.</div>{{end}}
+<div class="card">
+  <h2>Destinații</h2>
+  <p class="mute">Fiecare destinație e un depozit restic criptat. Pentru fiecare site se salvează fișierele (fără <code>tmp</code>, <code>logs</code>, <code>node_modules</code>) și un dump al fiecărei baze de date.</p>
+  <table>
+    <tr><th>Nume</th><th>Tip</th><th>Păstrare</th><th>Stare</th><th></th></tr>
+    {{range .Data.Targets}}
+    <tr><td>{{.Name}}</td><td>{{if eq .Kind "local"}}local{{else if eq .Kind "s3"}}S3{{else}}Google Drive{{end}}</td>
+      <td class="mute">{{.KeepDaily}} zilnice · {{.KeepWeekly}} săpt. · {{.KeepMonthly}} lunare</td>
+      <td>{{if .Enabled}}<span class="badge on">activă</span>{{else}}<span class="badge">oprită</span>{{end}}</td>
+      <td class="row">
+        <form method="post" action="/backups/targets/{{.ID}}/run" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost">Rulează acum</button></form>
+        <form method="post" action="/backups/targets/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost">{{if .Enabled}}Oprește{{else}}Pornește{{end}}</button></form>
+        <details><summary>Parola depozitului</summary><code>{{.Password}}</code></details>
+        <form method="post" action="/backups/targets/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Scoate</button></form>
+      </td></tr>
+    {{else}}<tr><td colspan="5" class="mute">Nicio destinație.</td></tr>{{end}}
+  </table>
+</div>
+
+<div class="card">
+  <h2>Destinație nouă</h2>
+  <form method="post" action="/backups/targets" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="row">
+      <input name="name" placeholder="nume, ex: s3-zilnic" required>
+      <select name="kind">
+        <option value="local">Director local</option>
+        <option value="s3">S3 (AWS, B2, Wasabi, R2, MinIO)</option>
+        <option value="gdrive">Google Drive</option>
+      </select>
+    </div>
+    <div class="row" data-kinds="local"><input name="path" placeholder="/var/backups/hpanel" value="/var/backups/hpanel" size="40"></div>
+    <div class="row" data-kinds="s3">
+      <input name="endpoint" placeholder="s3.eu-central-1.amazonaws.com" size="32">
+      <input name="bucket" placeholder="bucket">
+      <input name="prefix" placeholder="prefix (opțional)">
+      <input name="region" placeholder="regiune (opțional)" size="14">
+      <input name="access_key" placeholder="access key">
+      <input name="secret_key" type="password" placeholder="secret key" autocomplete="off">
+    </div>
+    <div data-kinds="gdrive" class="stack">
+      <input name="folder" placeholder="dosar în Drive, ex: hpanel-backup" size="40">
+      <textarea name="token" class="small" placeholder='rulează pe calculatorul tău: rclone authorize "drive"  — apoi lipește aici JSON-ul afișat'></textarea>
+    </div>
+    <div class="row">
+      <label>Zilnice <input name="keep_daily" value="7" size="3"></label>
+      <label>Săptămânale <input name="keep_weekly" value="4" size="3"></label>
+      <label>Lunare <input name="keep_monthly" value="6" size="3"></label>
+      <button>Adaugă și inițializează</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Programare</h2>
+  <form method="post" action="/backups/schedule" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Zilnic la ora <input name="hour" value="{{.Data.Hour}}" size="4"></label>
+    <span class="mute">(0–23, ora serverului; <code>off</code> dezactivează)</span>
+    <button>Salvează</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Ultimele rulări</h2>
+  <table>
+    <tr><th>Început</th><th>Destinație</th><th>Site</th><th>Rezultat</th></tr>
+    {{range .Data.Runs}}
+    <tr><td class="mute">{{time .StartedAt}}</td><td>{{.TargetName}}</td><td>{{.Site}}</td>
+      <td>{{if .OK}}<span class="badge on">ok</span>{{else if .FinishedAt.IsZero}}<span class="badge">rulează</span>{{else}}<span class="badge">eșuat</span>{{end}} <span class="mute">{{.Message}}</span></td></tr>
+    {{else}}<tr><td colspan="4" class="mute">Nicio rulare încă.</td></tr>{{end}}
+  </table>
+</div>
+{{end}}

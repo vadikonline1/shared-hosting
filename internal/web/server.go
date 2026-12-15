@@ -37,6 +37,8 @@ type Server struct {
 	// Secure marks the session cookie Secure. True in production (OLS
 	// serves HTTPS); tests turn it off.
 	Secure bool
+	// SFTPListen is shown on site pages (e.g. ":2222").
+	SFTPListen string
 
 	pages map[string]*template.Template
 }
@@ -70,7 +72,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "dashboard", "site", "files", "edit", "logs", "settings"} {
+	for _, p := range []string{"login", "dashboard", "site", "files", "edit", "logs", "settings", "backups", "sitebackups"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -98,6 +100,16 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/app/{action}", s.appAction)
 	authed.HandleFunc("POST /sites/{id}/dns", s.siteDNS)
 	authed.HandleFunc("GET /sites/{id}/logs", s.logs)
+	authed.HandleFunc("POST /sites/{id}/cron", s.cronAdd)
+	authed.HandleFunc("POST /sites/{id}/cron/{job}/{op}", s.cronOp)
+	authed.HandleFunc("POST /sites/{id}/sftp", s.sftpAdd)
+	authed.HandleFunc("POST /sites/{id}/sftp/{user}/{op}", s.sftpOp)
+	authed.HandleFunc("GET /sites/{id}/backups", s.siteBackups)
+	authed.HandleFunc("POST /sites/{id}/backups/{op}", s.siteBackupOp)
+	authed.HandleFunc("GET /backups", s.backupsPage)
+	authed.HandleFunc("POST /backups/targets", s.backupTargetAdd)
+	authed.HandleFunc("POST /backups/targets/{id}/{op}", s.backupTargetOp)
+	authed.HandleFunc("POST /backups/schedule", s.backupSchedule)
 	authed.HandleFunc("GET /settings", s.settingsPage)
 	authed.HandleFunc("POST /settings", s.saveSettings)
 	authed.HandleFunc("GET /sites/{id}/files", s.files)
