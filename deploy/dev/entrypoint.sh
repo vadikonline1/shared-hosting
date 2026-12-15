@@ -18,10 +18,15 @@ SSL=$DATA/ssl
 [ -n "$(ls -A $LSWS/conf/ 2>/dev/null)" ] || cp -R $LSWS/.conf/* $LSWS/conf/
 [ -n "$(ls -A $LSWS/admin/conf/ 2>/dev/null)" ] || cp -R $LSWS/admin/.conf/* $LSWS/admin/conf/
 
-getent group hpsites >/dev/null || groupadd --system hpsites
-id hpsites >/dev/null 2>&1 || useradd --system -g hpsites -d /home/hpsites -M -s /usr/sbin/nologin hpsites
-getent group hpanel >/dev/null || groupadd --system hpanel
-id hpanel >/dev/null 2>&1 || useradd --system -g hpanel -G hpsites -d $DATA -M -s /bin/sh hpanel
+# Fixed IDs: the volumes keep files across image rebuilds, and system IDs
+# shift whenever the image gains a package that creates its own user.
+getent group hpsites >/dev/null || groupadd --system -g 2001 hpsites
+id hpsites >/dev/null 2>&1 || useradd --system -u 2001 -g hpsites -d /home/hpsites -M -s /usr/sbin/nologin hpsites
+getent group hpanel >/dev/null || groupadd --system -g 2000 hpanel
+id hpanel >/dev/null 2>&1 || useradd --system -u 2000 -g hpanel -G hpsites -d $DATA -M -s /bin/sh hpanel
+getent group hpmail >/dev/null || groupadd --system -g 2002 hpmail
+getent group vmail >/dev/null || groupadd --system -g 2003 vmail
+id vmail >/dev/null 2>&1 || useradd --system -u 2003 -g vmail -d /var/vmail -M -s /usr/sbin/nologin vmail
 WORKER_USER="$(awk '/^workerUser/{print $2}' $LSWS/conf/httpd_config.conf)"
 [ -n "$WORKER_USER" ] && id "$WORKER_USER" >/dev/null 2>&1 && usermod -aG hpsites "$WORKER_USER"
 
@@ -65,14 +70,15 @@ cat > /etc/hpanel/config.json <<JSON
   "php": { "version": "${PHP_NUM:0:1}.${PHP_NUM:1}", "binary": "$PHP_BIN" },
   "mariadb": { "dsn": "hpanel:${HPANEL_DB_PASSWORD:-hpanel-dev}@tcp(${HPANEL_DB_HOST:-mariadb}:3306)/", "user_host": "%" },
   "acme": { "home": "$DATA/acme", "email": "dev@localhost" },
-  "smtp": {},
+  "smtp": { "addr": "127.0.0.1:25", "from": "hpanel@$HOST", "to": "admin@$HOST" },
   "apps": {
     "docker_socket": "$( [ -S /var/run/docker.sock ] && echo /var/run/docker.sock )",
     "network_mode": "${HPANEL_APPS_NETWORK:-}",
     "host_sites_root": "${HPANEL_HOST_SITES_ROOT:-}"
   },
   "sftp": { "listen": ":2222" },
-  "cron": { "jobs_file": "/srv/hpanel/cron/jobs.json", "path_extra": "$(dirname "$PHP_BIN")" }
+  "cron": { "jobs_file": "/srv/hpanel/cron/jobs.json", "path_extra": "$(dirname "$PHP_BIN")" },
+  "mail": { "dir": "/var/lib/hpanel-mail", "vmail_dir": "/var/vmail", "reload_trigger": "$DATA/run/mail-reload" }
 }
 JSON
 chown root:hpanel /etc/hpanel/config.json && chmod 0640 /etc/hpanel/config.json
@@ -83,6 +89,13 @@ if [ -S /var/run/docker.sock ]; then
   getent group "$SOCK_GID" >/dev/null || groupadd -g "$SOCK_GID" dockerhost
   usermod -aG "$(getent group "$SOCK_GID" | cut -d: -f1)" hpanel
 fi
+
+# Mail: the same setup script as install.sh, then the daemons without systemd.
+HOSTNAME_PANEL="$HOST" ADMIN_EMAIL="${HPANEL_ADMIN_EMAIL:-admin@example.com}" PANEL_USER=hpanel FAMILY=debian \
+  TLS_CERT=$SSL/default.crt TLS_KEY=$SSL/default.key bash /opt/hpanel/install/mail/setup-mail.sh
+touch $DATA/run/mail-reload && chown hpanel:hpanel $DATA/run/mail-reload
+dovecot
+exim -bd -q30m &   # parent is PID 1, so Exim stays in the foreground
 
 if [ ! -f $DATA/panel.db ]; then
   printf '%s\n' "$ADMIN_PASS" | runuser -u hpanel -- /opt/hpanel/bin/hpanel admin admin
@@ -101,9 +114,21 @@ $LSWS/bin/lswsctrl start
   done
 ) &
 
+# Stand-in for hpanel-mail-reload.path.
+(
+  last="$(stat -c %Y.%s $DATA/run/mail-reload)"
+  while sleep 2; do
+    now="$(stat -c %Y.%s $DATA/run/mail-reload 2>/dev/null || true)"
+    if [ "$now" != "$last" ]; then
+      last="$now"; echo "[hpanel-dev] reload mail"; doveadm reload || true
+      kill -HUP "$(cat /run/exim4/exim.pid 2>/dev/null || pgrep -o exim)" 2>/dev/null || true
+    fi
+  done
+) &
+
 # Stand-in for hpanel-cron.service: site cron jobs run as hpsites.
 runuser -u hpsites -- /opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json &
 
-echo "[hpanel-dev] panel: https://$HOST (admin / $ADMIN_PASS), SFTP: port 2222"
+echo "[hpanel-dev] panel: https://$HOST (admin / $ADMIN_PASS), SFTP: port 2222, IMAPS 993, SMTP 25/587"
 cd $DATA
 exec runuser -u hpanel -- /opt/hpanel/bin/hpanel serve

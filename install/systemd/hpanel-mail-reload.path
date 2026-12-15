@@ -1,0 +1,12 @@
+# Watches a file the panel user can write. When it changes (new TLS
+# certificate for IMAP/SMTP), systemd (root) runs hpanel-mail-reload.service,
+# a fixed action that takes no input from the panel.
+[Unit]
+Description=Watch for hpanel mail reload requests
+
+[Path]
+PathModified=/var/lib/hpanel/run/mail-reload
+Unit=hpanel-mail-reload.service
+
+[Install]
+WantedBy=multi-user.target

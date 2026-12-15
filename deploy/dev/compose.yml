@@ -1,5 +1,6 @@
 # Local stack: docker compose -f deploy/dev/compose.yml up --build
-# Panel: https://panel.localhost:8443  (admin / admin-dev-123), SFTP on port 2222
+# Panel: https://panel.localhost:8443  (admin / admin-dev-123), SFTP on port 2222,
+# mail: SMTP 2525 (25) and 5587 (587), IMAPS 9993
 # Sites: add "127.0.0.1 example.test www.example.test" to /etc/hosts,
 #        then http://example.test:8080
 # Run it from the repository root (site files land in ./.hpanel-dev/sites).
@@ -38,12 +39,19 @@ services:
       - "8080:80"
       - "8443:443"
       - "2222:2222"
+      - "2525:25"
+      - "5587:587"
+      - "9993:993"
     volumes:
       - ${PWD}/.hpanel-dev/sites:/home/hpsites
       - data:/var/lib/hpanel
       - backups:/var/backups/hpanel
+      - mail:/var/lib/hpanel-mail
+      - vmail:/var/vmail
       - /var/run/docker.sock:/var/run/docker.sock
 volumes:
   db:
   data:
   backups:
+  mail:
+  vmail:

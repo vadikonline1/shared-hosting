@@ -111,6 +111,37 @@ type Record struct {
 	TTL     int    `json:"ttl"`
 	Proxied bool   `json:"proxied"`
 	Comment string `json:"comment,omitempty"`
+	// Priority is used by MX records only.
+	Priority *int `json:"priority,omitempty"`
+}
+
+// ErrForeign means a record of that kind exists and hpanel did not create it,
+// so it is left alone (e.g. an MX pointing to Google Workspace).
+var ErrForeign = errors.New("există deja o înregistrare care nu a fost creată de hpanel")
+
+// Ensure creates r, or updates the record of the same type and name that
+// hpanel created earlier. sameKind narrows which existing records count
+// (e.g. only "v=spf1" TXT records); nil means all of that type and name.
+// A matching record not created by hpanel is not touched: ErrForeign.
+func (c *Client) Ensure(ctx context.Context, zone string, r Record, sameKind func(Record) bool) error {
+	existing, err := c.records(ctx, zone, r.Type, r.Name)
+	if err != nil {
+		return err
+	}
+	r.Comment = Marker
+	if r.TTL == 0 {
+		r.TTL = 1
+	}
+	for _, e := range existing {
+		if sameKind != nil && !sameKind(e) {
+			continue
+		}
+		if e.Comment != Marker {
+			return ErrForeign
+		}
+		return c.call(ctx, http.MethodPut, "/zones/"+url.PathEscape(zone)+"/dns_records/"+url.PathEscape(e.ID), nil, r, nil)
+	}
+	return c.call(ctx, http.MethodPost, "/zones/"+url.PathEscape(zone)+"/dns_records", nil, r, nil)
 }
 
 func (c *Client) records(ctx context.Context, zone, typ, name string) ([]Record, error) {
@@ -133,9 +164,15 @@ func (c *Client) Upsert(ctx context.Context, zone, typ, name, content string, pr
 	return c.call(ctx, http.MethodPost, "/zones/"+url.PathEscape(zone)+"/dns_records", nil, rec, nil)
 }
 
-// DeleteOwned removes records named name that hpanel created.
+// DeleteOwned removes A/AAAA records named name that hpanel created.
 func (c *Client) DeleteOwned(ctx context.Context, zone, name string) error {
-	for _, typ := range []string{"A", "AAAA"} {
+	return c.DeleteOwnedTypes(ctx, zone, name, "A", "AAAA")
+}
+
+// DeleteOwnedTypes removes records of the given types named name that
+// hpanel created.
+func (c *Client) DeleteOwnedTypes(ctx context.Context, zone, name string, types ...string) error {
+	for _, typ := range types {
 		recs, err := c.records(ctx, zone, typ, name)
 		if err != nil {
 			return err

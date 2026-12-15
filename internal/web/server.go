@@ -104,6 +104,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/cron/{job}/{op}", s.cronOp)
 	authed.HandleFunc("POST /sites/{id}/sftp", s.sftpAdd)
 	authed.HandleFunc("POST /sites/{id}/sftp/{user}/{op}", s.sftpOp)
+	authed.HandleFunc("POST /sites/{id}/mail/{op}", s.mailOp)
+	authed.HandleFunc("POST /sites/{id}/mail/{kind}/{item}/{op}", s.mailItemOp)
 	authed.HandleFunc("GET /sites/{id}/backups", s.siteBackups)
 	authed.HandleFunc("POST /sites/{id}/backups/{op}", s.siteBackupOp)
 	authed.HandleFunc("GET /backups", s.backupsPage)

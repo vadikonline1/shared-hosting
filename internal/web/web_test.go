@@ -10,12 +10,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/backup"
+	"github.com/vadikonline1/shared-hosting/internal/cloudflare"
 	"github.com/vadikonline1/shared-hosting/internal/docker"
+	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
@@ -82,8 +85,10 @@ func (f *fakeApps) Logs(_ context.Context, n string, _ int) (string, error) {
 }
 
 type fakeDNS struct {
-	records map[string]string // name -> ip
-	proxied map[string]bool
+	records   map[string]string // name -> ip
+	proxied   map[string]bool
+	typed     map[string]cloudflare.Record // "TYPE name prefix" -> record (Ensure)
+	foreignMX string                       // a domain whose MX was set by hand
 }
 
 func (f *fakeDNS) Verify(context.Context) error { return nil }
@@ -96,6 +101,25 @@ func (f *fakeDNS) Upsert(_ context.Context, _, _, name, content string, proxied 
 }
 func (f *fakeDNS) DeleteOwned(_ context.Context, _, name string) error {
 	delete(f.records, name)
+	return nil
+}
+func (f *fakeDNS) Ensure(_ context.Context, _ string, r cloudflare.Record, _ func(cloudflare.Record) bool) error {
+	if f.typed == nil {
+		f.typed = map[string]cloudflare.Record{}
+	}
+	key := r.Type + " " + r.Name + " " + strings.SplitN(r.Content, " ", 2)[0]
+	if r.Name == f.foreignMX && r.Type == "MX" {
+		return cloudflare.ErrForeign
+	}
+	f.typed[key] = r
+	return nil
+}
+func (f *fakeDNS) DeleteOwnedTypes(_ context.Context, _, name string, types ...string) error {
+	for k, r := range f.typed {
+		if r.Name == name && slices.Contains(types, r.Type) {
+			delete(f.typed, k)
+		}
+	}
 	return nil
 }
 
@@ -126,6 +150,8 @@ esac
 `
 
 type env struct {
+	mailDir  string
+	vmail    string
 	cronFile string
 	dumps    *fakeDumper
 	apps     *fakeApps
@@ -162,6 +188,11 @@ func newEnv(t *testing.T) *env {
 		apps: &fakeApps{specs: map[string]docker.Spec{}, running: map[string]bool{}},
 		dns:  &fakeDNS{records: map[string]string{}, proxied: map[string]bool{}}}
 	e.cronFile = filepath.Join(d, "jobs.json")
+	e.mailDir, e.vmail = filepath.Join(d, "mail"), filepath.Join(d, "vmail")
+	os.MkdirAll(filepath.Join(e.mailDir, "dkim"), 0o750)
+	os.MkdirAll(filepath.Join(e.mailDir, "tls"), 0o750)
+	os.MkdirAll(e.vmail, 0o770)
+	os.WriteFile(filepath.Join(e.mailDir, "dovecot-version"), []byte("2.4.2\n"), 0o640)
 	e.dumps = &fakeDumper{}
 	restic := filepath.Join(d, "restic")
 	os.WriteFile(restic, []byte(fakeRestic), 0o755)
@@ -169,7 +200,8 @@ func newEnv(t *testing.T) *env {
 		CronFile: e.cronFile, CronPathExt: "/usr/local/lsws/lsphp85/bin",
 		Backups: &sites.Backups{Runner: &backup.Runner{Bin: restic, CacheDir: filepath.Join(d, "cache")}, Dumper: e.dumps, TmpDir: filepath.Join(d, "btmp")},
 		Apps:    e.apps, PortMin: 20000, PortMax: 20010, DefaultIP: "203.0.113.7",
-		DNS: func(string) sites.DNSProvider { return e.dns }}
+		DNS:  func(string) sites.DNSProvider { return e.dns },
+		Mail: &mail.Dir{Path: e.mailDir, VmailDir: e.vmail, ReloadTrigger: filepath.Join(d, "mail-reload")}, MailHost: "panel.host.ro"}
 	s := &Server{Auth: auth.New(st), Sites: m, Store: st, PanelHost: "panel.host.ro", PHP: "8.5", SFTPListen: ":2222"}
 	h, err := s.Handler()
 	if err != nil {
@@ -459,5 +491,124 @@ func TestCronSFTPBackup(t *testing.T) {
 	}
 	if _, body := e.post("/sites/1/backups/import", url.Values{"db": {"1"}, "path": {"../../../etc/passwd"}}); strings.Contains(body, "importat") {
 		t.Fatal("import outside site")
+	}
+}
+
+func TestMail(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	e.get("/settings")
+	e.post("/settings", url.Values{"section": {"cloudflare"}, "cf_token": {"tok-1234567890"}})
+	e.post("/sites", url.Values{"domain": {"posta.ro"}, "kind": {"php"}, "cloudflare": {"1"}})
+	e.post("/sites", url.Values{"domain": {"google.ro"}, "kind": {"static"}, "cloudflare": {"1"}})
+	read := func(n string) string { b, _ := os.ReadFile(filepath.Join(e.mailDir, n)); return string(b) }
+
+	_, body := e.get("/sites/1")
+	if !strings.Contains(body, "Activează e-mail") {
+		t.Fatal("no enable button")
+	}
+	if _, body := e.post("/sites/1/mail/enable", url.Values{}); !strings.Contains(body, "E-mail activat pentru posta.ro") {
+		t.Fatalf("enable: %s", body)
+	}
+	if read("domains") != "posta.ro\n" || read("dkim_domains") != "posta.ro: posta.ro\n" {
+		t.Fatalf("domains=%q dkim=%q", read("domains"), read("dkim_domains"))
+	}
+	for _, k := range []string{"MX posta.ro panel.host.ro", "TXT posta.ro v=spf1", "TXT hpanel._domainkey.posta.ro v=DKIM1;", "TXT _dmarc.posta.ro v=DMARC1;"} {
+		if _, ok := e.dns.typed[k]; !ok {
+			t.Fatalf("missing DNS %q in %v", k, e.dns.typed)
+		}
+	}
+	if r := e.dns.typed["TXT posta.ro v=spf1"]; r.Content != "v=spf1 mx a:panel.host.ro ip4:203.0.113.7 ~all" {
+		t.Fatalf("spf = %q", r.Content)
+	}
+	if r := e.dns.typed["MX posta.ro panel.host.ro"]; r.Priority == nil || *r.Priority != 10 {
+		t.Fatalf("mx = %+v", r)
+	}
+
+	// A domain whose MX points elsewhere keeps it.
+	e.dns.foreignMX = "google.ro"
+	if _, body := e.post("/sites/2/mail/enable", url.Values{}); !strings.Contains(body, "E-mail activat") {
+		t.Fatalf("enable 2: %s", body)
+	}
+	if _, body := e.post("/sites/2/mail/dns", url.Values{}); !strings.Contains(body, "Lăsate neschimbate (există deja, nu sunt create de panel): MX google.ro") {
+		t.Fatalf("foreign MX not reported: %s", body)
+	}
+
+	if _, body := e.post("/sites/1/mail/mailbox", url.Values{"local": {"Ana"}, "password": {"scurta"}}); !strings.Contains(body, "cel puțin 10") {
+		t.Fatalf("short password accepted: %s", body)
+	}
+	if _, body := e.post("/sites/1/mail/mailbox", url.Values{"local": {"Ana"}, "password": {"parola-lunga-1"}, "quota_mb": {"500"}}); !strings.Contains(body, "Căsuță creată") {
+		t.Fatalf("mailbox: %s", body)
+	}
+	pw := read("passwd")
+	if !strings.HasPrefix(pw, "ana@posta.ro:$6$rounds=50000$") || !strings.HasSuffix(pw, "::::::userdb_quota_storage_size=500M\n") {
+		t.Fatalf("passwd = %q", pw)
+	}
+	hash := strings.Split(pw, ":")[1]
+	if !mail.CheckPassword(hash, "parola-lunga-1") {
+		t.Fatal("hash does not verify")
+	}
+	if read("mailboxes") != "ana@posta.ro:\n" {
+		t.Fatalf("mailboxes = %q", read("mailboxes"))
+	}
+	if _, body := e.post("/sites/1/mail/alias", url.Values{"local": {"ana"}, "dest": {"x@y.ro"}}); !strings.Contains(body, "deja folosit") {
+		t.Fatalf("alias over mailbox: %s", body)
+	}
+	for _, bad := range []string{"|/bin/sh", "/etc/passwd", "a@b.ro\nc@d.ro:", ":include:/etc/x"} {
+		if _, body := e.post("/sites/1/mail/alias", url.Values{"local": {"x"}, "dest": {bad}}); !strings.Contains(body, "invalid") {
+			t.Fatalf("bad dest %q accepted", bad)
+		}
+	}
+	if _, body := e.post("/sites/1/mail/alias", url.Values{"local": {"info"}, "dest": {"ana@posta.ro, Cineva@Gmail.com"}}); !strings.Contains(body, "Alias creat") {
+		t.Fatalf("alias: %s", body)
+	}
+	if read("aliases") != "info@posta.ro: ana@posta.ro, cineva@gmail.com\n" {
+		t.Fatalf("aliases = %q", read("aliases"))
+	}
+	_, body = e.get("/sites/1")
+	for _, want := range []string{"ana@posta.ro", "500 MB", "info@posta.ro", "v=DKIM1; k=rsa; p=", "port 993"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("site page lacks %q", want)
+		}
+	}
+	if _, body := e.post("/sites/1/mail/disable", url.Values{}); !strings.Contains(body, "șterge mai întâi") {
+		t.Fatalf("disable with mailboxes: %s", body)
+	}
+
+	// Password change keeps the quota field format; delete removes stored mail.
+	e.post("/sites/1/mail/mailbox/1/update", url.Values{"password": {"alta-parola-22"}, "quota_mb": {"0"}})
+	if pw := read("passwd"); strings.Contains(pw, hash) || !strings.HasSuffix(pw, "::::::\n") {
+		t.Fatalf("passwd after update = %q", pw)
+	}
+	os.MkdirAll(filepath.Join(e.vmail, "posta.ro", "ana", "Maildir", "new"), 0o770)
+	os.WriteFile(filepath.Join(e.vmail, "posta.ro", "ana", "Maildir", "new", "1"), []byte("Subject: x\n\nsalut"), 0o660)
+	if _, body := e.get("/sites/1"); !strings.Contains(body, "17 B") {
+		t.Fatal("usage not shown")
+	}
+	if _, body := e.post("/sites/1/mail/mailbox/1/delete", url.Values{}); !strings.Contains(body, "Căsuță ștearsă") {
+		t.Fatalf("delete mailbox: %s", body)
+	}
+	if _, err := os.Stat(filepath.Join(e.vmail, "posta.ro", "ana")); !os.IsNotExist(err) {
+		t.Fatal("mail not removed")
+	}
+	if read("mailboxes") != "" || read("passwd") != "" {
+		t.Fatal("mailbox still in files")
+	}
+
+	// Deleting the site removes the alias, DKIM key and DNS records.
+	e.get("/sites/1")
+	if _, body := e.post("/sites/1/delete", url.Values{"confirm": {"posta.ro"}}); !strings.Contains(body, "Site șters") {
+		t.Fatalf("delete site: %s", body)
+	}
+	if read("domains") != "google.ro\n" || read("aliases") != "" {
+		t.Fatalf("after delete: domains=%q aliases=%q", read("domains"), read("aliases"))
+	}
+	if _, err := os.Stat(filepath.Join(e.mailDir, "dkim", "posta.ro.key")); !os.IsNotExist(err) {
+		t.Fatal("dkim key left")
+	}
+	for k := range e.dns.typed {
+		if strings.Contains(k, "posta.ro") {
+			t.Fatalf("DNS left: %s", k)
+		}
 	}
 }

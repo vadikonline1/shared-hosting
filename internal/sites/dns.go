@@ -16,6 +16,8 @@ type DNSProvider interface {
 	ZoneFor(ctx context.Context, domain string) (id, name string, err error)
 	Upsert(ctx context.Context, zone, typ, name, content string, proxied bool) error
 	DeleteOwned(ctx context.Context, zone, name string) error
+	Ensure(ctx context.Context, zone string, r cloudflare.Record, sameKind func(cloudflare.Record) bool) error
+	DeleteOwnedTypes(ctx context.Context, zone, name string, types ...string) error
 }
 
 var ErrNoCFToken = errors.New("configurează mai întâi tokenul Cloudflare în Setări")

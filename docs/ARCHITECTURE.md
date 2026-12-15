@@ -97,7 +97,7 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 
 ## Firewall
 
-- Fără firewalld: `hpanel-firewall.service` încarcă `/etc/hpanel/hpanel.nft`, un tabel nftables propriu (`inet hpanel`, politică `drop` pe input). Nu atinge `/etc/nftables.conf` și nici tabelele Docker. Deschise: portul SSH detectat (sau `--ssh-port`), 80, 443/tcp, 443/udp (HTTP/3), SFTP-ul panelului (2222 sau `--sftp-port`) și `--open-ports`.
+- Fără firewalld: `hpanel-firewall.service` încarcă `/etc/hpanel/hpanel.nft`, un tabel nftables propriu (`inet hpanel`, politică `drop` pe input). Nu atinge `/etc/nftables.conf` și nici tabelele Docker. Deschise: portul SSH detectat (sau `--ssh-port`), 80, 443/tcp, 443/udp (HTTP/3), SFTP-ul panelului (2222 sau `--sftp-port`), e-mail (25, 465, 587, 993, 995, fără `--no-mail`) și `--open-ports`.
 - Cu firewalld activ (Rocky): porturile se deschid în firewalld, care folosește oricum nftables; un al doilea tabel cu `drop` s-ar cumula cu regulile lui.
 
 ## Rețea și 443
@@ -114,7 +114,7 @@ Internet ──:80/:443──► OpenLiteSpeed (master root, workeri hpsites)
 - Panelul ascultă doar pe loopback; din exterior se ajunge la el numai prin OLS pe 443.
 - Fiecare site cu „panel alias” primește un vhost propriu care trimite spre panel, ca SNI să servească certificatul site-ului pentru `panel.<domeniu>`.
 - Un site fără SSL e mapat doar pe :80. După emiterea certificatului e mapat și pe :443, iar :80 redirecționează spre HTTPS (în afară de `/.well-known/acme-challenge/`).
-- Firewall: doar SSH, 80, 443 și SFTP-ul panelului. Consola WebAdmin OLS (7080) rămâne închisă.
+- Firewall: doar SSH, 80, 443, SFTP-ul panelului și porturile de e-mail (25, 465, 587, 993, 995). Consola WebAdmin OLS (7080) rămâne închisă.
 
 ## SSL
 
@@ -127,9 +127,22 @@ Internet ──:80/:443──► OpenLiteSpeed (master root, workeri hpsites)
 
 Instalatorul creează contul MariaDB `hpanel@localhost` cu `ALL PRIVILEGES ... WITH GRANT OPTION`. E superuser **doar în MariaDB**: nu are acces la fișiere sau la sistem (fără privilegiul `FILE` ar fi și mai strict; vezi etapa 5). Bazele unui site se numesc `<slug>_<nume>`, cu un utilizator cu același nume și parolă generată, afișată o singură dată și nesalvată.
 
-## E-mail
+## E-mail (etapa 4)
 
-Exim e configurat ca server local: ascultă doar pe `127.0.0.1`/`::1`, livrează direct. Îl folosesc notificările panelului (`internal/notify`) și `mail()` din PHP (prin `/usr/sbin/sendmail`). Pentru căsuțe poștale reale (IMAP, DKIM, SPF, DMARC, antispam) vezi etapa 4.
+```
+Internet ──:25──► Exim ── domeniu găzduit? ── alias ──► redirect (aici sau extern)
+                    │                       └─ căsuță ──► LMTP ──► Dovecot ──► /var/vmail/<domeniu>/<nume>/Maildir
+client ──:587/465─► Exim ── AUTH (socket Dovecot) ── expeditor = contul autentificat ──► DKIM ──► Internet
+client ──:993/995─► Dovecot (IMAP/POP3, doar TLS)
+panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după domeniul din From:) ──► Internet
+```
+
+- **Nimic nu rulează ca root din cauza panelului.** Panelul scrie doar fișiere în `/var/lib/hpanel-mail` (proprietar `hpanel`, grup `hpmail`, 0640): `domains`, `mailboxes`, `aliases`, `dkim_domains`, `passwd` (Dovecot, parole `$6$` SHA512-CRYPT) și cheile DKIM. Exim le citește la fiecare mesaj, Dovecot recitește `passwd` când se schimbă, deci nu e nevoie de reload. Doar un certificat TLS nou cere reload, printr-un fișier-trigger urmărit de `hpanel-mail-reload.path` (aceeași schemă ca la OLS).
+- Căsuțele sunt virtuale: niciun cont Linux. Mesajele sunt ale utilizatorului `vmail`; directoarele sunt create de panel cu grupul `vmail` și mod 2770, iar Dovecot copiază aceste permisiuni, ca panelul să poată afișa spațiul folosit și să șteargă o căsuță.
+- PHP (`hpsites`) și OLS nu pot citi nimic din `/var/lib/hpanel-mail` sau `/var/vmail`.
+- Trimiterea pe 587/465 cere TLS și autentificare; adresa expeditorului trebuie să fie chiar contul autentificat. Fără relay deschis: pe 25 se acceptă doar mesaje pentru domeniile găzduite.
+- Certificatul pentru IMAP/SMTP e cel al hostname-ului panelului (copiat după emitere și la fiecare reînnoire). Programele de e-mail se conectează la `<hostname>`, iar MX-ul domeniilor indică tot spre el.
+- Configurațiile sunt în `install/mail/` (o variantă Dovecot pentru 2.3 și una pentru 2.4) și se aplică prin `install/mail/setup-mail.sh`, care le validează (`exim -bV`, `doveconf`) înainte să le activeze. Cu `--no-mail`, Exim rămâne doar SMTP local, ca în etapa 1.
 
 ## Structura codului
 
@@ -145,6 +158,7 @@ internal/dbm           MariaDB
 internal/ssl           acme.sh
 internal/files         file manager prin os.Root (nu poate ieși din directorul site-ului)
 internal/notify        e-mail prin Exim local
+internal/mail          fișierele citite de Exim/Dovecot, DKIM, SHA512-CRYPT
 internal/web           handlere HTTP + șabloane
 internal/docker        client minimal pentru API-ul Docker (socket unix)
 internal/cloudflare    client DNS Cloudflare
@@ -172,7 +186,8 @@ deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 - panelul pe 443 prin OLS, redirect 80 → 443, alias `panel.<domeniu>`;
 - PHP rulează ca `hpsites`, `open_basedir` activ, **nu** poate citi baza panelului sau cheile TLS, `umask 002` funcționează (fișiere 0664, directoare 2775), conexiune MariaDB din PHP;
 - aplicație Node.js 22, container nginx și reverse proxy, servite prin OLS;
+- e-mail (Exim 4.99 + Dovecot 2.4, plus Dovecot 2.3 pe Ubuntu 24.04): primire pe 25 și prin alias, relay refuzat, trimitere autentificată pe 587/465 (expeditor fals refuzat), IMAP/POP3 doar prin TLS, cotă, semnătură DKIM verificată cu cheia publicată;
 - cron rulat ca `hpsites` cu PHP-ul serverului; SFTP cu cheie (exec și ieșirea din director refuzate, fișierul urcat servit de OLS); backup restic local, restaurare și import SQL;
 - fără erori sau avertismente OLS pentru directivele generate (inclusiv `websocket`, `umask`).
 
-**Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea efectivă pe Ubuntu și pe Rocky (repo-urile LiteSpeed/Rocky nu sunt accesibile din mediul de test), Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive.
+**Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea efectivă pe Ubuntu și pe Rocky (repo-urile LiteSpeed/Rocky nu sunt accesibile din mediul de test), Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky.
