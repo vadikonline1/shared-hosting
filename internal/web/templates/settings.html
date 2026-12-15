@@ -8,7 +8,7 @@
   <a href="#apps"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicații</a>
 </nav>
 <div class="stack-lg">
-<section class="card" id="cloudflare">
+<section class="card" id="cloudflare" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>Cloudflare</h2><p>Token API cu permisiunile <code>Zone:Read</code> și <code>DNS:Edit</code>; se verifică la salvare. Folosit pentru DNS automat și SSL prin DNS-01.</p></div>
     {{if .Data.CFToken}}<span class="badge on">conectat</span>{{else}}<span class="badge">neconfigurat</span>{{end}}</div>
   {{if .Data.CFToken}}<p class="small">Token salvat: <code>{{.Data.CFToken}}</code></p>{{end}}
@@ -19,7 +19,7 @@
     {{if .Data.CFToken}}<button class="danger-ghost" name="remove" value="1">Șterge tokenul</button>{{end}}
   </form>
 </section>
-<section class="card" id="network">
+<section class="card" id="network" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>IP public</h2><p>Adresa spre care panelul creează înregistrările DNS.</p></div></div>
   <form method="post" action="/settings" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="ip">
@@ -27,7 +27,7 @@
     <button>Salvează</button>
   </form>
 </section>
-<section class="card" id="captcha">
+<section class="card" id="captcha" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Captcha la autentificare</h2><p>Cloudflare Turnstile sau Google reCAPTCHA v2 (căsuța „Nu sunt robot”).</p></div>
     {{if .Data.Captcha.On}}<span class="badge on">{{.Data.Captcha.Kind}}</span>{{else}}<span class="badge">oprit</span>{{end}}</div>
   <form method="post" action="/settings" class="stack">
@@ -49,7 +49,7 @@
     <div class="form-actions"><button>Salvează</button></div>
   </form>
 </section>
-{{if .Data.Updates}}<section class="card" id="updates">
+{{if .Data.Updates}}<section class="card" id="updates" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#refresh"/></svg>Actualizări</h2><p>Serverul verifică ramura <code>main</code> la fiecare oră și reinstalează când apare o versiune nouă; dacă panelul nu pornește, revine automat.</p></div>
     {{with .Data.Update}}{{if eq .result "ok"}}<span class="badge on">ok</span>{{else if eq .result "rolled_back"}}<span class="badge warn">revenit</span>{{else if .result}}<span class="badge err">eșuat</span>{{end}}{{end}}</div>
   {{with .Data.Update}}<dl class="kv">
@@ -60,7 +60,7 @@
   <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Log: <code>/var/log/hpanel-update.log</code>. Oprire: <code>systemctl disable --now hpanel-update.timer</code>.</span></p>
   <form method="post" action="/settings/update"><input type="hidden" name="csrf" value="{{.CSRF}}"><button><svg><use href="/static/icons.svg#refresh"/></svg>Verifică acum</button></form>
 </section>{{end}}
-<section class="card" id="apps">
+<section class="card" id="apps" data-tab>
   <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#box"/></svg>Aplicații</h2>{{if .Data.AppsEnabled}}<span class="badge on">Docker rootless</span>{{else}}<span class="badge">indisponibil</span>{{end}}</div>
   <p>{{if .Data.AppsEnabled}}Site-urile Node.js și Docker rulează ca utilizatorul <code>hpapps</code>, fără root.{{else}}Docker nu este configurat pe acest server (reinstalează fără <code>--no-docker</code>).{{end}}</p>
 </section>

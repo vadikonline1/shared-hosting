@@ -46,7 +46,13 @@
     });
 
     syncTabs();
-    window.addEventListener("hashchange", () => { syncTabs(); window.scrollTo({ top: 0 }); });
+    // Only pages with tab panels jump to the top; elsewhere a #link is a
+    // normal anchor and must keep its scroll position.
+    window.addEventListener("hashchange", () => {
+      if (!$$("[data-tab]").length) return;
+      syncTabs();
+      window.scrollTo({ top: 0 });
+    });
 
     // Dialogs: <button data-open="id"> opens <dialog id>, [data-close] closes.
     $$("[data-open]").forEach((b) => b.addEventListener("click", () => {
