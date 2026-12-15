@@ -3,6 +3,7 @@
 //
 //	hpanel serve              run the web panel
 //	hpanel admin <user>       create or reset an admin: password on stdin, 2FA off
+//	hpanel captcha-off        turn the login captcha off (if wrong keys lock you out)
 //	hpanel apply              re-render the OLS config and request a reload
 //	hpanel reload             request a graceful OLS reload (used by acme.sh)
 //	hpanel cron-daemon -jobs <file>  run site cron jobs (as the sites user)
@@ -91,6 +92,13 @@ func main() {
 		must(m.Apply())
 	case "admin":
 		adminCmd(cfg, flag.Arg(1))
+	case "captcha-off":
+		// Recovery when wrong captcha keys block the login page.
+		st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
+		must(err)
+		must(st.SetSetting("captcha_provider", "off"))
+		st.Close()
+		fmt.Println("captcha oprit (repornește din Setări)")
 	case "serve", "":
 		serve(cfg, *cfgPath, r)
 	default:

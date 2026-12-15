@@ -8,10 +8,12 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
+	"github.com/vadikonline1/shared-hosting/internal/captcha"
 	"github.com/vadikonline1/shared-hosting/internal/files"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
@@ -27,16 +29,35 @@ func urlq(s string) string {
 // --- login ---
 
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "login", "Autentificare", nil, "", "")
+	s.renderLogin(w, r, "")
+}
+
+// renderLogin shows the login form, with the captcha widget when enabled
+// (the CSP then also allows the provider's script and frame).
+func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, errMsg string) {
+	c := s.captcha()
+	if c.On() {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' "+c.CSP()+
+			"; frame-src "+c.CSP()+"; connect-src 'self' "+c.CSP()+"; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+	}
+	if errMsg != "" {
+		w.WriteHeader(http.StatusUnauthorized)
+	}
+	s.render(w, r, "login", "Autentificare", map[string]any{"Captcha": c}, "", errMsg)
 }
 
 const pendingCookie = "hpanel_2fa"
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	if c := s.captcha(); c.On() {
+		if err := c.Verify(r.Context(), r.FormValue(c.ResponseField()), clientIP(r)); err != nil {
+			s.renderLogin(w, r, err.Error())
+			return
+		}
+	}
 	token, pending, err := s.Auth.Login(clientIP(r), r.FormValue("username"), r.FormValue("password"))
 	if err != nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		s.render(w, r, "login", "Autentificare", nil, "", err.Error())
+		s.renderLogin(w, r, err.Error())
 		return
 	}
 	if pending != "" {
@@ -202,8 +223,12 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	if len(tok) > 8 {
 		masked = tok[:4] + strings.Repeat("•", 8) + tok[len(tok)-4:]
 	}
+	st := s.Store.Setting
 	s.render(w, r, "settings", "Setări", map[string]any{
 		"CFToken": masked, "PublicIP": s.Sites.PublicIP(), "AppsEnabled": s.Sites.Apps != nil,
+		"Captcha": s.captcha(), "CaptchaProvider": st("captcha_provider"),
+		"TSSite": st("turnstile_site_key"), "TSSecret": st("turnstile_secret") != "",
+		"RCSite": st("recaptcha_site_key"), "RCSecret": st("recaptcha_secret") != "",
 	}, "", "")
 }
 
@@ -223,6 +248,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		} else {
 			err = s.Store.SetSetting(sites.SettingPublicIP, ip)
 		}
+	case "captcha":
+		err = s.saveCaptcha(r)
 	default:
 		err = fmt.Errorf("secțiune necunoscută")
 	}
@@ -451,4 +478,32 @@ func tailFile(p string, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+var captchaKeyRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,200}$`)
+
+// saveCaptcha stores the provider and keys. An empty secret field keeps the
+// saved secret.
+func (s *Server) saveCaptcha(r *http.Request) error {
+	prov := r.FormValue("provider")
+	if prov != "" && prov != "off" && prov != captcha.Turnstile && prov != captcha.Recaptcha {
+		return fmt.Errorf("furnizor captcha necunoscut")
+	}
+	set := map[string]string{"captcha_provider": prov}
+	for _, k := range []string{"turnstile_site_key", "turnstile_secret", "recaptcha_site_key", "recaptcha_secret"} {
+		v := strings.TrimSpace(r.FormValue(k))
+		if !captchaKeyRe.MatchString(v) {
+			return fmt.Errorf("cheie invalidă: %s", k)
+		}
+		if strings.HasSuffix(k, "_secret") && v == "" && r.FormValue("clear_"+k) != "1" {
+			continue
+		}
+		set[k] = v
+	}
+	for k, v := range set {
+		if err := s.Store.SetSetting(k, v); err != nil {
+			return err
+		}
+	}
+	return nil
 }

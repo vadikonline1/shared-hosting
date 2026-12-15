@@ -173,6 +173,7 @@ deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 
 - Login cu bcrypt (cost 12), blocare după 5 încercări greșite / 10 min per IP (parolă sau cod 2FA).
 - 2FA opțional per cont (TOTP, RFC 6238): pasul al doilea are un token separat de 5 minute; un cod nu poate fi folosit de două ori; 8 coduri de rezervă stocate ca hash. Pierderea telefonului: un administrator dezactivează 2FA din „Utilizatori”, iar pentru ultimul administrator `hpanel admin <nume>` (ca `hpanel`) resetează parola și 2FA.
+- Captcha la login (opțional): Cloudflare Turnstile sau Google reCAPTCHA v2. Cheile vin din Setări sau din `/etc/hpanel/hpanel.env` (`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`, `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET`, root:hpanel 0640); setările au prioritate. Tokenul e verificat pe server (siteverify) înainte de parolă; CSP-ul paginii de login permite doar originile furnizorului ales. Dacă cheile sunt greșite și nimeni nu mai intră, `hpanel captcha-off` (ca `hpanel`) îl dezactivează.
 - Roluri: administrator (tot) și client (doar site-urile atribuite; nu creează și nu șterge site-uri, nu vede setările, Cloudflare sau destinațiile de backup). Un site al altcuiva răspunde 404, la fel ca unul inexistent.
 - Jurnal de acțiuni: fiecare POST (utilizator, IP, cale), ultimele 5000; valorile din formulare nu se salvează.
 - Schimbarea parolei închide celelalte sesiuni ale contului.
