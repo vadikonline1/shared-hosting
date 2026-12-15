@@ -56,7 +56,7 @@ healthy() {
 }
 
 run_install() {
-  git reset -q --hard "$1" && bash "$SRC/install/install.sh" "${ARGS[@]}" && healthy
+  git reset -q --hard "$1" && bash "$SRC/install/install.sh" "${ARGS[@]}" --no-pull && healthy
 }
 
 echo "actualizare ${OLD:0:12} -> ${NEW:0:12}"
