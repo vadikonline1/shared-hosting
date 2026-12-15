@@ -4,11 +4,14 @@
 //	hpanel serve              run the web panel
 //	hpanel admin <user>       create or reset an admin: password on stdin, 2FA off
 //	hpanel captcha-off        turn the login captcha off (if wrong keys lock you out)
+//	hpanel firewall-seed <ip>...  allow SSH/SFTP from these IPs (installer, once)
 //	hpanel apply              re-render the OLS config and request a reload
 //	hpanel reload             request a graceful OLS reload (used by acme.sh)
 //	hpanel cron-daemon -jobs <file>  run site cron jobs (as the sites user)
 //	hpanel ols-prepare <httpd_config.conf> <sites user> <include path>
 //	                          installer only (root): prepare OLS's main config
+//	hpanel firewall-apply     root, from hpanel-firewall units only: load the
+//	                          nftables table (base + rules written by the panel)
 package main
 
 import (
@@ -23,7 +26,9 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -34,6 +39,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/cron"
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
 	"github.com/vadikonline1/shared-hosting/internal/docker"
+	"github.com/vadikonline1/shared-hosting/internal/firewall"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/notify"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
@@ -51,6 +57,13 @@ func main() {
 		// The one subcommand meant for root: a pure text transform of
 		// httpd_config.conf, run by the installer. It reads no panel state.
 		olsPrepare(flag.Arg(1), flag.Arg(2), flag.Arg(3))
+		return
+	}
+	if flag.Arg(0) == "firewall-apply" {
+		// Root, from hpanel-firewall(.apply).service only: builds the
+		// nftables table from root's base file and the panel's rules file,
+		// validating every field again. It reads no other panel state.
+		firewallApply(flag.Args()[1:])
 		return
 	}
 	if os.Geteuid() == 0 {
@@ -92,6 +105,8 @@ func main() {
 		must(m.Apply())
 	case "admin":
 		adminCmd(cfg, flag.Arg(1))
+	case "firewall-seed":
+		firewallSeed(cfg, *cfgPath, flag.Args()[1:])
 	case "captcha-off":
 		// Recovery when wrong captcha keys block the login page.
 		st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
@@ -244,8 +259,17 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	srv := &web.Server{
 		Auth: auth.New(m.Store), Sites: m, Store: m.Store,
 		PanelHost: cfg.Hostname, PHP: cfg.PHP.Version, Secure: true, SFTPListen: cfg.SFTP.Listen,
-		UpdateStatus:  filepath.Join(cfg.DataDir, "run", "update-status"),
-		UpdateTrigger: filepath.Join(cfg.DataDir, "run", "update-trigger"),
+		UpdateStatus:    filepath.Join(stateDir, "update-status"),
+		UpdateTrigger:   filepath.Join(cfg.DataDir, "run", "update-trigger"),
+		FirewallBase:    filepath.Join(filepath.Dir(cfgPath), "firewall.json"),
+		FirewallRules:   filepath.Join(cfg.DataDir, "run", "firewall-rules.json"),
+		FirewallTrigger: filepath.Join(cfg.DataDir, "run", "firewall-apply"),
+		FirewallStatus:  filepath.Join(stateDir, "firewall-status"),
+	}
+	if _, err := os.Stat(srv.FirewallBase); err != nil {
+		srv.FirewallRules = "" // no managed firewall (--firewall none or dev)
+	} else if err := web.SyncFirewallRules(m.Store, srv.FirewallRules); err != nil {
+		log.Printf("firewall la pornire: %v", err)
 	}
 	h, err := srv.Handler()
 	must(err)
@@ -263,4 +287,83 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = hs.Shutdown(sctx)
+}
+
+// stateDir holds root-written status files the panel only reads
+// (root:hpanel 0750), so root never writes into a directory hpanel owns.
+const stateDir = "/var/lib/hpanel-state"
+
+func firewallApply(args []string) {
+	fs := flag.NewFlagSet("firewall-apply", flag.ExitOnError)
+	basePath := fs.String("base", "/etc/hpanel/firewall.json", "base (root)")
+	rulesPath := fs.String("rules", "/var/lib/hpanel/run/firewall-rules.json", "rules written by the panel")
+	nftPath := fs.String("out", "/etc/hpanel/hpanel.nft", "generated ruleset")
+	statusPath := fs.String("status", filepath.Join(stateDir, "firewall-status"), "status for the panel")
+	fs.Parse(args)
+	if os.Geteuid() != 0 {
+		log.Fatal("firewall-apply rulează doar ca root (hpanel-firewall.service)")
+	}
+	base, err := firewall.LoadBase(*basePath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	rules, rerr := firewall.LoadRules(*rulesPath)
+	if rerr != nil {
+		// Bad rules file: keep the machine reachable with the public ports
+		// and the previous ruleset untouched.
+		log.Printf("reguli ignorate: %v", rerr)
+		_ = firewall.WriteStatus(*statusPath, groupID("hpanel"), rerr)
+		os.Exit(1)
+	}
+	err = firewall.Apply(base, rules, *nftPath)
+	if serr := firewall.WriteStatus(*statusPath, groupID("hpanel"), err); serr != nil {
+		log.Printf("status: %v", serr)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("firewall aplicat: %d reguli", len(rules))
+}
+
+func groupID(name string) int {
+	g, err := user.LookupGroup(name)
+	if err != nil {
+		return -1
+	}
+	id, err := strconv.Atoi(g.Gid)
+	if err != nil {
+		return -1
+	}
+	return id
+}
+
+// firewallSeed allows SSH and SFTP from the given addresses, once: the
+// installer passes the admin's current addresses so closing SSH by default
+// does not lock them out. Later runs (updates) change nothing.
+func firewallSeed(cfg *config.Config, cfgPath string, ips []string) {
+	st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
+	must(err)
+	defer st.Close()
+	if st.Setting("firewall_seeded") != "" {
+		fmt.Println("firewall: regulile inițiale există deja")
+	} else {
+		base, err := firewall.LoadBase(filepath.Join(filepath.Dir(cfgPath), "firewall.json"))
+		must(err)
+		for _, ip := range ips {
+			src, err := firewall.NormalizeSource(ip)
+			if err != nil || src == "" {
+				continue
+			}
+			for _, p := range []int{base.SSHPort, base.SFTPPort} {
+				if p > 0 {
+					if err := st.AddFirewallRule(store.FirewallRule{Port: p, Proto: "tcp", Source: src, Note: "adăugat la instalare"}); err != nil && !errors.Is(err, store.ErrRuleExists) {
+						log.Fatal(err)
+					}
+				}
+			}
+			fmt.Printf("firewall: SSH și SFTP permise pentru %s\n", src)
+		}
+		must(st.SetSetting("firewall_seeded", time.Now().UTC().Format(time.RFC3339)))
+	}
+	must(web.SyncFirewallRules(st, filepath.Join(cfg.DataDir, "run", "firewall-rules.json")))
 }

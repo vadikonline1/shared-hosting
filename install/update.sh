@@ -11,10 +11,11 @@ set -uo pipefail
 
 SRC=/opt/hpanel/src
 ARGS_FILE=/etc/hpanel/install.args
-STATUS=/var/lib/hpanel/run/update-status
+STATUS=/var/lib/hpanel-state/update-status   # root-owned dir, read by the panel
 LOG=/var/log/hpanel-update.log
 BRANCH="${HPANEL_UPDATE_BRANCH:-main}"
 
+install -d -o root -g hpanel -m 0750 /var/lib/hpanel-state 2>/dev/null || install -d -m 0750 /var/lib/hpanel-state
 exec 9>/run/hpanel-update.lock
 flock -n 9 || { echo "o actualizare rulează deja"; exit 0; }
 exec >>"$LOG" 2>&1

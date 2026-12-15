@@ -13,6 +13,7 @@
   <a class="brand" href="/">hpanel</a>
   <a href="/">Site-uri</a>
   {{if .Admin}}<a href="/backups">Backup</a>
+  {{if .Firewall}}<a href="/firewall">Firewall</a>{{end}}
   <a href="/settings">Setări</a>
   <a href="/users">Utilizatori</a>{{end}}
   <a href="/account">{{.User}}</a>

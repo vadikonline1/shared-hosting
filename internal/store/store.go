@@ -147,6 +147,15 @@ CREATE TABLE IF NOT EXISTS databases (
   site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
   name TEXT NOT NULL UNIQUE,
   user TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS firewall_rules (
+  id INTEGER PRIMARY KEY,
+  port INTEGER NOT NULL,
+  proto TEXT NOT NULL,
+  source TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  UNIQUE(port, proto, source)
 );`
 
 func Open(path string) (*Store, error) {

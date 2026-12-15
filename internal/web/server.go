@@ -46,6 +46,10 @@ type Server struct {
 	// UpdateStatus is the file install/update.sh writes; UpdateTrigger the
 	// file hpanel-update.path watches. Empty: the updates card is hidden.
 	UpdateStatus, UpdateTrigger string
+	// Firewall: Base is root's file (public ports); Rules the file the panel
+	// writes and Trigger the one hpanel-firewall-apply.path watches; Status
+	// root's result. Empty FirewallRules: the firewall page is hidden.
+	FirewallBase, FirewallRules, FirewallTrigger, FirewallStatus string
 
 	pages map[string]*template.Template
 }
@@ -89,7 +93,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "dashboard", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users"} {
+	for _, p := range []string{"login", "login2fa", "dashboard", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -133,6 +137,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /settings", adminOnly(s.settingsPage))
 	authed.HandleFunc("POST /settings", adminOnly(s.saveSettings))
 	authed.HandleFunc("POST /settings/update", adminOnly(s.checkUpdate))
+	authed.HandleFunc("GET /firewall", adminOnly(s.firewallPage))
+	authed.HandleFunc("POST /firewall", adminOnly(s.firewallAdd))
+	authed.HandleFunc("POST /firewall/{id}/delete", adminOnly(s.firewallDelete))
 	authed.HandleFunc("GET /account", s.accountPage)
 	authed.HandleFunc("GET /account/totp.png", s.totpQR)
 	authed.HandleFunc("POST /account/{op}", s.accountOp)
@@ -225,6 +232,7 @@ func clientIP(r *http.Request) string {
 }
 
 type page struct {
+	Firewall  bool
 	User      string
 	Admin     bool
 	Title     string
@@ -254,7 +262,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	if u := user(r); u != nil {
 		p.User, p.Admin = u.Name, u.IsAdmin()
 	}
-	if err := s.pages[name].Execute(w, page{User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data}); err != nil {
+	if err := s.pages[name].Execute(w, page{User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }

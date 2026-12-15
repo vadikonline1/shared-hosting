@@ -1,13 +1,19 @@
+# hpanel firewall: table inet hpanel, everything closed except the public
+# ports in /etc/hpanel/firewall.json and the IPs allowed in the panel.
+# "hpanel firewall-apply" validates the panel's rules file again as root.
+# If that fails at boot, the last good ruleset (/etc/hpanel/hpanel.nft) loads.
 [Unit]
-Description=hpanel nftables firewall (table inet hpanel)
+Description=hpanel firewall (nftables table inet hpanel)
 Before=network-pre.target
 Wants=network-pre.target
+After=local-fs.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /etc/hpanel/hpanel.nft
-ExecReload=/usr/sbin/nft -f /etc/hpanel/hpanel.nft
+ExecStart=-/opt/hpanel/bin/hpanel firewall-apply
+ExecStart=/bin/sh -c 'nft list table inet hpanel >/dev/null 2>&1 || nft -f /etc/hpanel/hpanel.nft'
+ExecReload=/opt/hpanel/bin/hpanel firewall-apply
 ExecStop=/usr/sbin/nft delete table inet hpanel
 
 [Install]

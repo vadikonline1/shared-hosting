@@ -1,0 +1,9 @@
+# Started by hpanel-firewall-apply.path when the panel changes the rules.
+# Fixed command; the rules file is only data, validated again here.
+[Unit]
+Description=Apply hpanel firewall rules from the panel
+After=hpanel-firewall.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/hpanel/bin/hpanel firewall-apply
