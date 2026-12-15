@@ -13,6 +13,7 @@
 #        [--firewall auto|nftables|firewalld|none] [--no-auto-update] [--update-repo URL]
 #        [--php-extra 8.3,8.4]   (other PHP versions, selectable per site) [--no-antispam]
 #        [--no-webmail]          (Roundcube at webmail.<hostname>, needs the mail server)
+#        [--no-pull]             (do not fetch the latest main before installing)
 #
 # Auto-update (default on): a root-owned clone in /opt/hpanel/src is checked
 # hourly; when main moves, this installer is re-run with the same arguments
@@ -36,6 +37,8 @@ PHP_EXTRA=""
 WITH_ANTISPAM=1
 WITH_WEBMAIL=1
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SELF_PULL=1
+ORIG_ARGS=("$@")
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -52,6 +55,7 @@ while [[ $# -gt 0 ]]; do
     --php-extra) PHP_EXTRA="$2"; shift 2 ;;
     --no-antispam) WITH_ANTISPAM=0; shift ;;
     --no-webmail) WITH_WEBMAIL=0; shift ;;
+    --no-pull) SELF_PULL=0; shift ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
 done
@@ -59,6 +63,27 @@ done
 die() { echo "EROARE: $*" >&2; exit 1; }
 log() { echo -e "\n==> $*"; }
 warn() { echo "ATENȚIE: $*" >&2; }
+
+# Run by hand from a clone on main: get the latest main first and restart
+# with it, so a manual install never installs an old version. The auto-update
+# (install/update.sh, from /opt/hpanel/src) picks the commit itself and
+# passes --no-pull.
+if [[ $SELF_PULL == 1 && -z "${HPANEL_PULLED:-}" ]] && git -C "$REPO_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+  G=(git -c safe.directory="$REPO_DIR" -C "$REPO_DIR")
+  if [[ "$("${G[@]}" rev-parse --abbrev-ref HEAD 2>/dev/null)" == main ]]; then
+    BEFORE="$("${G[@]}" rev-parse HEAD)"
+    if "${G[@]}" pull -q --ff-only origin main 2>/dev/null; then
+      AFTER="$("${G[@]}" rev-parse HEAD)"
+      if [[ "$BEFORE" != "$AFTER" ]]; then
+        echo "==> Actualizat la ultima versiune din main (${AFTER:0:12}), repornesc installerul"
+        HPANEL_PULLED=1 exec bash "$REPO_DIR/install/install.sh" "${ORIG_ARGS[@]}"
+      fi
+      echo "==> Cod la zi cu main (${AFTER:0:12})"
+    else
+      echo "ATENȚIE: nu am putut aduce ultima versiune din main (modificări locale sau fără rețea); instalez versiunea locală ${BEFORE:0:12}" >&2
+    fi
+  fi
+fi
 
 [[ $EUID -eq 0 ]] || die "instalarea trebuie rulată ca root (o singură dată)"
 [[ -n "$HOSTNAME_PANEL" && -n "$EMAIL" ]] || die "folosire: $0 --hostname panel.example.com --email you@example.com"
@@ -557,7 +582,7 @@ if [[ -f "$ETC/firewall.json" ]]; then
   log "Firewall: IP-uri permise pentru SSH/SFTP"
   # Addresses the admin uses now: this SSH session, open SSH connections and
   # recent logins. Only on the first run; afterwards the panel decides.
-  SEED_IPS="$( { echo "${SSH_CLIENT%% *}"
+  SEED_IPS="$( { SC="${SSH_CLIENT:-}"; echo "${SC%% *}"
                  ss -Htn state established "( sport = :$SSH_P )" 2>/dev/null | awk '{print $NF}' | sed -E 's/^\[?(.*)\]?:[0-9]+$/\1/; s/\]$//'
                  last -i -w -n 50 2>/dev/null | awk '$3 ~ /^[0-9a-fA-F.:]+$/ && $3 != "0.0.0.0" {print $3}'
                } | { grep -v '^$' || true; } | sort -u | head -20 | tr '\n' ' ')"
