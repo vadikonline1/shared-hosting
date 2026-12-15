@@ -13,7 +13,7 @@
 
 <div class="stats">
   <a class="stat" href="/sites"><span class="stat-icon green"><svg class="i"><use href="/static/icons.svg#globe"/></svg></span>
-    <div><div class="stat-label">Site-uri</div><div class="stat-value">{{$d.Stats.Sites}}</div><div class="stat-meta">{{$d.Stats.Apps}} aplicații / proxy</div></div></a>
+    <div><div class="stat-label">Site-uri</div><div class="stat-value">{{$d.Stats.Sites}}</div><div class="stat-meta">din care aplicații și proxy: {{$d.Stats.Apps}}</div></div></a>
   <div class="stat"><span class="stat-icon blue"><svg class="i"><use href="/static/icons.svg#lock"/></svg></span>
     <div><div class="stat-label">Certificate SSL</div><div class="stat-value">{{$d.Stats.SSL}}<span class="mute small"> / {{$d.Stats.Sites}}</span></div><div class="stat-meta">Let's Encrypt, reînnoire automată</div></div></div>
   <div class="stat"><span class="stat-icon amber"><svg class="i"><use href="/static/icons.svg#database"/></svg></span>
@@ -23,9 +23,9 @@
 </div>
 
 {{if .Admin}}{{with $d.Sys}}
-<div class="grid grid-side">
-  <section class="card">
-    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Resurse server</h2><p>{{if .OS}}{{.OS}} · {{end}}kernel {{or .Kernel "—"}}</p></div><span class="badge on">online · {{uptime .Uptime}}</span></div>
+<div class="grid grid-side stretch">
+  <section class="card flex">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Resurse server</h2><p>Utilizare curentă</p></div><span class="badge on">online</span></div>
     <div class="res">
       <div class="res-row"><svg class="i"><use href="/static/icons.svg#cpu"/></svg><div>
         <div class="res-top"><b>Procesor</b><span>load {{printf "%.2f" .Load1}} · {{printf "%.2f" .Load5}} · {{printf "%.2f" .Load15}} ({{.CPUs}} nuclee)</span></div>
@@ -40,6 +40,12 @@
         <div class="res-top"><b>Swap</b><span>{{size .SwapUsed}} din {{size .SwapTotal}} · {{.SwapPct}}%</span></div>
         <meter min="0" max="100" low="75" high="90" optimum="0" value="{{.SwapPct}}" aria-label="Swap folosit {{.SwapPct}}%"></meter></div></div>{{end}}
     </div>
+    <div class="res-foot"><dl class="kv">
+      <dt>Gazdă</dt><dd>{{or .Hostname "—"}}</dd>
+      <dt>Sistem</dt><dd>{{or .OS "—"}}</dd>
+      <dt>Kernel</dt><dd>{{or .Kernel "—"}}</dd>
+      <dt>Pornit de</dt><dd>{{uptime .Uptime}}</dd>
+    </dl></div>
   </section>
   <section class="card">
     <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#server"/></svg>Server</h2></div>
