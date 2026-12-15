@@ -1,0 +1,8 @@
+[Unit]
+Description=Graceful OpenLiteSpeed restart requested by hpanel
+StartLimitIntervalSec=60
+StartLimitBurst=20
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lsws/bin/lswsctrl restart

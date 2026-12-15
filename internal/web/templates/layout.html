@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Title}} · hpanel</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+{{if .CSRF}}
+<header>
+  <a class="brand" href="/">hpanel</a>
+  <a href="/">Site-uri</a>
+  <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost" style="color:#fff">Ieșire</button></form>
+</header>
+{{end}}
+<main>
+{{if .Flash}}<div class="flash ok">{{.Flash}}</div>{{end}}
+{{if .Error}}<div class="flash err">{{.Error}}</div>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>
