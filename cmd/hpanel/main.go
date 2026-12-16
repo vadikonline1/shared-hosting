@@ -24,6 +24,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/cms"
+	"github.com/vadikonline1/shared-hosting/internal/gitsync"
 	"github.com/vadikonline1/shared-hosting/internal/services"
 	"log"
 	"net"
@@ -278,6 +279,13 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	defer stop()
 	if m.Backups != nil {
 		go m.BackupScheduler(ctx)
+	}
+	if gitBin, err := exec.LookPath("git"); err == nil {
+		m.Git = &gitsync.Git{Bin: gitBin, Home: filepath.Join(cfg.DataDir, "git-home")}
+		m.GitWork = filepath.Join(cfg.DataDir, "git")
+		_ = os.MkdirAll(m.Git.Home, 0o700)
+		_ = os.MkdirAll(m.GitWork, 0o700)
+		go m.GitLoop(ctx)
 	}
 	m.EnsureLayout()
 	go m.CleanTmpLoop(ctx)

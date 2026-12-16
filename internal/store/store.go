@@ -102,6 +102,22 @@ CREATE TABLE IF NOT EXISTS sftp_users (
   password_hash TEXT NOT NULL DEFAULT '',
   authorized_keys TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS site_git (
+  site_id INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  branch TEXT NOT NULL DEFAULT '',
+  token TEXT NOT NULL DEFAULT '',
+  target TEXT NOT NULL,
+  keep TEXT NOT NULL DEFAULT '',
+  interval_min INTEGER NOT NULL DEFAULT 0,
+  hook_secret TEXT NOT NULL,
+  last_ref TEXT NOT NULL DEFAULT '',
+  last_sha TEXT NOT NULL DEFAULT '',
+  last_at INTEGER NOT NULL DEFAULT 0,
+  last_status TEXT NOT NULL DEFAULT '',
+  checked_at INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS backup_targets (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
