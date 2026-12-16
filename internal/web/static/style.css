@@ -436,3 +436,6 @@ button.ghost.busy::after,button.danger-ghost.busy::after{border-color:var(--text
 .card > .kv,.card > dl{margin-bottom:var(--sp-5)}
 .crumbs a,.crumbs span{white-space:nowrap}
 @media (max-width:560px){.crumbs > :not(:last-child){display:none}}
+.card > form.spf{margin-top:var(--sp-4)}
+.card > .spf-help{margin-top:var(--sp-4);margin-bottom:var(--sp-4)}
+.spf-help ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px}

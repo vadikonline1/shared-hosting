@@ -7,8 +7,39 @@ import (
 	"strings"
 
 	"github.com/vadikonline1/shared-hosting/internal/ols"
+	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
+
+type spfChoice struct {
+	sites.SPFProvider
+	On bool
+}
+
+// spfData is the "external senders" part of the SPF form.
+func spfData(site *store.Site, data map[string]any) {
+	incs, _ := sites.ParseSPFIncludes(site.SPFInclude)
+	on := map[string]bool{}
+	for _, i := range incs {
+		on[i] = true
+	}
+	var choices []spfChoice
+	known := map[string]bool{}
+	for _, p := range sites.SPFProviders {
+		choices = append(choices, spfChoice{p, on[p.Include]})
+		known[p.Include] = true
+	}
+	var custom []string
+	for _, i := range incs {
+		if !known[i] {
+			custom = append(custom, i)
+		}
+	}
+	data["SPFChoices"] = choices
+	data["SPFCustom"] = strings.Join(custom, " ")
+	data["SPFLookups"] = sites.SPFLookups(incs)
+	data["SPFMax"] = sites.SPFMaxLookups
+}
 
 type mailboxView struct {
 	store.Mailbox
@@ -41,6 +72,7 @@ func (s *Server) mailData(site *store.Site, data map[string]any) {
 	data["Aliases"] = aliases
 	recs, err := s.Sites.MailRecords(site)
 	data["MailRecords"], data["MailRecordsErr"] = recs, err
+	spfData(site, data)
 }
 
 func (s *Server) mailOp(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +98,17 @@ func (s *Server) mailOp(w http.ResponseWriter, r *http.Request) {
 		err, msg = s.Sites.AddMailbox(site.ID, r.FormValue("local"), r.FormValue("password"), quota()), "Căsuță creată"
 	case "alias":
 		err, msg = s.Sites.AddMailAlias(site.ID, r.FormValue("local"), r.FormValue("dest")), "Alias creat"
+	case "spf":
+		_ = r.ParseForm()
+		raw := strings.Join(append(r.Form["prov"], r.FormValue("custom")), " ")
+		err, msg = s.Sites.SetSPFIncludes(site.ID, raw), "SPF actualizat"
+		if err == nil && site.CFZone != "" {
+			if _, e := s.Sites.SyncMailDNS(r.Context(), site.ID); e != nil {
+				msg += ", dar publicarea în Cloudflare a eșuat: " + e.Error()
+			} else {
+				msg += " și publicat în Cloudflare"
+			}
+		}
 	case "dns":
 		recs, e := s.Sites.SyncMailDNS(r.Context(), site.ID)
 		err, msg = e, "Înregistrările de e-mail au fost publicate în Cloudflare"

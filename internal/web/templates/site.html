@@ -285,6 +285,23 @@
       {{range .Data.MailRecords}}<tr><td><span class="tag">{{.Type}}</span></td><td><code>{{.Name}}</code></td><td><code class="wrap">{{if .Priority}}{{.Priority}} {{end}}{{.Content}}</code></td></tr>{{end}}
       </tbody>
     </table></div>
+    <form method="post" action="/sites/{{$s.ID}}/mail/spf" class="stack spf">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <p class="section-title">Alte servicii care trimit e-mail în numele {{$s.Domain}} (SPF)</p>
+      <p class="mute small">Bifează doar serviciile pe care le folosești. Fiecare include adaugă interogări DNS, iar SPF permite cel mult {{.Data.SPFMax}}; acum sunt aproximativ {{.Data.SPFLookups}}. Peste limită, serverele de e-mail consideră SPF-ul greșit și mesajele ajung în spam.</p>
+      <div class="row wrap">{{range .Data.SPFChoices}}<label class="check"><input type="checkbox" name="prov" value="{{.Include}}"{{if .On}} checked{{end}}> {{.Name}} <code>include:{{.Include}}</code></label>{{end}}</div>
+      <label>Alte include-uri (opțional, separate prin spațiu)<input name="custom" value="{{.Data.SPFCustom}}" placeholder="mailgun.org" size="40"></label>
+      <div><button class="sm"><svg><use href="/static/icons.svg#check"/></svg>Salvează SPF</button></div>
+    </form>
+    <details class="fold spf-help"><summary>De ce ajung e-mailurile în spam și ce verifică serverele</summary>
+      <ul class="small">
+        <li><b>SPF</b> spune ce servere au voie să trimită pentru domeniu. Panelul include serverul acesta (mx, a, IP); adaugă mai sus serviciile externe (Google, Microsoft, Mailchimp, SendGrid) doar dacă le folosești.</li>
+        <li><b>DKIM</b> semnează fiecare mesaj; cheia publică e înregistrarea <code>…._domainkey</code> de mai sus. Fără ea, Gmail și Outlook marchează des mesajele ca spam.</li>
+        <li><b>DMARC</b> spune ce să facă destinatarul când SPF și DKIM nu se potrivesc (aici <code>p=quarantine</code>: spam). Rapoartele se pot primi adăugând <code>rua=mailto:…</code>.</li>
+        <li><b>PTR (reverse DNS)</b> se setează la furnizorul serverului (VPS), nu în DNS-ul domeniului: IP-ul trebuie să indice <code>{{.Data.MailHost}}</code>, iar <code>{{.Data.MailHost}}</code> să indice același IP.</li>
+        <li>Portul 25 de ieșire trebuie să fie deschis la furnizor (mulți îl blochează implicit) și IP-ul să nu fie pe liste negre.</li>
+      </ul>
+    </details>
     <div class="card-foot stack">
       <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if and $s.CFZone $.Admin}}Înregistrările existente care nu au fost create de panel (alt MX, alt SPF) nu sunt modificate.{{else}}Domeniul nu e în Cloudflare: adaugă înregistrările de mai sus la furnizorul DNS.{{end}}
       Pentru livrare bună: setează reverse DNS (PTR) pentru IP-ul serverului la <code>{{.Data.MailHost}}</code>, iar <code>{{.Data.MailHost}}</code> trebuie să indice direct serverul (fără proxy Cloudflare).</span></p>
