@@ -3,6 +3,7 @@
 {{$s := .Data.Site}}
 {{template "siteHead" .}}
 {{template "siteTabs" .}}
+{{with .Data.Quarantine}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#shield"/></svg><div><b>Site în carantină</b> din {{time .CreatedAt}}: {{.Reason}}. Site-ul e oprit și e-mailurile lui sunt reținute până la verificarea administratorului.{{if $.Admin}} <a href="/quarantine">Revizuiește și eliberează</a>.{{end}}</div></div>{{end}}
 
 <section id="overview" data-tab>
   {{if $s.CMS}}{{if eq $s.CMSStatus "ok"}}<div class="alert ok"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>WordPress e instalat. Administrare: <a href="https://{{$s.Domain}}/wp-admin/" target="_blank" rel="noopener noreferrer">{{$s.Domain}}/wp-admin/</a>. Actualizările minore se fac automat; editorul de cod din WordPress e dezactivat pentru siguranță.</div></div>
@@ -294,6 +295,31 @@
 </section>
 
 <section id="mail" data-tab>
+  {{with .Data.Out}}
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>E-mailuri trimise de site</h2>
+      <p>Limite pentru ce trimite codul site-ului (formulare, PHP <code>mail()</code>, cron, SMTP local). Peste limită sau cu spam, site-ul intră în carantină.</p></div></div>
+    <dl class="kv">
+      <dt>Pe oră / pe zi</dt><dd>{{if .Limits.PerHour}}{{.Limits.PerHour}}{{else}}nelimitat{{end}} / {{if .Limits.PerDay}}{{.Limits.PerDay}}{{else}}nelimitat{{end}} destinatari</dd>
+      <dt>Într-un mesaj</dt><dd>{{if .Limits.MaxRcpt}}cel mult {{.Limits.MaxRcpt}} destinatari{{else}}nelimitat{{end}}</dd>
+      <dt>Tranzacționale</dt><dd>{{if .Senders}}<code class="wrap">{{.Senders}}</code> · {{if .Limits.TransDay}}{{.Limits.TransDay}}/zi{{else}}nelimitat{{end}}{{else}}<span class="mute">nicio adresă permisă</span>{{end}}</dd>
+    </dl>
+    {{if $.Admin}}<details class="fold"><summary>Modifică limitele acestui site</summary>
+      <form method="post" action="/sites/{{$s.ID}}/outmail" class="stack">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <div class="form-grid">
+          <label class="field">Pe oră<input name="hour" type="number" min="0" value="{{if ge .Policy.PerHour 0}}{{.Policy.PerHour}}{{end}}" placeholder="implicit {{.Defaults.PerHour}}"></label>
+          <label class="field">Pe zi<input name="day" type="number" min="0" value="{{if ge .Policy.PerDay 0}}{{.Policy.PerDay}}{{end}}" placeholder="implicit {{.Defaults.PerDay}}"></label>
+          <label class="field">Destinatari într-un mesaj<input name="rcpt" type="number" min="0" value="{{if ge .Policy.MaxRcpt 0}}{{.Policy.MaxRcpt}}{{end}}" placeholder="implicit {{.Defaults.MaxRcpt}}"></label>
+          <label class="field">Tranzacționale pe zi<input name="tday" type="number" min="0" value="{{if ge .Policy.TransDay 0}}{{.Policy.TransDay}}{{end}}" placeholder="implicit {{.Defaults.TransDay}}"></label>
+          <label class="field span-all">Expeditori tranzacționali <span class="hint">adrese complete, separate prin virgulă</span><input name="trans" value="{{.Senders}}" placeholder="facturi@{{$s.Domain}}, rezervari@{{$s.Domain}}"></label>
+        </div>
+        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Gol = valoarea serverului, 0 = nelimitat. Mesajele de la expeditorii tranzacționali (adresa din <code>From</code>) trec peste limitele obișnuite doar dacă rspamd le consideră curate; spamul nu e scutit niciodată.</span></p>
+        <div class="form-actions"><button class="sm">Salvează</button></div>
+      </form>
+    </details>{{end}}
+  </div>
+  {{end}}
   {{if not .Data.MailOn}}
   <div class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>E-mail</h2></div><div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Serverul de e-mail nu e instalat pe acest server.</div></div></div>
   {{else if not .Data.MailEnabled}}

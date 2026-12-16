@@ -223,6 +223,27 @@ CREATE TABLE IF NOT EXISTS auth_failures (
   at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS auth_failures_ip ON auth_failures(ip, at);
+CREATE TABLE IF NOT EXISTS site_outmail (
+  site_id INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
+  per_hour INTEGER NOT NULL DEFAULT -1,  -- -1 = server default, 0 = no limit
+  per_day INTEGER NOT NULL DEFAULT -1,
+  max_rcpt INTEGER NOT NULL DEFAULT -1,
+  trans_day INTEGER NOT NULL DEFAULT -1,
+  trans_senders TEXT NOT NULL DEFAULT '',
+  gen INTEGER NOT NULL DEFAULT 0          -- new rate counters after a release
+);
+CREATE TABLE IF NOT EXISTS mail_quarantine (
+  id INTEGER PRIMARY KEY,
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  scan TEXT NOT NULL DEFAULT '',
+  was_suspended INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  released_at INTEGER NOT NULL DEFAULT 0,
+  released_by TEXT NOT NULL DEFAULT '',
+  release_note TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS ip_bans (
   ip TEXT PRIMARY KEY,
   until INTEGER NOT NULL,      -- unix time; 0 = permanent

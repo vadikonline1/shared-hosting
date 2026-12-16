@@ -216,6 +216,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 		"PHPVersions": s.Sites.PHPVersions(), "DisableHardened": sites.DisableFunctionsHardened,
 	}
 	s.mailData(site, data)
+	s.outmailData(site, data)
 	s.gitData(r, site, data)
 	s.dnsData(site, data)
 	data["PGOn"] = s.Sites.PG != nil

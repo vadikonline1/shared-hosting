@@ -1,0 +1,39 @@
+1xdoP4-000000001V6-07Nm-H
+hp_shop 30033 30033
+<hp_shop@vm.test>
+1797425202 0
+-received_time_usec .028382
+-received_time_complete 1797425202.029054
+-ident hp_shop
+-received_protocol local
+-aclm _hp 71
+site=shop gen=0 q=1 hour=3 day=10 rcpt=5 tday=4 trans=facturi@shop.test
+-aclm _hs 4
+shop
+-body_linecount 1
+-max_received_linelength 23
+-auth_id hp_shop
+-auth_sender hp_shop@vm.test
+-allow_unqualified_recipient
+-allow_unqualified_sender
+-deliver_firsttime
+-frozen 1797425202
+-local
+-tls_resumption A
+XX
+1
+q@example.com
+
+173P Received: from hp_shop by vm.test with local (Exim 4.97)
+	(envelope-from <hp_shop@vm.test>)
+	id 1xdoP4-000000001V6-07Nm
+	for q@example.com;
+	Wed, 16 Dec 2026 12:46:42 +0000
+024F From: facturi@shop.test
+018T To: q@example.com
+022  Subject: in carantina
+047I Message-Id: <E1xdoP4-000000001V6-07Nm@vm.test>
+027S Sender:  <hp_shop@vm.test>
+038  Date: Wed, 16 Dec 2026 12:46:42 +0000
+020  X-HPanel-Site: shop
+025  X-HPanel-Hold: carantina

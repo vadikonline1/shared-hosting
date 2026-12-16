@@ -138,7 +138,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -202,6 +202,13 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /settings/update", adminOnly(s.checkUpdate))
 	authed.HandleFunc("GET /firewall", adminOnly(s.firewallPage))
 	authed.HandleFunc("GET /services", adminOnly(s.servicesPage))
+	authed.HandleFunc("GET /quarantine", adminOnly(s.quarantinePage))
+	authed.HandleFunc("POST /quarantine/defaults", adminOnly(s.quarantineDefaults))
+	authed.HandleFunc("POST /quarantine/add", adminOnly(s.quarantineAdd))
+	authed.HandleFunc("POST /quarantine/{qid}/release", adminOnly(s.quarantineRelease))
+	authed.HandleFunc("GET /quarantine/msg/{msg}", adminOnly(s.heldMessage))
+	authed.HandleFunc("POST /quarantine/msg/{msg}/{op}", adminOnly(s.heldMessageOp))
+	authed.HandleFunc("POST /sites/{id}/outmail", adminOnly(s.siteOutmail))
 	authed.HandleFunc("POST /services/auto", adminOnly(s.servicesAuto))
 	authed.HandleFunc("POST /services/{unit}/{action}", adminOnly(s.serviceOp))
 	authed.HandleFunc("POST /firewall", adminOnly(s.firewallAdd))
@@ -310,6 +317,8 @@ type page struct {
 	Flash     string
 	Error     string
 	Data      any
+	// Quarantined: sites in mail quarantine (admins; sidebar badge).
+	Quarantined int
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title string, data any, flash, errMsg string) {
@@ -329,8 +338,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	p := page{}
 	if u := user(r); u != nil {
 		p.User, p.Admin = u.Name, u.IsAdmin()
+		if p.Admin {
+			q, _ := s.Store.QuarantinedSites()
+			p.Quarantined = len(q)
+		}
 	}
-	if err := s.pages[name].Execute(w, page{Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
+	if err := s.pages[name].Execute(w, page{Quarantined: p.Quarantined, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }

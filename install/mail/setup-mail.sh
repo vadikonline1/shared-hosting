@@ -32,12 +32,15 @@ getent group vmail >/dev/null || groupadd --system vmail
 id vmail >/dev/null 2>&1 || useradd --system --gid vmail --home-dir "$VMAIL_DIR" --no-create-home --shell "$NOLOGIN" vmail
 usermod -aG hpmail "$EXIM_USER"
 id dovecot >/dev/null 2>&1 && usermod -aG hpmail dovecot
-# The panel writes the lookup files and removes deleted mailboxes.
+# The panel writes the lookup files and removes deleted mailboxes. In Exim's
+# group it is an Exim admin: it lists the queue and delivers or deletes the
+# mail held for quarantined sites (exim -bp / -Mt / -Mrm), without root.
 usermod -aG hpmail,vmail "$PANEL_USER"
+usermod -aG "$(id -gn "$EXIM_USER")" "$PANEL_USER"
 VMAIL_UID="$(id -u vmail)"
 
 install -d -o "$PANEL_USER" -g hpmail -m 2750 "$MAIL_DIR" "$MAIL_DIR/dkim" "$MAIL_DIR/tls"
-for f in domains mailboxes aliases dkim_domains passwd; do
+for f in domains mailboxes aliases dkim_domains passwd outsites; do
   [[ -f "$MAIL_DIR/$f" ]] || install -o "$PANEL_USER" -g hpmail -m 0640 /dev/null "$MAIL_DIR/$f"
 done
 if [[ ! -f "$MAIL_DIR/tls/cert.pem" ]]; then
