@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"io"
 	"net"
 	"net/http"
@@ -107,6 +108,14 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 // --- sites ---
 
+// cmsField: the platform is only read for the CMS kind.
+func cmsField(r *http.Request) string {
+	if r.FormValue("kind") != "cms" {
+		return ""
+	}
+	return r.FormValue("cms")
+}
+
 func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	port, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("container_port")))
 	site, err := s.Sites.Create(r.Context(), sites.CreateOpts{
@@ -114,6 +123,8 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 		Upstream: r.FormValue("upstream"), NodeVersion: r.FormValue("node_version"), Image: r.FormValue("image"),
 		Cmd: r.FormValue("cmd"), ContainerPort: port, Env: r.FormValue("env"), MountPath: r.FormValue("mount_path"),
 		Cloudflare: r.FormValue("cloudflare") == "1", CFProxied: r.FormValue("cf_proxied") == "1",
+		CMS: cmsField(r), CMSAdmin: cms.Admin{Title: r.FormValue("wp_title"), User: r.FormValue("wp_user"),
+			Password: r.FormValue("wp_password"), Email: r.FormValue("wp_email")},
 	})
 	if err != nil && site == nil {
 		back(w, r, "/", err, "")

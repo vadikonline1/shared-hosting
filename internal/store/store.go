@@ -31,6 +31,10 @@ type Site struct {
 	RestartGen int
 	// SPFInclude: extra "include:" domains for the SPF record, space separated.
 	SPFInclude string
+	// CMS: platform installed at creation ("wordpress"), and the result of
+	// that installation ("installing", "ok" or the error).
+	CMS       string
+	CMSStatus string
 	PanelAlias bool // serve the panel at panel.<domain> and admin.<domain>
 	SSL        bool
 	CreatedAt  time.Time
@@ -220,6 +224,8 @@ func migrate(db *sql.DB) error {
 		"suspended":         "INTEGER NOT NULL DEFAULT 0",
 		"restart_gen":       "INTEGER NOT NULL DEFAULT 0",
 		"spf_include":       "TEXT NOT NULL DEFAULT ''",
+		"cms":               "TEXT NOT NULL DEFAULT ''",
+		"cms_status":        "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
@@ -319,7 +325,7 @@ func (s *Store) DeleteSession(tokenHash string) error {
 
 // --- sites ---
 
-const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include`
+const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status`
 
 type scanner interface{ Scan(...any) error }
 
@@ -327,7 +333,7 @@ func scanSite(r scanner) (*Site, error) {
 	var st Site
 	var created int64
 	err := r.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created,
-		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude)
+		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus)
 	if err != nil {
 		return nil, err
 	}
@@ -386,6 +392,11 @@ func (s *Store) SetSitePHP(id int64, version, disable string) error {
 
 func (s *Store) SetSiteSuspended(id int64, on bool) error {
 	_, err := s.db.Exec(`UPDATE sites SET suspended=? WHERE id=?`, on, id)
+	return err
+}
+
+func (s *Store) SetSiteCMS(id int64, cms, status string) error {
+	_, err := s.db.Exec(`UPDATE sites SET cms=?, cms_status=? WHERE id=?`, cms, status, id)
 	return err
 }
 

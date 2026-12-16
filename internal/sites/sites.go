@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/av"
+	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"github.com/vadikonline1/shared-hosting/internal/files"
 	"log"
 	"os"
@@ -57,6 +58,11 @@ type Manager struct {
 
 	// Notify sends an admin notification (e-mail, Telegram); may be nil.
 	Notify func(subject, body string)
+
+	// WordPress installs the "CMS" sites; nil disables them. PHPDBHost is
+	// DB_HOST as the sites' PHP reaches MariaDB.
+	WordPress *cms.WordPress
+	PHPDBHost string
 
 	// AV scans uploaded files (ClamAV); nil or empty = off.
 	AV *av.Scanner
@@ -221,6 +227,10 @@ type CreateOpts struct {
 
 	Cloudflare bool
 	CFProxied  bool
+
+	// CMS "wordpress": a PHP site with WordPress installed and configured.
+	CMS      string
+	CMSAdmin cms.Admin
 }
 
 var kinds = map[string]bool{"php": true, "static": true, "proxy": true, "node": true, "docker": true}
@@ -233,8 +243,25 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 	if d == m.OLS.PanelHost {
 		return nil, errors.New("acest domeniu este folosit de panel")
 	}
+	if o.Kind == "cms" {
+		o.Kind = "php"
+		if o.CMS == "" {
+			o.CMS = "wordpress"
+		}
+	}
 	if !kinds[o.Kind] {
 		return nil, errors.New("tip de site necunoscut")
+	}
+	if o.CMS != "" {
+		if o.CMS != "wordpress" || o.Kind != "php" {
+			return nil, errors.New("platformă CMS necunoscută")
+		}
+		if m.WordPress == nil || m.DB == nil {
+			return nil, errors.New("instalarea WordPress nu e disponibilă pe acest server")
+		}
+		if err := o.CMSAdmin.Validate(); err != nil {
+			return nil, err
+		}
 	}
 	site := &store.Site{Domain: d, Kind: o.Kind, PanelAlias: o.PanelAlias}
 	if o.Kind == "php" {
@@ -291,6 +318,11 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 	}
 	if err := m.Apply(); err != nil {
 		problems = append(problems, "configurarea OLS: "+err.Error())
+	}
+	if o.CMS != "" {
+		site.CMS, site.CMSStatus = o.CMS, "installing"
+		_ = m.Store.SetSiteCMS(site.ID, site.CMS, site.CMSStatus)
+		go m.installWordPress(site.ID, o.CMSAdmin)
 	}
 	if len(problems) > 0 {
 		return site, fmt.Errorf("site creat, dar: %s", strings.Join(problems, "; "))
