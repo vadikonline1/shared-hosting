@@ -43,6 +43,11 @@ type Target struct {
 	KeepDaily   int
 	KeepWeekly  int
 	KeepMonthly int
+	// Schedule: daily, odd (Mon/Wed/Fri), even (Tue/Thu/Sat), weekly (Sun).
+	Schedule string
+	// KeepLast > 0 keeps that many newest copies and replaces the
+	// daily/weekly/monthly policy of older targets.
+	KeepLast int
 }
 
 var (
@@ -70,6 +75,8 @@ func (t *Target) Validate() error {
 		if c.AccessKey == "" || c.SecretKey == "" {
 			return errors.New("cheile S3 sunt obligatorii")
 		}
+	case "site":
+		// archives in each site's backup/ directory: nothing to configure
 	case "gdrive":
 		if !pathRe.MatchString(c.Folder) || c.Folder == "" || strings.Contains(c.Folder, "..") {
 			return errors.New("dosarul din Google Drive e obligatoriu (litere, cifre, ._-/)")
@@ -80,6 +87,15 @@ func (t *Target) Validate() error {
 		}
 	default:
 		return errors.New("tip de destinație necunoscut")
+	}
+	if t.Schedule != "" && DefaultKeep(t.Schedule) == 0 {
+		return errors.New("programare necunoscută")
+	}
+	if t.KeepLast < 0 || t.KeepLast > 365 {
+		return errors.New("numărul de copii păstrate trebuie să fie între 1 și 365")
+	}
+	if t.KeepLast > 0 {
+		return nil
 	}
 	if t.KeepDaily < 0 || t.KeepWeekly < 0 || t.KeepMonthly < 0 || t.KeepDaily+t.KeepWeekly+t.KeepMonthly == 0 {
 		return errors.New("păstrează cel puțin o copie (zilnică, săptămânală sau lunară)")
@@ -189,9 +205,22 @@ func (r *Runner) Backup(ctx context.Context, t *Target, site string, paths, excl
 
 // Forget applies the retention policy to one site's snapshots and prunes.
 func (r *Runner) Forget(ctx context.Context, t *Target, site string) error {
+	if t.KeepLast > 0 {
+		return r.ForgetKeep(ctx, t, site, t.KeepLast)
+	}
 	_, err := r.run(ctx, t, "forget", "--tag", "site:"+site, "--group-by", "tags",
 		"--keep-daily", strconv.Itoa(t.KeepDaily), "--keep-weekly", strconv.Itoa(t.KeepWeekly),
 		"--keep-monthly", strconv.Itoa(t.KeepMonthly), "--prune")
+	return err
+}
+
+// ForgetKeep keeps only the newest keep snapshots of a site and prunes.
+func (r *Runner) ForgetKeep(ctx context.Context, t *Target, site string, keep int) error {
+	if keep < 1 {
+		keep = 1
+	}
+	_, err := r.run(ctx, t, "forget", "--tag", "site:"+site, "--group-by", "tags",
+		"--keep-last", strconv.Itoa(keep), "--prune")
 	return err
 }
 

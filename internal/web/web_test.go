@@ -456,8 +456,7 @@ func TestCronSFTPBackup(t *testing.T) {
 	}
 
 	// Backup target, run, snapshots, restore, import.
-	_, body := e.post("/backups/targets", url.Values{"name": {"local"}, "kind": {"local"}, "path": {filepath.Join(e.root, "..", "bk")},
-		"keep_daily": {"7"}, "keep_weekly": {"4"}, "keep_monthly": {"6"}})
+	_, body := e.post("/backups/targets", url.Values{"name": {"local"}, "kind": {"local"}, "path": {filepath.Join(e.root, "..", "bk")}})
 	if !strings.Contains(body, "Parola depozitului restic") {
 		t.Fatalf("target add: %s", body)
 	}
@@ -496,6 +495,43 @@ func TestCronSFTPBackup(t *testing.T) {
 	}
 	if _, body := e.post("/sites/1/backups/import", url.Values{"db": {"1"}, "path": {"../../../etc/passwd"}}); strings.Contains(body, "importat") {
 		t.Fatal("import outside site")
+	}
+
+	// Archives in the site's own backup/ dir, kept 2.
+	if _, body := e.post("/backups/targets", url.Values{"name": {"insite"}, "kind": {"site"}, "schedule": {"daily"}, "keep": {"2"}}); !strings.Contains(body, "backup/ al fiecărui site") {
+		t.Fatalf("site target: %s", body)
+	}
+	if _, body := e.get("/backups"); !strings.Contains(body, "zilnic · ultimele 2") {
+		t.Fatal("schedule not shown")
+	}
+	for i := 0; i < 3; i++ {
+		if _, body := e.post("/sites/1/backups/now", url.Values{"target": {"2"}}); !strings.Contains(body, "Backup creat") {
+			t.Fatalf("site backup: %s", body)
+		}
+		time.Sleep(1100 * time.Millisecond)
+	}
+	arch, _ := filepath.Glob(filepath.Join(e.root, "blog.ro", "backup", "blog.ro-*.tar.gz"))
+	if len(arch) != 2 {
+		t.Fatalf("archives kept = %d", len(arch))
+	}
+	_, body = e.post("/sites/1/backups/restore", url.Values{"target": {"2"}, "snapshot": {filepath.Base(arch[1])}})
+	if !strings.Contains(body, "Restaurat în restore-") {
+		t.Fatalf("archive restore: %s", body)
+	}
+	if m, _ := filepath.Glob(filepath.Join(e.root, "blog.ro", "restore-*", "files", "public_html")); len(m) != 1 {
+		t.Fatal("archive restore missing files/")
+	}
+	if m, _ := filepath.Glob(filepath.Join(e.root, "blog.ro", "restore-*", "files", "restore-*")); len(m) != 0 {
+		t.Fatal("restore dirs were archived")
+	}
+	if _, body := e.post("/sites/1/backups/restore", url.Values{"target": {"2"}, "snapshot": {"../../x.tar.gz"}}); !strings.Contains(body, "snapshot invalid") {
+		t.Fatal("bad archive name accepted")
+	}
+	if _, body := e.post("/backups/targets/2/schedule", url.Values{"schedule": {"odd"}}); !strings.Contains(body, "Programare actualizată") {
+		t.Fatal(body)
+	}
+	if _, body := e.get("/backups"); !strings.Contains(body, "luni, miercuri, vineri · ultimele 5") {
+		t.Fatal("schedule update not shown")
 	}
 }
 

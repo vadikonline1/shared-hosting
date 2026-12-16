@@ -7,6 +7,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"github.com/vadikonline1/shared-hosting/internal/backup"
 	"html/template"
 	"io/fs"
 	"log"
@@ -102,6 +103,7 @@ var funcs = template.FuncMap{
 	},
 	"mode":      func(m fs.FileMode) string { return fmt.Sprintf("%04o", uint32(m.Perm())) },
 	"time":      func(t time.Time) string { return t.Format("2006-01-02 15:04") },
+	"schedName": backup.ScheduleName,
 	"list":      func(v ...string) []string { return v },
 	"hasPrefix": strings.HasPrefix,
 	"uptime":    sysinfo.Uptime,
