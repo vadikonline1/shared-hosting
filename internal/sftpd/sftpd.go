@@ -19,6 +19,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/vadikonline1/shared-hosting/internal/av"
 	"github.com/vadikonline1/shared-hosting/internal/files"
 	"github.com/vadikonline1/shared-hosting/internal/guard"
 	"github.com/vadikonline1/shared-hosting/internal/store"
@@ -39,6 +41,10 @@ type Server struct {
 	HostKeyPath string
 	// Guard, when set, shares failures and bans with the panel login.
 	Guard *guard.Guard
+	// AV scans every file written over SFTP after it is closed; an
+	// infected file is deleted and reported through Notify.
+	AV     *av.Scanner
+	Notify func(subject, body string)
 
 	mu       sync.Mutex
 	failures map[string][]time.Time
@@ -261,7 +267,7 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, root, user st
 				log.Printf("sftp %s: %v", user, err)
 				return
 			}
-			h := &handler{fs: fm}
+			h := &handler{fs: fm, srv: s, user: user, site: filepath.Base(root)}
 			srv := sftp.NewRequestServer(ch, sftp.Handlers{FileGet: h, FilePut: h, FileCmd: h, FileList: h})
 			if err := srv.Serve(); err != nil && !errors.Is(err, io.EOF) {
 				log.Printf("sftp %s: %v", user, err)
@@ -276,14 +282,71 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request, root, user st
 }
 
 // handler maps SFTP requests onto the site's os.Root.
-type handler struct{ fs *files.FM }
+type handler struct {
+	fs         *files.FM
+	srv        *Server
+	user, site string
+}
+
+// errRoot: nothing new may be created directly in the site directory.
+var errRoot = errors.New("în directorul principal al site-ului nu se pot crea fișiere: folosește public_html/ sau tmp/")
+
+func atRoot(p string) bool { return !strings.Contains(files.Clean(p), "/") }
 
 func (h *handler) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 	return h.fs.OpenFile(r.Filepath, os.O_RDONLY, 0)
 }
 
 func (h *handler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
-	return h.fs.OpenFile(r.Filepath, openFlags(r.Pflags()), 0o664)
+	flags := openFlags(r.Pflags())
+	if atRoot(r.Filepath) {
+		if _, err := h.fs.Stat(r.Filepath); err != nil {
+			return nil, errRoot
+		}
+	}
+	f, err := h.fs.OpenFile(r.Filepath, flags, 0o664)
+	if err != nil || !h.srv.AV.On() {
+		return f, err
+	}
+	return &scannedFile{File: f, h: h, path: files.Clean(r.Filepath)}, nil
+}
+
+// scannedFile scans the file once the client closes it.
+type scannedFile struct {
+	*os.File
+	h    *handler
+	path string
+}
+
+func (f *scannedFile) Close() error {
+	err := f.File.Close()
+	go f.h.scan(f.path)
+	return err
+}
+
+func (h *handler) scan(p string) {
+	fm, err := files.Open(filepath.Join(h.srv.SitesRoot, h.site))
+	if err != nil {
+		return
+	}
+	defer fm.Close()
+	f, err := fm.Open(p)
+	if err != nil {
+		return
+	}
+	err = h.srv.AV.Scan(context.Background(), path.Base(p), f)
+	f.Close()
+	var inf *av.Infected
+	switch {
+	case errors.As(err, &inf):
+		_ = fm.RemoveOne(p)
+		log.Printf("sftp %s: %s infectat (%s), șters", h.user, p, inf.Signature)
+		if h.srv.Notify != nil {
+			h.srv.Notify("🦠 Fișier infectat blocat: "+h.site, fmt.Sprintf("Fișier: %s\nSemnătură: %s\nÎncărcat prin SFTP de %s. Fișierul a fost șters.", p, inf.Signature, h.user))
+		}
+	case err != nil:
+		log.Printf("sftp %s: scanare %s: %v", h.user, p, err)
+	}
 }
 
 func openFlags(p sftp.FileOpenFlags) int {
@@ -311,10 +374,18 @@ func (h *handler) Filecmd(r *sftp.Request) error {
 	case "Setstat":
 		return h.setstat(r)
 	case "Rename", "PosixRename":
+		if atRoot(r.Target) {
+			if _, err := h.fs.Stat(r.Target); err != nil {
+				return errRoot
+			}
+		}
 		return h.fs.Rename(r.Filepath, r.Target)
 	case "Rmdir", "Remove":
 		return h.fs.RemoveOne(r.Filepath)
 	case "Mkdir":
+		if atRoot(r.Filepath) {
+			return errRoot
+		}
 		return h.fs.Mkdir(r.Filepath)
 	case "Link", "Symlink":
 		return sftp.ErrSSHFxOpUnsupported

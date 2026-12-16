@@ -37,6 +37,10 @@ type Config struct {
 	Mail MailConfig `json:"mail"`
 	// Webmail is Roundcube, run by OLS as its own user. Empty Root = off.
 	Webmail WebmailConfig `json:"webmail"`
+	// Antivirus: ClamAV's clamd (host:port or unix socket). Empty = off.
+	Antivirus struct {
+		Clamd string `json:"clamd"`
+	} `json:"antivirus"`
 }
 
 // WebmailConfig describes the Roundcube install made by install.sh.

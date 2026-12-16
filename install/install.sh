@@ -14,6 +14,7 @@
 #        [--php-extra 8.3,8.4]   (other PHP versions, selectable per site) [--no-antispam]
 #        [--no-webmail]          (Roundcube at webmail.<hostname>, needs the mail server)
 #        [--no-pull]             (do not fetch the latest main before installing)
+#        [--no-antivirus]        (ClamAV for uploads; skipped anyway below 2 GB RAM)
 #
 # Auto-update (default on): a root-owned clone in /opt/hpanel/src is checked
 # hourly; when main moves, this installer is re-run with the same arguments
@@ -36,6 +37,7 @@ UPDATE_REPO=""
 PHP_EXTRA=""
 WITH_ANTISPAM=1
 WITH_WEBMAIL=1
+WITH_AV=1
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SELF_PULL=1
 ORIG_ARGS=("$@")
@@ -56,6 +58,7 @@ while [[ $# -gt 0 ]]; do
     --no-antispam) WITH_ANTISPAM=0; shift ;;
     --no-webmail) WITH_WEBMAIL=0; shift ;;
     --no-pull) SELF_PULL=0; shift ;;
+    --no-antivirus) WITH_AV=0; shift ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
 done
@@ -426,6 +429,19 @@ AA
   DOCKER_SOCK=/run/hpapps/docker.sock
 fi
 
+# --------------------------------------------------------------- antivirus
+CLAMD_ADDR=""
+if [[ $WITH_AV == 1 ]]; then
+  MEM_MB="$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo)"
+  if (( MEM_MB < 1900 )); then
+    warn "antivirus sărit: ClamAV are nevoie de ~1 GB RAM, serverul are ${MEM_MB} MB"
+  else
+    log "Antivirus: ClamAV pentru fișierele încărcate (prioritate minimă)"
+    if FAMILY="$FAMILY" bash "$REPO_DIR/install/antivirus/setup-clamav.sh"; then CLAMD_ADDR="127.0.0.1:3310"
+    else warn "ClamAV nu a putut fi instalat: încărcările nu sunt scanate"; fi
+  fi
+fi
+
 # -------------------------------------------------------------- config file
 log "Configurație"
 MAIL_CFG_DIR=""; [[ $WITH_MAIL == 1 ]] && MAIL_CFG_DIR="$MAIL_DIR"
@@ -455,7 +471,8 @@ cat > "$ETC/config.json" <<JSON
   "sftp": { "listen": ":$SFTP_PORT" },
   "cron": { "jobs_file": "$SRV_DIR/cron/jobs.json", "path_extra": "$(dirname "$PHP_BIN")" },
   "mail": { "dir": "$MAIL_CFG_DIR", "vmail_dir": "$VMAIL_DIR", "reload_trigger": "$DATA_DIR/run/mail-reload", "dkim_selector": "hpanel" },
-  "webmail": { "root": "$WM_ROOT", "data": "$WEBMAIL_DATA", "user": "$WEBMAIL_USER" }
+  "webmail": { "root": "$WM_ROOT", "data": "$WEBMAIL_DATA", "user": "$WEBMAIL_USER" },
+  "antivirus": { "clamd": "$CLAMD_ADDR" }
 }
 JSON
 chown root:"$PANEL_USER" "$ETC/config.json"; chmod 0640 "$ETC/config.json"
@@ -529,6 +546,7 @@ UPD_ARGS=(--hostname "$HOSTNAME_PANEL" --email "$EMAIL" --sftp-port "$SFTP_PORT"
 [[ -n "$PHP_EXTRA" ]] && UPD_ARGS+=(--php-extra "$PHP_EXTRA")
 [[ $WITH_ANTISPAM == 0 ]] && UPD_ARGS+=(--no-antispam)
 [[ $WITH_WEBMAIL == 0 ]] && UPD_ARGS+=(--no-webmail)
+[[ $WITH_AV == 0 ]] && UPD_ARGS+=(--no-antivirus)
 ( umask 077; printf 'ARGS=(%s)\n' "$(printf '%q ' "${UPD_ARGS[@]}")" > "$ETC/install.args" )
 chown root:root "$ETC/install.args"; chmod 0600 "$ETC/install.args"
 
@@ -620,6 +638,7 @@ cat <<DONE
  SFTP:       port $SFTP_PORT (conturi create din panel, per site)
  Actualizare: $( [[ $AUTO_UPDATE == 1 ]] && echo "automată din main, la fiecare oră (log: /var/log/hpanel-update.log)" || echo "dezactivată (--no-auto-update)" )
  Antispam:   $( [[ $WITH_MAIL == 1 && ${ANTISPAM:-0} == 1 ]] && echo "rspamd (respinge la scor 15, marchează X-Spam-Flag de la 6)" || echo "nu" )
+ Antivirus:  $( [[ -n "$CLAMD_ADDR" ]] && echo "ClamAV (scanează fișierele încărcate din panel și SFTP)" || echo "nu" )
  Webmail:    $( [[ -n "$WM_ROOT" ]] && echo "https://webmail.$HOSTNAME_PANEL (și webmail.<domeniu> pentru site-urile cu alias de panel; DNS A spre server)" || echo "nu" )
  E-mail:     $( [[ $WITH_MAIL == 1 ]] && echo "IMAP 993, POP3 995, SMTP 587/465 la $HOSTNAME_PANEL (activare per site din panel)" || echo "doar SMTP local (--no-mail)" )
              Setează PTR (reverse DNS) pentru IP-ul serverului la $HOSTNAME_PANEL.
