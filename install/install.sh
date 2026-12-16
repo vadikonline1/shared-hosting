@@ -17,6 +17,9 @@
 #        [--no-antivirus]        (ClamAV for uploads; skipped anyway below 2 GB RAM)
 #        [--no-postgres]         (PostgreSQL databases for sites, besides MariaDB)
 #        [--no-dns]              (BIND: local DNS for domains without Cloudflare)
+#        [--shared-sites-user]   (all sites run as hpanel's shared "hpsites" user, in
+#                                 /home/hpsites; default: one Linux user per site,
+#                                 hp_<slug>, with the site in /home/<domain>)
 #
 # Auto-update (default on): a root-owned clone in /opt/hpanel/src is checked
 # hourly; when main moves, this installer is re-run with the same arguments
@@ -42,6 +45,7 @@ WITH_WEBMAIL=1
 WITH_AV=1
 WITH_PG=1
 WITH_DNS=1
+SITE_USERS=1
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SELF_PULL=1
 ORIG_ARGS=("$@")
@@ -65,6 +69,7 @@ while [[ $# -gt 0 ]]; do
     --no-antivirus) WITH_AV=0; shift ;;
     --no-postgres) WITH_PG=0; shift ;;
     --no-dns) WITH_DNS=0; shift ;;
+    --shared-sites-user) SITE_USERS=0; shift ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
 done
@@ -482,7 +487,8 @@ cat > "$ETC/config.json" <<JSON
   "hostname": "$HOSTNAME_PANEL",
   "public_ip": "$PUBLIC_IP",
   "data_dir": "$DATA_DIR",
-  "sites_root": "$SITES_ROOT",
+  "sites_root": "$( [[ $SITE_USERS == 1 ]] && echo /home || echo "$SITES_ROOT" )",
+  "site_users": $( [[ $SITE_USERS == 1 ]] && echo true || echo false ),
   "sites_group": "$SITES_USER",
   "ols": {
     "conf_dir": "$OLS_CONF",
@@ -555,7 +561,29 @@ install -m 0644 "$REPO_DIR"/install/systemd/hpanel.service "$REPO_DIR"/install/s
   "$REPO_DIR"/install/systemd/hpanel-ols-reload.service "$REPO_DIR"/install/systemd/hpanel-cron.service \
   "$REPO_DIR"/install/systemd/hpanel-mail-reload.path "$REPO_DIR"/install/systemd/hpanel-mail-reload.service \
   "$REPO_DIR"/install/systemd/hpanel-services.path "$REPO_DIR"/install/systemd/hpanel-services.service \
-  "$REPO_DIR"/install/systemd/hpanel-dns-apply.path "$REPO_DIR"/install/systemd/hpanel-dns-apply.service /etc/systemd/system/
+  "$REPO_DIR"/install/systemd/hpanel-dns-apply.path "$REPO_DIR"/install/systemd/hpanel-dns-apply.service \
+  "$REPO_DIR"/install/systemd/hpanel-siteusers.path "$REPO_DIR"/install/systemd/hpanel-siteusers.service \
+  "$REPO_DIR"/install/systemd/hpanel-term.service /etc/systemd/system/
+# Per-site users: root creates hp_<slug> and /home/<domain> on the panel's
+# request (hpanel-siteusers.path); cron runs as root and starts each job as
+# its site's user (never as root), so it gets only the capabilities for that.
+install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$DATA_DIR/run/siteusers"
+CRON_DROPIN=/etc/systemd/system/hpanel-cron.service.d/siteusers.conf
+if [[ $SITE_USERS == 1 ]]; then
+  install -d /etc/systemd/system/hpanel-cron.service.d
+  cat >"$CRON_DROPIN" <<'UNIT'
+[Service]
+User=root
+Group=root
+ExecStart=
+ExecStart=/opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json -root /home
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL CAP_DAC_READ_SEARCH
+ReadWritePaths=
+ReadWritePaths=/home
+UNIT
+else
+  rm -f "$CRON_DROPIN"
+fi
 # Service requests from the panel (Servicii page): written by the panel,
 # read and emptied by root (hpanel-services.service).
 install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$DATA_DIR/run/services"
@@ -565,6 +593,12 @@ systemctl enable --now hpanel-ols-reload.path
 systemctl enable --now hpanel-services.path
 [[ $WITH_MAIL == 1 ]] && systemctl enable --now hpanel-mail-reload.path
 [[ -n $DNS_DIR ]] && systemctl enable --now hpanel-dns-apply.path
+if [[ $SITE_USERS == 1 ]]; then
+  systemctl enable --now hpanel-siteusers.path
+  systemctl enable hpanel-term.service; systemctl restart hpanel-term.service  # web terminal, new binary on update
+else
+  systemctl disable --now hpanel-siteusers.path hpanel-term.service 2>/dev/null || true
+fi
 if [[ $WITH_DOCKER == 1 ]]; then
   systemctl enable --now hpapps-docker.service
   for _ in $(seq 1 30); do [[ -S $DOCKER_SOCK ]] && break; sleep 1; done
@@ -587,6 +621,7 @@ UPD_ARGS=(--hostname "$HOSTNAME_PANEL" --email "$EMAIL" --sftp-port "$SFTP_PORT"
 [[ $WITH_AV == 0 ]] && UPD_ARGS+=(--no-antivirus)
 [[ $WITH_PG == 0 ]] && UPD_ARGS+=(--no-postgres)
 [[ $WITH_DNS == 0 ]] && UPD_ARGS+=(--no-dns)
+[[ $SITE_USERS == 0 ]] && UPD_ARGS+=(--shared-sites-user)
 ( umask 077; printf 'ARGS=(%s)\n' "$(printf '%q ' "${UPD_ARGS[@]}")" > "$ETC/install.args" )
 chown root:root "$ETC/install.args"; chmod 0600 "$ETC/install.args"
 
@@ -678,6 +713,7 @@ cat <<DONE
  SFTP:       port $SFTP_PORT (conturi create din panel, per site)
  Actualizare: $( [[ $AUTO_UPDATE == 1 ]] && echo "automată din main, la fiecare oră (log: /var/log/hpanel-update.log)" || echo "dezactivată (--no-auto-update)" )
  Antispam:   $( [[ $WITH_MAIL == 1 && ${ANTISPAM:-0} == 1 ]] && echo "rspamd (respinge la scor 15, marchează X-Spam-Flag de la 6)" || echo "nu" )
+ Site-uri:   $( [[ $SITE_USERS == 1 ]] && echo "/home/<domeniu>, câte un utilizator Linux hp_<slug> pe site" || echo "$SITES_ROOT/<domeniu>, utilizator comun $SITES_USER" )
  DNS local:  $( [[ -n "$DNS_DIR" ]] && echo "BIND (pornește la prima zonă; port 53 deschis doar atunci)" || echo "nu" )
  PostgreSQL: $( [[ -n "$PG_DSN" ]] && echo "da (127.0.0.1:5432, baze per site din panel)" || echo "nu" )
  Antivirus:  $( [[ -n "$CLAMD_ADDR" ]] && echo "ClamAV (scanează fișierele încărcate din panel și SFTP)" || echo "nu" )

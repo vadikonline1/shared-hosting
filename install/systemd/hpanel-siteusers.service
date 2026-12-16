@@ -1,0 +1,9 @@
+# Started by hpanel-siteusers.path. Fixed command: each request is checked
+# again; it can only create or delete a user named hp_<slug> whose home is
+# /home/<domain>, with that directory (internal/siteusers).
+[Unit]
+Description=Create or delete hpanel site users
+
+[Service]
+Type=oneshot
+ExecStart=/opt/hpanel/bin/hpanel siteusers-apply

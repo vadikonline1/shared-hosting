@@ -1,0 +1,17 @@
+{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Terminal</span>{{end}}
+{{define "content"}}
+{{$s := .Data.Site}}
+{{template "siteHead" .}}
+{{template "siteTabs" .}}
+<link rel="stylesheet" href="/static/xterm.css">
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#terminal"/></svg>Terminal</h2>
+    <p>Shell ca utilizatorul site-ului (<code>{{.Data.User}}</code>), în <code>{{.Data.Root}}</code>. Celelalte site-uri și datele panelului nu sunt vizibile. Sesiunea se închide la ieșire sau după 4 ore.</p></div>
+    <span id="term-status" class="badge">se conectează…</span></div>
+  {{if .Data.Off}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.Data.Off}}</div></div>
+  {{else}}<div id="term" class="term" data-ws="/ws/terminal/{{$s.ID}}"></div>{{end}}
+</section>
+<script src="/static/xterm.js"></script>
+<script src="/static/xterm-fit.js"></script>
+<script src="/static/terminal.js"></script>
+{{end}}

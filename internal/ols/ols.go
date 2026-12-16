@@ -26,6 +26,8 @@ import (
 
 // Site is everything the templates need to know about one site.
 type Site struct {
+	// User runs the site's PHP (extUser/extGroup); "" = the server user.
+	User       string
 	Domain     string
 	Slug       string
 	Kind       string // "php", "static", "proxy", "node", "docker"
@@ -456,6 +458,10 @@ context / {
   addDefaultCharset       off
 }
 
+websocket /ws/ {
+  address                 {{.R.PanelUpstream}}
+}
+
 rewrite {
   enable                  1
   rules                   <<<END_rules
@@ -526,6 +532,10 @@ extprocessor lsphp_{{.S.Slug}} {
   respBuffer              0
   autoStart               2
   path                    {{if .S.PHPBinary}}{{.S.PHPBinary}}{{else}}{{.R.PHPBinary}}{{end}}
+{{- if .S.User}}
+  extUser                 {{.S.User}}
+  extGroup                {{.S.User}}
+{{- end}}
   backlog                 100
   instances               1
   umask                   002

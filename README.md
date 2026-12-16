@@ -1,8 +1,8 @@
 # hpanel
 
-Panel de hosting propriu pe OpenLiteSpeed: site-uri PHP/HTML, aplicații Node.js și Docker, reverse proxy, SSL Let's Encrypt, DNS Cloudflare, MariaDB, file manager, cron, SFTP, backup (local/S3/Google Drive), e-mail (Exim + Dovecot, DKIM, antispam rspamd, webmail Roundcube), utilizatori admin/client cu 2FA, captcha la login (Turnstile/reCAPTCHA), panel pe 443 la `panel.<domeniu>`.
+Panel de hosting propriu pe OpenLiteSpeed: site-uri PHP/HTML, aplicații Node.js și Docker, reverse proxy, SSL Let's Encrypt, DNS Cloudflare, MariaDB, file manager, terminal în browser, cron, SFTP, backup (local/S3/Google Drive), e-mail (Exim + Dovecot, DKIM, antispam rspamd, webmail Roundcube), utilizatori admin/client cu 2FA, captcha la login (Turnstile/reCAPTCHA), panel pe 443 la `panel.<domeniu>`.
 
-Rulează ca root **doar la instalare**. După aceea panelul rulează ca utilizatorul `hpanel`, fără sudo, iar site-urile ca `hpsites`.
+Rulează ca root **doar la instalare**. După aceea panelul rulează ca utilizatorul `hpanel`, fără sudo, iar fiecare site are propriul utilizator Linux (`hp_<slug>`, director `/home/<domeniu>`). Terminalul din browser pornește un shell ca acel utilizator, în care se vede doar directorul site-ului.
 
 - Arhitectură și model de securitate: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Plan pe etape: [docs/ROADMAP.md](docs/ROADMAP.md)
@@ -15,7 +15,7 @@ cd shared-hosting
 sudo ./install/install.sh --hostname panel.exemplu.ro --email tu@exemplu.ro
 ```
 
-Opțiuni: `--ssh-port 22`, `--sftp-port 2222`, `--open-ports 8080`, `--no-mail`, `--no-antispam`, `--no-webmail`, `--no-antivirus`, `--no-postgres`, `--no-dns`, `--firewall auto|nftables|firewalld|none`, `--no-docker`, `--no-auto-update`, `--php-extra 8.3,8.4` (alte versiuni PHP, alese per site din panel; cea mai nouă rămâne implicită).
+Opțiuni: `--ssh-port 22`, `--sftp-port 2222`, `--open-ports 8080`, `--no-mail`, `--no-antispam`, `--no-webmail`, `--no-antivirus`, `--no-postgres`, `--no-dns`, `--shared-sites-user`, `--firewall auto|nftables|firewalld|none`, `--no-docker`, `--no-auto-update`, `--php-extra 8.3,8.4` (alte versiuni PHP, alese per site din panel; cea mai nouă rămâne implicită).
 
 Firewall: public sunt doar 80/443 și porturile de e-mail. SSH și SFTP sunt permise doar pentru IP-ul de pe care instalezi. Alte IP-uri se adaugă din panel → Firewall.
 

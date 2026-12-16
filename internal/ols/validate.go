@@ -18,6 +18,7 @@ var (
 	heredocStart = regexp.MustCompile(`^[A-Za-z_]+\s+<<<([A-Za-z_]+)$`)
 	blockHeader  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\s+[^\s{}]+)?\s*\{$`)
 	directive    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\s+[^{}]*)?$`)
+	siteUserRe   = regexp.MustCompile(`^hp_[a-z0-9_]{1,29}$`)
 	hostRe       = regexp.MustCompile(`^(\*|(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$`)
 )
 
@@ -201,6 +202,11 @@ func Validate(mainConf string, vhosts map[string]string, vhostDir string) error 
 					_, proc, _ := strings.Cut(h, ":")
 					if !procs[proc] {
 						return fmt.Errorf("%s: scripthandler spre extprocessor nedefinit %q", name, proc)
+					}
+				case kind == "extprocessor" && (k == "extUser" || k == "extGroup"):
+					// A site's PHP runs only as that site's own user.
+					if !siteUserRe.MatchString(v) {
+						return fmt.Errorf("%s: %s nepermis %q", name, k, v)
 					}
 				case kind == "vhssl" && (k == "certFile" || k == "keyFile"):
 					if _, err := os.Stat(v); err != nil {

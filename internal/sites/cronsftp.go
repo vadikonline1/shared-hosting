@@ -61,9 +61,11 @@ func (m *Manager) WriteCron() error {
 		return err
 	}
 	domains := map[int64]string{}
+	users := map[int64]string{}
 	phpDir := map[int64]string{}
 	for _, s := range all {
 		domains[s.ID] = s.Domain
+		users[s.ID] = m.siteUser(&s)
 		if b := m.phpBinary(s.PHPVersion); b != "" && s.Kind == "php" {
 			phpDir[s.ID] = filepath.Dir(b)
 		}
@@ -74,7 +76,7 @@ func (m *Manager) WriteCron() error {
 		if !ok || !j.Enabled {
 			continue
 		}
-		f.Jobs = append(f.Jobs, cron.Job{ID: j.ID, Site: d, Dir: m.OLS.SiteRoot(d), Schedule: j.Schedule, Command: j.Command, PHPDir: phpDir[j.SiteID]})
+		f.Jobs = append(f.Jobs, cron.Job{ID: j.ID, Site: d, Dir: m.OLS.SiteRoot(d), Schedule: j.Schedule, Command: j.Command, PHPDir: phpDir[j.SiteID], User: users[j.SiteID]})
 	}
 	return cron.Write(m.CronFile, f)
 }

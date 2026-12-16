@@ -1,0 +1,11 @@
+# The panel drops "create/delete site user" requests here (one small JSON
+# file each); hpanel-siteusers.service runs them and empties the directory.
+[Unit]
+Description=Watch for hpanel site user requests
+
+[Path]
+DirectoryNotEmpty=/var/lib/hpanel/run/siteusers
+Unit=hpanel-siteusers.service
+
+[Install]
+WantedBy=multi-user.target

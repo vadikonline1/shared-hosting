@@ -55,6 +55,8 @@ type Server struct {
 	FirewallBase, FirewallRules, FirewallTrigger, FirewallStatus string
 	// DNSStatus is root's result of loading the local DNS zones.
 	DNSStatus string
+	// TermSocket is hpanel-term's socket ("" = no web terminal).
+	TermSocket string
 	// SysInfo reads the server's resources for the dashboard (the real
 	// /proc and / when nil).
 	SysInfo func() sysinfo.Info
@@ -136,7 +138,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -175,6 +177,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/app/{action}", s.appAction)
 	authed.HandleFunc("POST /sites/{id}/dns", adminOnly(s.siteDNS))
 	authed.HandleFunc("POST /sites/{id}/dns/local", adminOnly(s.dnsLocal))
+	authed.HandleFunc("GET /sites/{id}/terminal", s.terminalPage)
+	authed.HandleFunc("GET /ws/terminal/{id}", s.terminalWS)
 	authed.HandleFunc("POST /sites/{id}/dns/records", s.dnsAdd)
 	authed.HandleFunc("POST /sites/{id}/dns/records/{rec}/delete", s.dnsDelete)
 	authed.HandleFunc("GET /sites/{id}/logs", s.logs)
