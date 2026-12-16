@@ -55,6 +55,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/monitor"
 	"github.com/vadikonline1/shared-hosting/internal/notify"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
+	"github.com/vadikonline1/shared-hosting/internal/outmail"
 	"github.com/vadikonline1/shared-hosting/internal/sftpd"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
@@ -250,6 +251,7 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 	m.CronFile, m.CronPathExt = cfg.Cron.JobsFile, cfg.Cron.PathExtra
 	if cfg.Mail.Dir != "" {
 		m.Mail, m.MailHost = mailDir(cfg), cfg.Hostname
+		m.OutQueue = &outmail.Queue{Bin: eximBin()}
 	}
 	hub := &notify.Hub{
 		Mailer:   &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, To: cfg.SMTP.To},
@@ -307,6 +309,21 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 	return m, func() { st.Close() }
 }
 
+// eximBin finds Exim ("exim" on both families; Debian also has exim4).
+func eximBin() string {
+	for _, n := range []string{"exim", "exim4"} {
+		if p, err := exec.LookPath(n); err == nil {
+			return p
+		}
+	}
+	for _, p := range []string{"/usr/sbin/exim", "/usr/sbin/exim4"} {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
 func mailDir(cfg *config.Config) *mail.Dir {
 	return &mail.Dir{Path: cfg.Mail.Dir, VmailDir: cfg.Mail.VmailDir, ReloadTrigger: cfg.Mail.ReloadTrigger, Selector: cfg.Mail.DKIMSelector}
 }
@@ -360,6 +377,11 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := m.WriteOutmail(); err != nil {
+		log.Printf("limite e-mail la pornire: %v", err)
+	}
+	// Sites over their mail limits or sending spam go into quarantine.
+	go m.QuarantineLoop(ctx, 30*time.Second)
 	if m.Backups != nil {
 		go m.BackupScheduler(ctx)
 	}

@@ -1,0 +1,103 @@
+{{define "crumbs"}}<a href="/">hpanel</a><svg><use href="/static/icons.svg#chevron-right"/></svg>{{if .Data.Message}}<a href="/quarantine">Carantină e-mail</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Mesaj</span>{{else}}<span>Carantină e-mail</span>{{end}}{{end}}
+{{define "content"}}
+{{with .Data.Message}}
+<div class="page-head">
+  <div><h1>Mesaj reținut</h1><p><code>{{.ID}}</code>{{if .Site}} · site <b>{{.Site}}</b>{{end}} · {{.Reason}}</p></div>
+  <div class="actions">
+    <a class="btn ghost" href="/quarantine"><svg><use href="/static/icons.svg#arrow-left"/></svg>Înapoi</a>
+    <form method="post" action="/quarantine/msg/{{.ID}}/deliver" class="inline" data-confirm="Trimiți mesajul destinatarilor?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost"><svg><use href="/static/icons.svg#upload"/></svg>Trimite</button></form>
+    <form method="post" action="/quarantine/msg/{{.ID}}/delete" class="inline" data-confirm="Ștergi mesajul?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost"><svg><use href="/static/icons.svg#trash"/></svg>Șterge</button></form>
+  </div>
+</div>
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#file-text"/></svg>Antet</h2></div>
+  <pre class="log">{{$.Data.Headers}}</pre>
+</section>
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>Conținut</h2><span class="mute small">text brut, primii 64 KB</span></div>
+  <pre class="log">{{$.Data.Body}}</pre>
+</section>
+{{else}}
+{{with .Data}}
+<div class="page-head">
+  <div><h1>Carantină e-mail</h1><p>Site-urile care trimit spam sau depășesc limitele de trimitere sunt oprite automat, iar e-mailurile lor rămân în coadă până le verifici. Primești notificare pe e-mail și Telegram.</p></div>
+</div>
+{{if not .On}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Serverul de e-mail nu e instalat: limitele și carantina nu sunt active.</div></div>{{else}}
+{{if .Err}}<p class="error">Nu pot citi coada de e-mail: {{.Err}}</p>{{end}}
+
+{{range .Active}}
+<section class="card danger-zone">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield"/></svg><a href="/sites/{{.SiteID}}">{{.Domain}}</a> <span class="badge err">în carantină</span></h2>
+    <p>Din {{time .CreatedAt}} · {{.Reason}}</p></div></div>
+  <div class="grid grid-2">
+    <div><p class="section-title">Ce s-a întâmplat</p><pre class="log">{{.Details}}</pre></div>
+    <div><p class="section-title">Verificarea fișierelor</p><pre class="log">{{if .Scan}}{{.Scan}}{{else}}Se verifică… reîncarcă pagina în câteva momente.{{end}}</pre></div>
+  </div>
+  <p class="section-title q-held">E-mailuri reținute ({{len .Held}})</p>
+  {{template "heldList" .Held}}
+  <div class="card-foot">
+    <form method="post" action="/quarantine/{{.ID}}/release" class="row wrap" data-confirm="Eliberezi {{.Domain}}? Site-ul pornește din nou{{if .WasSuspended}} (rămâne oprit: era oprit înainte){{end}}.">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label class="field">E-mailurile reținute<select name="mail"><option value="delete">șterge-le (spam)</option><option value="deliver">trimite-le (erau legitime)</option></select></label>
+      <label class="field grow">Notă (opțional)<input name="note" placeholder="ex.: formular de contact reparat, captcha adăugat" size="40"></label>
+      <button><svg><use href="/static/icons.svg#play"/></svg>Eliberează site-ul</button>
+    </form>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>La eliberare, contoarele de trimitere ale site-ului pornesc de la zero. Înainte, curăță scripturile suspecte (File manager) și schimbă parolele; altfel site-ul ajunge din nou în carantină.</span></p>
+  </div>
+</section>
+{{else}}
+<div class="alert ok"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>Niciun site în carantină.</div></div>
+{{end}}
+
+{{with .Other}}<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#clock"/></svg>Alte e-mailuri reținute</h2><p>Mesaje ale site-urilor care nu sunt în carantină (de exemplu păstrate la o eliberare). Se șterg automat după 7 zile.</p></div></div>
+  {{template "heldList" .}}
+</section>{{end}}
+
+<div class="grid grid-2 q-grid">
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Limite implicite</h2><p>Pentru e-mailurile trimise de codul site-urilor (PHP <code>mail()</code>, cron, SMTP pe 127.0.0.1). Fiecare site le poate avea pe ale lui (pagina site-ului → E-mail). 0 = nelimitat.</p></div></div>
+  <form method="post" action="/quarantine/defaults" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="form-grid">
+      <label class="field">Destinatari pe oră<input name="hour" type="number" min="0" value="{{.Defaults.PerHour}}"></label>
+      <label class="field">Destinatari pe zi<input name="day" type="number" min="0" value="{{.Defaults.PerDay}}"></label>
+      <label class="field">Destinatari într-un mesaj<input name="rcpt" type="number" min="0" value="{{.Defaults.MaxRcpt}}"></label>
+      <label class="field">Tranzacționale pe zi<input name="tday" type="number" min="0" value="{{.Defaults.TransDay}}"></label>
+    </div>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Peste limită sau cu scor de spam rspamd de respingere, mesajul e reținut și site-ul intră în carantină. E-mailurile <b>tranzacționale</b> (facturi, rezervări, confirmări) vin de la adresele permise pe fiecare site și trec doar dacă rspamd le găsește curate; ele au limita lor zilnică. Valori inițiale: {{.Builtin.PerHour}}/oră, {{.Builtin.PerDay}}/zi, {{.Builtin.MaxRcpt}} într-un mesaj, {{.Builtin.TransDay}} tranzacționale/zi.</span></p>
+    <div class="form-actions"><button class="sm">Salvează</button></div>
+  </form>
+</section>
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#stop"/></svg>Carantină manuală</h2><p>Oprește un site suspect și reține tot ce trimite, fără să aștepți o limită.</p></div></div>
+  <form method="post" action="/quarantine/add" class="stack" data-confirm="Pui site-ul în carantină? Va fi oprit.">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label class="field">Site<select name="site" required><option value="">alege…</option>{{range .Sites}}<option value="{{.ID}}">{{.Domain}}</option>{{end}}</select></label>
+    <label class="field">Motiv (opțional)<input name="note" placeholder="ex.: reclamație de spam"></label>
+    <div class="form-actions"><button class="danger sm">Pune în carantină</button></div>
+  </form>
+</section>
+</div>
+
+{{with .History}}<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Istoric</h2></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Site</th><th>Motiv</th><th>Carantină</th><th>Eliberat</th></tr></thead>
+    <tbody>{{range .}}<tr><td><a href="/sites/{{.SiteID}}">{{.Domain}}</a></td><td class="small">{{.Reason}}</td><td class="mute nowrap">{{time .CreatedAt}}</td>
+      <td class="small"><span class="nowrap">{{time .ReleasedAt}}</span> de {{.ReleasedBy}}{{if .ReleaseNote}}<div class="mute">{{.ReleaseNote}}</div>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>
+</section>{{end}}
+{{end}}
+{{end}}
+{{end}}
+{{end}}
+
+{{define "heldList"}}<div class="table-wrap"><table>
+    <thead><tr><th>De la / către</th><th>Subiect</th><th class="hide-sm">Motiv</th><th></th></tr></thead>
+    <tbody>{{range .}}<tr>
+      <td><span class="cell-main">{{if .HFrom}}{{.HFrom}}{{else}}{{.From}}{{end}}</span><div class="mute small">→ {{range $i, $t := .To}}{{if $i}}, {{end}}{{$t}}{{end}} · {{.Age}}</div></td>
+      <td>{{if .Subject}}{{.Subject}}{{else}}<span class="mute">(fără subiect)</span>{{end}}</td>
+      <td class="small hide-sm">{{.Reason}}</td>
+      <td class="actions"><a class="btn ghost sm" href="/quarantine/msg/{{.ID}}"><svg><use href="/static/icons.svg#search"/></svg>Vezi</a></td></tr>
+    {{else}}<tr><td colspan="4" class="empty">Niciun e-mail reținut.</td></tr>{{end}}</tbody></table></div>{{end}}

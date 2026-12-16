@@ -28,6 +28,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/dnszone"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
+	"github.com/vadikonline1/shared-hosting/internal/outmail"
 	"github.com/vadikonline1/shared-hosting/internal/siteusers"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
 	"github.com/vadikonline1/shared-hosting/internal/store"
@@ -107,6 +108,10 @@ type Manager struct {
 	// (through root's hpanel-siteusers unit); nil = all sites share the
 	// sites user (hpsites).
 	SiteUsers *siteusers.Client
+
+	// OutQueue reads and changes Exim's queue (mail held for quarantined
+	// sites); nil when the mail server isn't installed.
+	OutQueue *outmail.Queue
 
 	LocalDNS   *dnszone.Writer
 	OnDNSPorts func()
@@ -238,6 +243,7 @@ func (m *Manager) Apply() error {
 		return err
 	}
 	m.syncLocalDNSLogged() // host names follow site changes
+	m.writeOutmailLogged() // sites added or removed
 	return nil
 }
 
@@ -636,6 +642,15 @@ func (m *Manager) IssueSSL(ctx context.Context, id int64) error {
 // Suspend stops a site (only the "suspended temporarily" page is served,
 // an app container is stopped) or starts it again.
 func (m *Manager) Suspend(ctx context.Context, id int64, on bool) error {
+	if !on {
+		if _, err := m.Store.ActiveQuarantine(id); err == nil {
+			return errors.New("site-ul e în carantină pentru e-mailurile trimise: administratorul îl poate elibera din Carantină e-mail")
+		}
+	}
+	return m.suspend(ctx, id, on)
+}
+
+func (m *Manager) suspend(ctx context.Context, id int64, on bool) error {
 	site, err := m.Store.Site(id)
 	if err != nil {
 		return err

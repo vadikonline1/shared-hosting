@@ -120,6 +120,14 @@ rspamd rulează ca utilizatorul lui (`_rspamd`) și ascultă doar pe 127.0.0.1 (
 
 Dacă rspamd nu răspunde, mailul trece nescanat (`defer_ok`). Pragurile sunt în `/etc/rspamd/local.d/actions.conf`. Panelul nu are acces la rspamd.
 
+## E-mailul trimis de site-uri: limite și carantină
+
+Exim aplică limite pentru ce trimite codul site-urilor: `sendmail` apelat de PHP `mail()` sau de cron (ACL-ul `acl_not_smtp`; site-ul e găsit după utilizatorul Linux `hp_<slug>`, altfel după domeniul expeditorului) și SMTP fără autentificare pe 127.0.0.1 (pluginuri SMTP, PHPMailer; după domeniul expeditorului). Limitele vin din `<mail dir>/outsites`, scris de panel și citit la fiecare mesaj (fără reload): destinatari pe oră, pe zi, într-un mesaj, plus o limită zilnică separată pentru expeditorii **tranzacționali** (facturi, rezervări) permiși de admin pe fiecare site. Un mesaj tranzacțional trece pe limita lui doar dacă rspamd îl găsește curat (`no action`); spamul nu e scutit niciodată, iar fără rspamd nimic nu e tratat ca tranzacțional.
+
+Mesajul peste limită, cel cu scor rspamd de respingere și tot ce trimite un site aflat deja în carantină e **înghețat** în coadă (`control = freeze/no_tell`, antet `X-HPanel-Hold` cu motivul). Panelul e în grupul Exim, deci admin Exim fără root: la 30 de secunde citește coada (`exim -bp`, `-Mvh`), iar un site cu mesaje reținute intră în carantină: e oprit (pagina „suspendat”), tot mailul lui rămâne reținut, fișierele sunt verificate (ClamAV dacă e instalat și scripturile modificate în ultimele 3 zile) și adminul primește notificare pe e-mail și Telegram. Din pagina **Carantină e-mail** adminul vede mesajele, apoi eliberează site-ul alegând să trimită sau să șteargă ce a fost reținut; contoarele site-ului pornesc de la zero (`gen` nou în cheia ratelimit). Clientul nu poate porni un site aflat în carantină. Mesajele înghețate se șterg singure după 7 zile (`timeout_frozen_after`). Limitele Exim sunt rate netezite (aproximative), nu un contor exact.
+
+Limită cunoscută: mailul trimis prin SMTP local cu un domeniu de expeditor care nu e al niciunui site, sau de site-uri care împart utilizatorul `hpsites` și folosesc un expeditor străin, nu poate fi atribuit unui site și nu are limite.
+
 ## Webmail
 
 Roundcube (cea mai nouă versiune de pe GitHub, verificată la fiecare rulare a installerului) e instalat de `install/webmail/setup-webmail.sh`. Se poate dezactiva cu `--no-webmail` și lipsește cu `--no-mail`.
@@ -293,6 +301,7 @@ internal/ssl           acme.sh
 internal/files         file manager prin os.Root (nu poate ieși din directorul site-ului)
 internal/notify        e-mail prin Exim local
 internal/mail          fișierele citite de Exim/Dovecot, DKIM, SHA512-CRYPT
+internal/outmail       limitele de trimitere ale site-urilor (outsites) și coada Exim pentru carantină
 internal/web           handlere HTTP + șabloane
 internal/docker        client minimal pentru API-ul Docker (socket unix)
 internal/cloudflare    client DNS Cloudflare
