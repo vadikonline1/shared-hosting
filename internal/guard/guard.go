@@ -34,8 +34,8 @@ type Guard struct {
 	Store *store.Store
 	// Exempt reports addresses that may be locked but never banned.
 	Exempt func(ip netip.Addr) bool
-	// OnBan runs after a permanent ban (rewrite the firewall rules).
-	OnBan func()
+	// OnBan runs after a permanent ban (rewrite the firewall rules, notify).
+	OnBan func(ip, reason string)
 	Now   func() time.Time
 }
 
@@ -89,13 +89,14 @@ func (g *Guard) Fail(ip, service string) error {
 	_ = g.Store.PruneAuthFailures(now.Add(-2 * LongWindow))
 	hour, _ := g.Store.CountAuthFailures(ip, now.Add(-LongWindow))
 	if hour >= LongMax && !g.exempt(ip) {
-		if err := g.Store.BanIP(ip, time.Time{}, fmt.Sprintf("%d încercări greșite într-o oră (%s)", hour, service)); err != nil {
+		reason := fmt.Sprintf("%d încercări greșite într-o oră (%s)", hour, service)
+		if err := g.Store.BanIP(ip, time.Time{}, reason); err != nil {
 			log.Printf("guard: %v", err)
 			return nil
 		}
 		log.Printf("guard: %s blocat permanent (%d eșecuri într-o oră, %s)", ip, hour, service)
 		if g.OnBan != nil {
-			g.OnBan()
+			g.OnBan(ip, reason)
 		}
 		return &Blocked{}
 	}

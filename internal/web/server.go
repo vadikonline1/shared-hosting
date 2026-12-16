@@ -57,6 +57,8 @@ type Server struct {
 	SysInfo func() sysinfo.Info
 	// Mailer sends e-mail login links (nil: links are not offered).
 	Mailer *notify.Mailer
+	// TelegramURL replaces https://api.telegram.org (tests).
+	TelegramURL string
 
 	pages map[string]*template.Template
 }

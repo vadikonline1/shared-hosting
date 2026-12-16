@@ -264,6 +264,8 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		"TSSite": st("turnstile_site_key"), "TSSecret": st("turnstile_secret") != "",
 		"RCSite": st("recaptcha_site_key"), "RCSecret": st("recaptcha_secret") != "",
 		"Updates": s.UpdateTrigger != "", "Update": s.updateStatus(),
+		"TGOn": st(SettingTGToken) != "" && st(SettingTGChat) != "", "TGToken": mask(st(SettingTGToken)), "TGChat": st(SettingTGChat),
+		"Daily": st(SettingNotifyDaily) != "off",
 	}, "", "")
 }
 
@@ -299,10 +301,16 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	case "captcha":
 		err = s.saveCaptcha(r)
+	case "telegram":
+		var sent bool
+		if sent, err = s.saveTelegram(r); err == nil && sent {
+			back(w, r, "/settings#notify", nil, "Setări salvate; mesajul de test a fost trimis pe Telegram")
+			return
+		}
 	default:
 		err = fmt.Errorf("secțiune necunoscută")
 	}
-	tab := map[string]string{"cloudflare": "#cloudflare", "ip": "#network", "captcha": "#captcha"}[r.FormValue("section")]
+	tab := map[string]string{"cloudflare": "#cloudflare", "ip": "#network", "captcha": "#captcha", "telegram": "#notify"}[r.FormValue("section")]
 	back(w, r, "/settings"+tab, err, "Setări salvate")
 }
 

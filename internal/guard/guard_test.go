@@ -18,7 +18,7 @@ func TestGuard(t *testing.T) {
 	bans := 0
 	g := &Guard{Store: st, Now: func() time.Time { return now },
 		Exempt: func(ip netip.Addr) bool { return ip.String() == "198.51.100.9" },
-		OnBan:  func() { bans++ }}
+		OnBan:  func(string, string) { bans++ }}
 
 	ip := "203.0.113.5"
 	if g.Fail(ip, "panel") != nil || g.Fail(ip, "panel") != nil {
