@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vadikonline1/shared-hosting/internal/av"
+	"github.com/vadikonline1/shared-hosting/internal/files"
 	"log"
 	"os"
 	"os/exec"
@@ -15,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
@@ -54,6 +57,9 @@ type Manager struct {
 
 	// Notify sends an admin notification (e-mail, Telegram); may be nil.
 	Notify func(subject, body string)
+
+	// AV scans uploaded files (ClamAV); nil or empty = off.
+	AV *av.Scanner
 
 	// Cron: the jobs file read by the cron daemon (runs as the sites user).
 	CronFile    string
@@ -294,7 +300,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 
 func (m *Manager) makeDirs(site *store.Site) error {
 	root := m.OLS.SiteRoot(site.Domain)
-	dirs := []string{root, filepath.Join(root, "public_html"), filepath.Join(root, "logs"), filepath.Join(root, "tmp")}
+	dirs := []string{root, filepath.Join(root, "public_html"), filepath.Join(root, "logs"), filepath.Join(root, "tmp"), filepath.Join(root, "backup")}
 	if site.Kind == "node" {
 		dirs = append(dirs, filepath.Join(root, "app"))
 	}
@@ -580,4 +586,52 @@ func (m *Manager) DeleteDatabase(ctx context.Context, siteID, dbID int64) error 
 		return err
 	}
 	return m.Store.DeleteDatabase(dbID)
+}
+
+// EnsureLayout adds the directories newer versions expect (backup/) to
+// existing sites. Run at start-up.
+func (m *Manager) EnsureLayout() {
+	list, err := m.Store.Sites()
+	if err != nil {
+		return
+	}
+	for _, s := range list {
+		root := m.OLS.SiteRoot(s.Domain)
+		for _, d := range []string{"tmp", "backup"} {
+			p := filepath.Join(root, d)
+			if _, err := os.Stat(p); err == nil {
+				continue
+			}
+			if err := os.Mkdir(p, 0o775); err == nil {
+				_ = os.Chmod(p, 0o775|os.ModeSetgid)
+			}
+		}
+	}
+}
+
+// TmpMaxAge is how long files stay in a site's tmp/.
+const TmpMaxAge = 72 * time.Hour
+
+// CleanTmp removes old files from every site's tmp/, hourly.
+func (m *Manager) CleanTmpLoop(ctx context.Context) {
+	for {
+		list, _ := m.Store.Sites()
+		for _, s := range list {
+			fm, err := files.Open(m.OLS.SiteRoot(s.Domain))
+			if err != nil {
+				continue
+			}
+			if n, err := fm.CleanTmp(TmpMaxAge, time.Now()); err != nil {
+				log.Printf("%s: curățare tmp: %v", s.Domain, err)
+			} else if n > 0 {
+				log.Printf("%s: %d fișiere vechi șterse din tmp/", s.Domain, n)
+			}
+			fm.Close()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Hour):
+		}
+	}
 }

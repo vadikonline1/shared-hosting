@@ -207,6 +207,14 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Certificatul pentru IMAP/SMTP e cel al hostname-ului panelului (copiat după emitere și la fiecare reînnoire). Programele de e-mail se conectează la `<hostname>`, iar MX-ul domeniilor indică tot spre el.
 - Configurațiile sunt în `install/mail/` (o variantă Dovecot pentru 2.3 și una pentru 2.4) și se aplică prin `install/mail/setup-mail.sh`, care le validează (`exim -bV`, `doveconf`) înainte să le activeze. Cu `--no-mail`, Exim rămâne doar SMTP local, ca în etapa 1.
 
+## Încărcări și antivirus
+
+- Directoarele unui site: `public_html/`, `tmp/`, `logs/`, `backup/` (plus `app/`, `data/` la aplicații). În rădăcina site-ului nu se pot încărca sau crea fișiere (nici din panel, nici prin SFTP).
+- Încărcarea din panel e permisă doar în `tmp/`, `public_html/`, `app/` și `data/`. O arhivă (zip, tar, tar.gz) urcată în `public_html/` se poate dezarhiva automat; arhiva rămâne în `tmp/`. Dezarhivarea refuză căile care ies din director (zip-slip) și link-urile simbolice și are limite (10 GiB, 200000 fișiere).
+- `tmp/` se golește automat: fișierele mai vechi de 72 de ore se șterg din oră în oră.
+- Antivirus: ClamAV (open source), daemonul `clamd` doar pe 127.0.0.1:3310, cu prioritate minimă (Nice 19, IO idle, CPUWeight 10) și 2 fire. Fiecare fișier urcat din panel e scanat înainte să ajungă la destinație; dacă clamd nu răspunde, încărcarea e refuzată. Fișierele urcate prin SFTP sunt scanate la închidere, iar cele infectate se șterg. Orice detecție trimite notificare (e-mail/Telegram).
+- Se instalează doar pe servere cu cel puțin ~2 GB RAM (semnăturile ocupă ~1 GB); `--no-antivirus` îl sare.
+
 ## Structura codului
 
 ```

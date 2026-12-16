@@ -408,6 +408,8 @@ func (s *Server) files(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "files", site.Domain+" · fișiere", map[string]any{
 		"Site": site, "Dir": dir, "Entries": entries,
+		"UploadOK": files.UploadAllowed(dir), "InWeb": dir == "public_html" || strings.HasPrefix(dir, "public_html/"),
+		"AV": s.Sites.AV.On(),
 	}, "", "")
 }
 
@@ -466,20 +468,7 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 			err = fmt.Errorf("lipsește fișierul")
 			break
 		}
-		n := 0
-		for _, fh := range r.MultipartForm.File["file"] {
-			var f io.ReadCloser
-			if f, err = fh.Open(); err != nil {
-				break
-			}
-			err = fm.Upload(dir, path.Base(fh.Filename), f)
-			f.Close()
-			if err != nil {
-				break
-			}
-			n++
-		}
-		msg = fmt.Sprintf("%d fișier(e) încărcate", n)
+		msg, err = s.upload(r, site, fm, dir)
 	case "mkdir":
 		err = fm.Mkdir(path.Join(dir, r.FormValue("name")))
 		msg = "Director creat"

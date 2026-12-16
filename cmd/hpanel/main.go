@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
+	"github.com/vadikonline1/shared-hosting/internal/av"
 	"github.com/vadikonline1/shared-hosting/internal/backup"
 	"github.com/vadikonline1/shared-hosting/internal/config"
 	"github.com/vadikonline1/shared-hosting/internal/cron"
@@ -195,6 +196,9 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		Host:     cfg.Hostname,
 	}
 	m.Notify = hub.Notify
+	if cfg.Antivirus.Clamd != "" {
+		m.AV = &av.Scanner{Addr: cfg.Antivirus.Clamd}
+	}
 	if restic, err := exec.LookPath("restic"); err == nil {
 		m.Backups = &sites.Backups{
 			Runner: &backup.Runner{Bin: restic, CacheDir: filepath.Join(cfg.DataDir, "restic-cache")},
@@ -255,6 +259,8 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	if m.Backups != nil {
 		go m.BackupScheduler(ctx)
 	}
+	m.EnsureLayout()
+	go m.CleanTmpLoop(ctx)
 	mon := &monitor.Monitor{
 		Read: sysinfo.Reader{}.Read,
 		Services: func(ctx context.Context) map[string]string {
@@ -294,7 +300,8 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	if cfg.SFTP.Listen != "" {
 		ln, err := net.Listen("tcp", cfg.SFTP.Listen)
 		must(err)
-		sd := &sftpd.Server{Store: m.Store, SitesRoot: cfg.SitesRoot, HostKeyPath: filepath.Join(cfg.DataDir, "sftp_host_ed25519"), Guard: gd}
+		sd := &sftpd.Server{Store: m.Store, SitesRoot: cfg.SitesRoot, HostKeyPath: filepath.Join(cfg.DataDir, "sftp_host_ed25519"), Guard: gd,
+			AV: m.AV, Notify: m.Notify}
 		go func() {
 			log.Printf("SFTP ascultă pe %s", cfg.SFTP.Listen)
 			if err := sd.Serve(ctx, ln); err != nil {

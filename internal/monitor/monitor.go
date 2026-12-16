@@ -22,6 +22,7 @@ import (
 var DefaultServices = []string{
 	"lsws", "mariadb", "exim4", "exim", "dovecot", "rspamd", "redis-server", "redis", "valkey",
 	"hpapps-docker", "hpanel-cron", "hpanel-ols-reload.path", "hpanel-firewall-apply.path",
+	"clamav-daemon", "clamd@scan",
 }
 
 type Monitor struct {
