@@ -1,0 +1,11 @@
+# The panel drops start/stop/restart requests here (one small JSON file
+# each); hpanel-services.service runs them and empties the directory.
+[Unit]
+Description=Watch for hpanel service requests
+
+[Path]
+DirectoryNotEmpty=/var/lib/hpanel/run/services
+Unit=hpanel-services.service
+
+[Install]
+WantedBy=multi-user.target

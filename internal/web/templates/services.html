@@ -1,0 +1,48 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div><h1>Servicii</h1><p>Pornește, oprește sau repornește serviciile serverului. Comenzile sunt executate de systemd dintr-o listă fixă; panelul nu are acces root.</p></div>
+</div>
+{{if not .Available}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Controlul serviciilor nu e disponibil pe acest server (lipsește <code>hpanel-services.path</code>; rulează din nou instalarea).</div></div>{{else}}
+{{if .Err}}<p class="error">Nu pot citi starea serviciilor: {{.Err}}</p>{{end}}
+
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#zap"/></svg>Oprire automată</h2>
+    <p>Docker rulează doar cât există site-uri Node.js/Docker, iar Dovecot și Rspamd doar cât e activ e-mailul pe cel puțin un domeniu. Pornesc singure când creezi un astfel de site.</p></div>
+    <form method="post" action="/services/auto" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="on" value="{{if .Auto}}0{{else}}1{{end}}">
+      {{if .Auto}}<button class="ghost sm">Dezactivează</button>{{else}}<button class="sm">Activează</button>{{end}}</form></div>
+  <p class="mute small">{{if .Auto}}<span class="badge on">activă</span>{{else}}<span class="badge">oprită</span>{{end}}
+    Acum: aplicații {{if .Needs.apps}}<b>folosite</b>{{else}}nefolosite{{end}} · e-mail {{if .Needs.mail}}<b>folosit</b>{{else}}nefolosit{{end}}.</p>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#server"/></svg>Servicii instalate</h2></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Serviciu</th><th>Stare</th><th class="hide-sm">Memorie</th><th></th></tr></thead>
+    <tbody>
+    {{range .States}}<tr>
+      <td><span class="cell-main">{{.Name}} <code class="mute small">{{.Unit}}</code></span><div class="mute small">{{.Desc}}{{if .Need}} · se oprește automat când nu e folosit{{end}}</div></td>
+      <td>{{if eq .Active "active"}}<span class="badge on">pornit</span>{{else if eq .Active "failed"}}<span class="badge err">eșuat</span>{{else if .Running}}<span class="badge info">{{.Active}}</span>{{else}}<span class="badge">oprit</span>{{end}}
+        {{if eq .Enabled "disabled"}}<span class="mute small">nu pornește la boot</span>{{end}}</td>
+      <td class="mute small hide-sm">{{if .Memory}}{{size .Memory}}{{else}}—{{end}}</td>
+      <td class="actions">
+        {{if .Running}}<form method="post" action="/services/{{.Unit}}/restart" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Repornește</button></form>
+        {{if not .NoStop}}<form method="post" action="/services/{{.Unit}}/stop" class="inline" data-confirm="Oprești {{.Name}}? Rămâne oprit și după restartul serverului."><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm"><svg><use href="/static/icons.svg#stop"/></svg>Oprește</button></form>{{end}}
+        {{else}}<form method="post" action="/services/{{.Unit}}/start" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#play"/></svg>Pornește</button></form>{{end}}
+      </td></tr>
+    {{else}}<tr><td colspan="4" class="empty">Niciun serviciu găsit.</td></tr>{{end}}
+    </tbody>
+  </table></div>
+  <div class="card-foot"><p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>„Server web + PHP” repornește OpenLiteSpeed și procesele PHP ale tuturor site-urilor; un singur site se repornește din pagina lui. Containerele Node.js/Docker se repornesc tot din pagina site-ului.</span></p></div>
+</section>
+
+{{with .Results}}<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Ultimele acțiuni</h2></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Când</th><th>Serviciu</th><th>Acțiune</th><th>Rezultat</th></tr></thead>
+    <tbody>{{range .}}<tr><td class="mute nowrap">{{time .Time}}</td><td><code>{{.Unit}}</code></td><td>{{.Action}}</td><td>{{if .Error}}<span class="badge err">eroare</span> <span class="mute small">{{.Error}}</span>{{else}}<span class="badge on">ok</span>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>
+</section>{{end}}
+{{end}}
+{{end}}
+{{end}}

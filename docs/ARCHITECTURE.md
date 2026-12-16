@@ -207,6 +207,12 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Certificatul pentru IMAP/SMTP e cel al hostname-ului panelului (copiat după emitere și la fiecare reînnoire). Programele de e-mail se conectează la `<hostname>`, iar MX-ul domeniilor indică tot spre el.
 - Configurațiile sunt în `install/mail/` (o variantă Dovecot pentru 2.3 și una pentru 2.4) și se aplică prin `install/mail/setup-mail.sh`, care le validează (`exim -bV`, `doveconf`) înainte să le activeze. Cu `--no-mail`, Exim rămâne doar SMTP local, ca în etapa 1.
 
+## Controlul serviciilor
+
+- Pagina „Servicii” (doar administratori) arată serviciile instalate dintr-o listă fixă (OpenLiteSpeed + PHP, MariaDB, Exim, Dovecot, Rspamd, Redis/Valkey, ClamAV, Docker rootless, cron) cu starea și memoria lor (`systemctl show`, fără privilegii).
+- Pornire/oprire/repornire: panelul scrie o cerere JSON în `/var/lib/hpanel/run/services/`; `hpanel-services.path` (DirectoryNotEmpty) pornește ca root `hpanel service-apply`, care verifică din nou lista fixă, rulează `systemctl enable --now` / `disable --now` / `restart` și golește directorul. Rezultatele: `/var/lib/hpanel-state/services.json`. OpenLiteSpeed poate fi doar repornit.
+- Oprire automată (implicit activă): la 5 minute, Docker rootless rulează doar dacă există site-uri Node.js/Docker, iar Dovecot și Rspamd doar dacă un domeniu are e-mail. Crearea unei aplicații sau activarea e-mailului pornește serviciul și așteaptă să fie activ. Un serviciu oprit e și dezactivat, deci monitorizarea nu îl raportează ca picat.
+
 ## Site-uri CMS (WordPress)
 
 - Tipul „CMS” din dialogul „Site nou” creează un site PHP cu WordPress gata instalat. Panelul (utilizatorul hpanel, fără root) descarcă `https://wordpress.org/latest.tar.gz` (verificat cu `.sha1`, păstrat 12 ore în `cms-cache/`; altă sursă prin `cms.wordpress_url` sau `HPANEL_WORDPRESS_URL`), îl despachetează prin `tmp/` în `public_html/`, creează baza `<slug>_wp` și scrie `wp-config.php` (chei generate, `DISALLOW_FILE_EDIT`, `FS_METHOD direct`, actualizări minore automate, adresa urmează schema cererii).

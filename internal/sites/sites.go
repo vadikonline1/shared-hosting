@@ -9,6 +9,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/av"
 	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/services"
 	"log"
 	"os"
 	"os/exec"
@@ -58,6 +59,10 @@ type Manager struct {
 
 	// Notify sends an admin notification (e-mail, Telegram); may be nil.
 	Notify func(subject, body string)
+
+	// Services starts the system services that apps and mail need, and
+	// stops them when unused; nil without systemd.
+	Services *services.Controller
 
 	// WordPress installs the "CMS" sites; nil disables them. PHPDBHost is
 	// DB_HOST as the sites' PHP reaches MariaDB.
@@ -503,11 +508,25 @@ func (m *Manager) Suspend(ctx context.Context, id int64, on bool) error {
 			if err := m.Apps.Stop(ctx, name); err != nil {
 				log.Printf("%s: oprire container: %v", site.Domain, err)
 			}
+		} else if err := m.Services.Ensure(ctx, "apps", 90*time.Second); err != nil {
+			return err
 		} else if err := m.Apps.Start(ctx, name); err != nil {
 			return fmt.Errorf("pornire container: %w", err)
 		}
 	}
 	return m.Apply()
+}
+
+// ServiceNeeds reports which optional services have sites using them.
+func (m *Manager) ServiceNeeds() map[string]bool {
+	need := map[string]bool{"mail": m.Store.MailDomainCount() > 0}
+	all, _ := m.Store.Sites()
+	for _, s := range all {
+		if s.IsApp() {
+			need["apps"] = true
+		}
+	}
+	return need
 }
 
 // Restart starts a site's processes again: a fresh lsphp for PHP sites, a

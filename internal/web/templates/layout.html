@@ -27,6 +27,7 @@
       <div class="nav-label">Server</div>
       <a href="/backups" {{if hasPrefix .Path "/backups"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#archive"/></svg>Backup</a>
       {{if .Firewall}}<a href="/firewall" {{if hasPrefix .Path "/firewall"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#shield"/></svg>Firewall</a>{{end}}
+      <a href="/services" {{if hasPrefix .Path "/services"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#activity"/></svg>Servicii</a>
       <a href="/users" {{if hasPrefix .Path "/users"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#users"/></svg>Utilizatori</a>
       <a href="/settings" {{if hasPrefix .Path "/settings"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#settings"/></svg>Setări</a>
       {{end}}

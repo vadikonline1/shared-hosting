@@ -191,6 +191,9 @@ func (m *Manager) Deploy(ctx context.Context, id int64) error {
 	if !site.IsApp() {
 		return errors.New("site-ul nu este o aplicație")
 	}
+	if err := m.Services.Ensure(ctx, "apps", 90*time.Second); err != nil {
+		return err
+	}
 	spec, err := m.spec(site)
 	if err != nil {
 		return err

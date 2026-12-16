@@ -1,0 +1,8 @@
+# Started by hpanel-services.path. Fixed command; every request is checked
+# again against the allowlist compiled into hpanel (internal/services).
+[Unit]
+Description=Run hpanel service requests (start/stop/restart)
+
+[Service]
+Type=oneshot
+ExecStart=/opt/hpanel/bin/hpanel service-apply
