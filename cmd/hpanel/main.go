@@ -228,6 +228,16 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 			Notify: hub.Notify,
 		}
 	}
+	if cfg.Postgres.DSN != "" {
+		if pg, err := dbm.OpenPostgres(cfg.Postgres.DSN); err == nil {
+			m.PG = pg
+			if m.Backups != nil {
+				m.Backups.PGDumper = &dbm.PGDumper{DSN: cfg.Postgres.DSN}
+			}
+		} else {
+			log.Printf("postgres: %v", err)
+		}
+	}
 	if cfg.Apps.DockerSocket != "" {
 		m.Apps = docker.New(cfg.Apps.DockerSocket)
 		m.AppsUser = "hpapps"

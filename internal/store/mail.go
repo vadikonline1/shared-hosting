@@ -36,6 +36,13 @@ func (s *Store) MailDomainCount() int {
 	return n
 }
 
+// PostgresCount is the number of PostgreSQL databases.
+func (s *Store) PostgresCount() int {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM databases WHERE engine='postgres'`).Scan(&n)
+	return n
+}
+
 func (s *Store) EnableMail(siteID int64) error {
 	_, err := s.db.Exec(`INSERT INTO mail_domains(site_id, created_at) VALUES(?, ?) ON CONFLICT DO NOTHING`, siteID, time.Now().Unix())
 	return err

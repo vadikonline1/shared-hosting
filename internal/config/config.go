@@ -41,6 +41,10 @@ type Config struct {
 	Antivirus struct {
 		Clamd string `json:"clamd"`
 	} `json:"antivirus"`
+	// Postgres: the panel's PostgreSQL account (URL DSN). Empty = off.
+	Postgres struct {
+		DSN string `json:"dsn"`
+	} `json:"postgres"`
 	// CMS: where WordPress is downloaded from (default wordpress.org).
 	CMS struct {
 		WordPressURL string `json:"wordpress_url"`

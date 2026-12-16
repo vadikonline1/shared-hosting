@@ -3,6 +3,7 @@ package web
 import (
 	"archive/tar"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -825,5 +826,57 @@ func TestUsersRolesAnd2FA(t *testing.T) {
 	}
 	if _, body := e.post("/users/2/delete", url.Values{}); !strings.Contains(body, "a fost șters") {
 		t.Fatalf("delete user: %s", body)
+	}
+}
+
+func TestPostgresDatabases(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	e.post("/sites", url.Values{"domain": {"pg.ro"}, "kind": {"php"}})
+
+	// Without PostgreSQL the engine choice is hidden and refused.
+	if _, body := e.get("/sites/1"); strings.Contains(body, `name="engine"`) {
+		t.Fatal("engine select shown without PostgreSQL")
+	}
+	if _, body := e.post("/sites/1/db", url.Values{"name": {"app"}, "engine": {"postgres"}}); !strings.Contains(body, "PostgreSQL") {
+		t.Fatalf("postgres db without PostgreSQL: %s", body)
+	}
+	if len(e.db.created) != 0 {
+		t.Fatal("mariadb used for a postgres request")
+	}
+
+	pg := &fakeDB{}
+	e.srv.Sites.PG = pg
+	if _, body := e.get("/sites/1"); !strings.Contains(body, `name="engine"`) {
+		t.Fatal("engine select missing")
+	}
+	_, body := e.post("/sites/1/db", url.Values{"name": {"app"}, "engine": {"postgres"}})
+	if !strings.Contains(body, "pg_ro_app") || !strings.Contains(body, "5432") {
+		t.Fatalf("postgres db create: %s", body)
+	}
+	if strings.Join(pg.created, ",") != "pg_ro_app" || len(e.db.created) != 0 {
+		t.Fatalf("pg=%v mariadb=%v", pg.created, e.db.created)
+	}
+	if _, body := e.post("/sites/1/db", url.Values{"name": {"x"}, "engine": {"oracle"}}); !strings.Contains(body, "necunoscut") {
+		t.Fatal("unknown engine accepted")
+	}
+	e.post("/sites/1/db", url.Values{"name": {"wp"}})
+	if strings.Join(e.db.created, ",") != "pg_ro_wp" {
+		t.Fatalf("mariadb created %v", e.db.created)
+	}
+	if !e.srv.Sites.ServiceNeeds()["postgres"] {
+		t.Fatal("postgres not needed with a postgres database")
+	}
+	dbs, _ := e.srv.Store.Databases(1)
+	for _, d := range dbs {
+		if d.IsPostgres() {
+			e.post(fmt.Sprintf("/sites/1/db/%d/delete", d.ID), url.Values{})
+		}
+	}
+	if strings.Join(pg.dropped, ",") != "pg_ro_app" || len(e.db.dropped) != 0 {
+		t.Fatalf("drop pg=%v mariadb=%v", pg.dropped, e.db.dropped)
+	}
+	if e.srv.Sites.ServiceNeeds()["postgres"] {
+		t.Fatal("postgres still needed")
 	}
 }

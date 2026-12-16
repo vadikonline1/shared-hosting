@@ -120,23 +120,24 @@
 
 <section id="db" data-tab>
   <div class="card">
-    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#database"/></svg>Baze de date MariaDB</h2><p>Fiecare bază are utilizatorul ei; host <code>localhost</code>.</p></div></div>
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#database"/></svg>Baze de date</h2><p>Fiecare bază are utilizatorul ei. MariaDB: host <code>localhost</code>{{if .Data.PGOn}}; PostgreSQL: host <code>127.0.0.1</code>, port <code>5432</code>{{end}}.</p></div></div>
     <div class="table-wrap"><table>
-      <thead><tr><th>Bază</th><th>Utilizator</th><th></th></tr></thead>
+      <thead><tr><th>Bază</th><th>Motor</th><th>Utilizator</th><th></th></tr></thead>
       <tbody>
       {{range .Data.DBs}}
-      <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg><code>{{.Name}}</code></span></td><td><code>{{.User}}</code></td><td class="actions">
+      <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg><code>{{.Name}}</code></span></td><td>{{if .IsPostgres}}<span class="badge">PostgreSQL</span>{{else}}<span class="badge">MariaDB</span>{{end}}</td><td><code>{{.User}}</code></td><td class="actions">
         <form method="post" action="/sites/{{$s.ID}}/db/{{.ID}}/delete" class="inline" data-confirm="Ștergi baza {{.Name}} și utilizatorul ei?">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <button class="danger-ghost sm"><svg><use href="/static/icons.svg#trash"/></svg>Șterge</button>
         </form></td></tr>
-      {{else}}<tr><td colspan="3" class="empty">Nicio bază de date.</td></tr>{{end}}
+      {{else}}<tr><td colspan="4" class="empty">Nicio bază de date.</td></tr>{{end}}
       </tbody>
     </table></div>
     <div class="card-foot">
       <form method="post" action="/sites/{{$s.ID}}/db" class="row">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <div class="input-group"><span>{{$s.Slug}}_</span><input name="name" placeholder="wp" pattern="[a-z][a-z0-9_]{0,15}" required aria-label="Nume bază"></div>
+        {{if .Data.PGOn}}<select name="engine" aria-label="Motor"><option value="mariadb">MariaDB</option><option value="postgres">PostgreSQL</option></select>{{end}}
         <button><svg><use href="/static/icons.svg#plus"/></svg>Creează bază + utilizator</button>
       </form>
     </div>

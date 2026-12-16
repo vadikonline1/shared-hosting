@@ -70,7 +70,11 @@ type Database struct {
 	SiteID int64
 	Name   string
 	User   string
+	Engine string // "mariadb" or "postgres"
 }
+
+// IsPostgres reports whether the database lives in PostgreSQL.
+func (d Database) IsPostgres() bool { return d.Engine == "postgres" }
 
 const schema = `
 CREATE TABLE IF NOT EXISTS admins (
@@ -258,6 +262,9 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if err := addColumns(db, "firewall_rules", map[string]string{"expires_at": "INTEGER NOT NULL DEFAULT 0"}); err != nil {
+		return err
+	}
+	if err := addColumns(db, "databases", map[string]string{"engine": "TEXT NOT NULL DEFAULT 'mariadb'"}); err != nil {
 		return err
 	}
 	// Older targets ran every day: they stay "daily" with their old policy.
@@ -490,7 +497,7 @@ func (s *Store) DeleteSite(id int64) error {
 // --- databases ---
 
 func (s *Store) CreateDatabase(d *Database) error {
-	res, err := s.db.Exec(`INSERT INTO databases(site_id, name, user) VALUES(?,?,?)`, d.SiteID, d.Name, d.User)
+	res, err := s.db.Exec(`INSERT INTO databases(site_id, name, user, engine) VALUES(?,?,?,?)`, d.SiteID, d.Name, d.User, d.engine())
 	if err != nil {
 		return err
 	}
@@ -499,7 +506,7 @@ func (s *Store) CreateDatabase(d *Database) error {
 }
 
 func (s *Store) Databases(siteID int64) ([]Database, error) {
-	rows, err := s.db.Query(`SELECT id, site_id, name, user FROM databases WHERE site_id=? ORDER BY name`, siteID)
+	rows, err := s.db.Query(`SELECT id, site_id, name, user, engine FROM databases WHERE site_id=? ORDER BY name`, siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +514,7 @@ func (s *Store) Databases(siteID int64) ([]Database, error) {
 	var out []Database
 	for rows.Next() {
 		var d Database
-		if err := rows.Scan(&d.ID, &d.SiteID, &d.Name, &d.User); err != nil {
+		if err := rows.Scan(&d.ID, &d.SiteID, &d.Name, &d.User, &d.Engine); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -517,11 +524,18 @@ func (s *Store) Databases(siteID int64) ([]Database, error) {
 
 func (s *Store) Database(id int64) (*Database, error) {
 	var d Database
-	err := s.db.QueryRow(`SELECT id, site_id, name, user FROM databases WHERE id=?`, id).Scan(&d.ID, &d.SiteID, &d.Name, &d.User)
+	err := s.db.QueryRow(`SELECT id, site_id, name, user, engine FROM databases WHERE id=?`, id).Scan(&d.ID, &d.SiteID, &d.Name, &d.User, &d.Engine)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	return &d, err
+}
+
+func (d *Database) engine() string {
+	if d.Engine == "" {
+		return "mariadb"
+	}
+	return d.Engine
 }
 
 func (s *Store) DeleteDatabase(id int64) error {

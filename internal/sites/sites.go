@@ -39,9 +39,11 @@ const (
 )
 
 type Manager struct {
-	Store      *store.Store
-	OLS        *ols.Renderer
-	DB         dbm.Admin
+	Store *store.Store
+	OLS   *ols.Renderer
+	DB    dbm.Admin
+	// PG manages PostgreSQL databases; nil when PostgreSQL isn't installed.
+	PG         dbm.Admin
 	SSL        ssl.Issuer
 	PHPVersion string
 	// LSWSDir is where lsphpXY/ live (/usr/local/lsws); used to find the
@@ -480,7 +482,11 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	for _, d := range dbs {
-		if err := m.DB.Drop(ctx, d.Name, d.User); err != nil {
+		adm, err := m.dbAdmin(&d)
+		if err == nil {
+			err = adm.Drop(ctx, d.Name, d.User)
+		}
+		if err != nil {
 			return fmt.Errorf("ștergere bază %s: %w", d.Name, err)
 		}
 	}
@@ -581,7 +587,7 @@ func (m *Manager) Suspend(ctx context.Context, id int64, on bool) error {
 
 // ServiceNeeds reports which optional services have sites using them.
 func (m *Manager) ServiceNeeds() map[string]bool {
-	need := map[string]bool{"mail": m.Store.MailDomainCount() > 0}
+	need := map[string]bool{"mail": m.Store.MailDomainCount() > 0, "postgres": m.Store.PostgresCount() > 0}
 	all, _ := m.Store.Sites()
 	for _, s := range all {
 		if s.IsApp() {
@@ -668,9 +674,31 @@ func (m *Manager) IssuePanelSSL(ctx context.Context) error {
 	return m.Apply()
 }
 
+// dbAdmin is the manager for a database's engine.
+func (m *Manager) dbAdmin(d *store.Database) (dbm.Admin, error) {
+	if d.IsPostgres() {
+		if m.PG == nil {
+			return nil, errors.New("PostgreSQL nu e instalat pe server")
+		}
+		return m.PG, nil
+	}
+	if m.DB == nil {
+		return nil, errors.New("MariaDB nu e configurat")
+	}
+	return m.DB, nil
+}
+
 // CreateDatabase makes <slug>_<suffix> with a user of the same name and a
 // generated password, which is returned once and never stored.
 func (m *Manager) CreateDatabase(ctx context.Context, siteID int64, suffix string) (*store.Database, string, error) {
+	return m.CreateDatabaseIn(ctx, siteID, suffix, "mariadb")
+}
+
+// CreateDatabaseIn is CreateDatabase for an engine: "mariadb" or "postgres".
+func (m *Manager) CreateDatabaseIn(ctx context.Context, siteID int64, suffix, engine string) (*store.Database, string, error) {
+	if engine != "mariadb" && engine != "postgres" {
+		return nil, "", errors.New("motor de baze de date necunoscut")
+	}
 	site, err := m.Store.Site(siteID)
 	if err != nil {
 		return nil, "", err
@@ -680,12 +708,24 @@ func (m *Manager) CreateDatabase(ctx context.Context, siteID int64, suffix strin
 		return nil, "", err
 	}
 	pass := auth.RandomToken(18)
-	if err := m.DB.Create(ctx, name, name, pass); err != nil {
+	d := &store.Database{SiteID: siteID, Name: name, User: name, Engine: engine}
+	adm, err := m.dbAdmin(d)
+	if err != nil {
 		return nil, "", err
 	}
-	d := &store.Database{SiteID: siteID, Name: name, User: name}
+	if engine == "postgres" && m.Services != nil {
+		if err := m.Services.Ensure(ctx, "postgres", 60*time.Second); err != nil {
+			return nil, "", err
+		}
+	}
 	if err := m.Store.CreateDatabase(d); err != nil {
-		_ = m.DB.Drop(ctx, name, name)
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return nil, "", errors.New("există deja o bază cu acest nume")
+		}
+		return nil, "", err
+	}
+	if err := adm.Create(ctx, name, name, pass); err != nil {
+		_ = m.Store.DeleteDatabase(d.ID)
 		return nil, "", err
 	}
 	return d, pass, nil
@@ -699,7 +739,11 @@ func (m *Manager) DeleteDatabase(ctx context.Context, siteID, dbID int64) error 
 	if d.SiteID != siteID {
 		return store.ErrNotFound
 	}
-	if err := m.DB.Drop(ctx, d.Name, d.User); err != nil {
+	adm, err := m.dbAdmin(d)
+	if err != nil {
+		return err
+	}
+	if err := adm.Drop(ctx, d.Name, d.User); err != nil {
 		return err
 	}
 	return m.Store.DeleteDatabase(dbID)
