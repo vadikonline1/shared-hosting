@@ -264,3 +264,21 @@ func Demux(raw []byte) string {
 	b.Write(raw)
 	return b.String()
 }
+
+// doRaw sends a non-JSON body (a tar build context).
+func (c *Client) doRaw(ctx context.Context, method, path string, q url.Values, ctype string, body io.Reader) (*http.Response, error) {
+	u := c.base + path
+	if len(q) > 0 {
+		u += "?" + q.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", ctype)
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("docker: %w", err)
+	}
+	return resp, nil
+}

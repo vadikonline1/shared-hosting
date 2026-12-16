@@ -6,7 +6,9 @@ require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/pkg/sftp v1.13.13
 	golang.org/x/crypto v0.61.0
+	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.64.0
+	rsc.io/qr v0.2.0
 )
 
 require (
@@ -21,5 +23,4 @@ require (
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
-	rsc.io/qr v0.2.0 // indirect
 )

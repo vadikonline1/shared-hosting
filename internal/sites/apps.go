@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -27,6 +28,7 @@ type Containers interface {
 	Remove(ctx context.Context, name string) error
 	Inspect(ctx context.Context, name string) (docker.State, error)
 	Logs(ctx context.Context, name string, tail int) (string, error)
+	Build(ctx context.Context, contextTar io.Reader, tag string) error
 }
 
 var (
@@ -37,7 +39,15 @@ var (
 	ErrNoApps    = errors.New("aplicațiile Docker/Node.js nu sunt activate pe acest server")
 )
 
-func containerName(s *store.Site) string { return "hpapp-" + s.Slug }
+func containerName(s *store.Site) string {
+	if s.BuildKind == "compose" && s.WebService != "" {
+		// docker compose names containers <project>-<service>-<n>.
+		return composeProject(s) + "-" + s.WebService + "-1"
+	}
+	return "hpapp-" + s.Slug
+}
+
+func composeProject(s *store.Site) string { return "hpapp-" + strings.ReplaceAll(s.Slug, "_", "-") }
 
 // ParseEnv checks KEY=VALUE lines (blank lines and # comments allowed).
 func ParseEnv(text string) ([]string, error) {
@@ -105,6 +115,21 @@ func (m *Manager) fillApp(site *store.Site, o CreateOpts) error {
 			site.Image = "node:" + v + "-alpine"
 			if site.Cmd == "" {
 				site.Cmd = "npm install --omit=dev && exec npm start"
+			}
+			return nil
+		}
+		if o.AppSource == "git" {
+			// Built from the repository: compose file or Dockerfile.
+			site.AppSource = "git"
+			if o.ContainerPort < 0 || o.ContainerPort > 65535 {
+				return errors.New("port invalid")
+			}
+			site.ContainerPort = o.ContainerPort
+			if ws := strings.TrimSpace(o.WebService); ws != "" {
+				if !envKeyRe.MatchString(strings.ReplaceAll(ws, "-", "_")) {
+					return errors.New("nume de serviciu compose invalid")
+				}
+				site.WebService = ws
 			}
 			return nil
 		}
@@ -194,14 +219,24 @@ func (m *Manager) Deploy(ctx context.Context, id int64) error {
 	if err := m.Services.Ensure(ctx, "apps", 90*time.Second); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	built := false
+	if site.AppSource == "git" {
+		done, err := m.buildFromGit(ctx, site)
+		if err != nil || done {
+			return err
+		}
+		built = true
+	}
 	spec, err := m.spec(site)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	if err := m.Apps.Pull(ctx, site.Image); err != nil {
-		return err
+	if !built {
+		if err := m.Apps.Pull(ctx, site.Image); err != nil {
+			return err
+		}
 	}
 	if err := m.Apps.Remove(ctx, spec.Name); err != nil {
 		return err
@@ -220,6 +255,9 @@ func (m *Manager) AppAction(ctx context.Context, id int64, action string) error 
 	site, err := m.Store.Site(id)
 	if err != nil {
 		return err
+	}
+	if site.BuildKind == "compose" {
+		return m.composeAction(ctx, site, action)
 	}
 	name := containerName(site)
 	switch action {

@@ -108,6 +108,14 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 // --- sites ---
 
+// appSource: a Docker site with a repository URL is built from Git.
+func appSource(r *http.Request) string {
+	if r.FormValue("kind") == "docker" && strings.TrimSpace(r.FormValue("git_url")) != "" {
+		return "git"
+	}
+	return ""
+}
+
 // cmsField: the platform is only read for the CMS kind.
 func cmsField(r *http.Request) string {
 	if r.FormValue("kind") != "cms" {
@@ -123,6 +131,8 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 		Upstream: r.FormValue("upstream"), NodeVersion: r.FormValue("node_version"), Image: r.FormValue("image"),
 		Cmd: r.FormValue("cmd"), ContainerPort: port, Env: r.FormValue("env"), MountPath: r.FormValue("mount_path"),
 		Cloudflare: r.FormValue("cloudflare") == "1", CFProxied: r.FormValue("cf_proxied") == "1",
+		AppSource: appSource(r), GitURL: r.FormValue("git_url"), GitBranch: r.FormValue("git_branch"),
+		GitToken: r.FormValue("git_token"), WebService: r.FormValue("web_service"),
 		CMS: cmsField(r), CMSAdmin: cms.Admin{Title: r.FormValue("wp_title"), User: r.FormValue("wp_user"),
 			Password: r.FormValue("wp_password"), Email: r.FormValue("wp_email")},
 	})

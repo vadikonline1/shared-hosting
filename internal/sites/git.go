@@ -211,8 +211,13 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 			return "", "", err
 		}
 	}
-	// New code: fresh PHP processes (opcache) or a restarted container.
-	if site.Kind == "php" || site.IsApp() {
+	// New code: a new build for Docker sites from Git, fresh PHP processes
+	// (opcache) or a restarted container otherwise.
+	if site.Kind == "docker" && site.AppSource == "git" {
+		if err := m.Deploy(ctx, site.ID); err != nil {
+			return "", "", fmt.Errorf("fișierele sunt aduse, dar build-ul a eșuat: %w", err)
+		}
+	} else if site.Kind == "php" || site.IsApp() {
 		if err := m.Restart(ctx, site.ID); err != nil {
 			log.Printf("git %s: repornire: %v", site.Domain, err)
 		}

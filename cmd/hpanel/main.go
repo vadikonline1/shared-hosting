@@ -231,6 +231,11 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 	if cfg.Apps.DockerSocket != "" {
 		m.Apps = docker.New(cfg.Apps.DockerSocket)
 		m.AppsUser = "hpapps"
+		if dockerBin, err := exec.LookPath("docker"); err == nil {
+			if exec.Command(dockerBin, "compose", "version").Run() == nil {
+				m.Compose = &docker.Compose{Bin: dockerBin, Host: "unix://" + cfg.Apps.DockerSocket}
+			}
+		}
 		if cfg.Apps.NetworkMode != "" {
 			m.AppsUser = "" // local dev stack: rootful Docker, no ACLs needed
 		}
