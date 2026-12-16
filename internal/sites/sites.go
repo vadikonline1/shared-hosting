@@ -28,9 +28,11 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/dnszone"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
+	"github.com/vadikonline1/shared-hosting/internal/siteusers"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/validate"
+	"os/user"
 )
 
 // Settings keys kept in the panel database.
@@ -101,6 +103,11 @@ type Manager struct {
 	// LocalDNS writes the zones served by this server's BIND (sites without
 	// Cloudflare); nil when BIND isn't installed. OnDNSPorts runs when the
 	// first zone appears or the last one goes (port 53 in the firewall).
+	// SiteUsers gives every site its own Linux user and /home/<domain>
+	// (through root's hpanel-siteusers unit); nil = all sites share the
+	// sites user (hpsites).
+	SiteUsers *siteusers.Client
+
 	LocalDNS   *dnszone.Writer
 	OnDNSPorts func()
 
@@ -123,7 +130,7 @@ func (m *Manager) upstream(s *store.Site) string {
 
 func (m *Manager) toOLS(s store.Site) ols.Site {
 	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard,
-		Suspended: s.Suspended, Restart: s.RestartGen}
+		Suspended: s.Suspended, Restart: s.RestartGen, User: m.siteUser(&s)}
 	if s.Kind == "php" {
 		o.PHPBinary = m.phpBinary(s.PHPVersion)
 		if disableOK(s.DisableFunctions) {
@@ -332,8 +339,14 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 	if _, err := os.Lstat(root); err == nil {
 		return nil, fmt.Errorf("directorul %s există deja", root)
 	}
+	if m.SiteUsers != nil {
+		// Root creates hp_<slug> and the empty site directory.
+		if err := m.SiteUsers.Create(d, slug); err != nil {
+			return nil, fmt.Errorf("utilizatorul site-ului: %w", err)
+		}
+	}
 	if err := m.makeDirs(site); err != nil {
-		_ = os.RemoveAll(root)
+		m.removeRoot(site)
 		return nil, err
 	}
 
@@ -341,7 +354,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 	if site.IsApp() {
 		if site.HostPort, err = m.freePort(); err != nil {
 			m.mu.Unlock()
-			_ = os.RemoveAll(root)
+			m.removeRoot(site)
 			return nil, err
 		}
 		if site.Kind == "node" {
@@ -351,7 +364,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 	err = m.Store.CreateSite(site)
 	m.mu.Unlock()
 	if err != nil {
-		_ = os.RemoveAll(root)
+		m.removeRoot(site)
 		return nil, err
 	}
 
@@ -409,6 +422,9 @@ func (m *Manager) makeDirs(site *store.Site) error {
 	for _, dir := range dirs {
 		if err := os.MkdirAll(dir, 0o775); err != nil {
 			return err
+		}
+		if dir == root && m.SiteUsers != nil {
+			continue // owned by the site user (root set it up)
 		}
 		if err := os.Chmod(dir, 0o775|os.ModeSetgid); err != nil {
 			return err
@@ -520,7 +536,61 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	}
 	cert, _ := m.OLS.CertPaths(site.Domain)
 	_ = os.RemoveAll(filepath.Dir(cert))
+	if m.SiteUsers != nil {
+		return m.SiteUsers.Delete(site.Domain, site.Slug)
+	}
 	return os.RemoveAll(root)
+}
+
+// siteUser is the Linux user a site's PHP and cron run as ("" = the
+// shared sites user).
+func (m *Manager) siteUser(s *store.Site) string {
+	if m.SiteUsers == nil {
+		return ""
+	}
+	return siteusers.UserName(s.Slug)
+}
+
+// EnsureSiteUsers creates the users and directories missing for existing
+// sites (moving them from the shared layout). Run at start-up, before
+// Apply. It returns the app sites that were set up now: their containers
+// mount the old paths and must be deployed again.
+func (m *Manager) EnsureSiteUsers() (redeploy []int64) {
+	if m.SiteUsers == nil {
+		return nil
+	}
+	list, err := m.Store.Sites()
+	if err != nil {
+		return nil
+	}
+	for _, s := range list {
+		name := siteusers.UserName(s.Slug)
+		if _, err := user.Lookup(name); err == nil {
+			if fi, err := os.Stat(m.OLS.SiteRoot(s.Domain)); err == nil && fi.IsDir() {
+				continue
+			}
+		}
+		if err := m.SiteUsers.Create(s.Domain, s.Slug); err != nil {
+			log.Printf("utilizatorul site-ului %s: %v", s.Domain, err)
+			continue
+		}
+		log.Printf("site %s: utilizator %s, director %s", s.Domain, name, m.OLS.SiteRoot(s.Domain))
+		if s.IsApp() {
+			redeploy = append(redeploy, s.ID)
+		}
+	}
+	return redeploy
+}
+
+// removeRoot undoes a site directory after a failed creation.
+func (m *Manager) removeRoot(site *store.Site) {
+	if m.SiteUsers != nil {
+		if err := m.SiteUsers.Delete(site.Domain, site.Slug); err != nil {
+			log.Printf("ștergere %s: %v", site.Domain, err)
+		}
+		return
+	}
+	_ = os.RemoveAll(m.OLS.SiteRoot(site.Domain))
 }
 
 func (m *Manager) sslOptions(site *store.Site) ssl.Options {

@@ -50,6 +50,10 @@ type Config struct {
 	DNS struct {
 		Dir string `json:"dir"`
 	} `json:"dns"`
+	// SiteUsers: every site has its own Linux user (hp_<slug>) and lives in
+	// SitesRoot/<domain> (SitesRoot = /home); root creates them through
+	// hpanel-siteusers.path.
+	SiteUsers bool `json:"site_users"`
 	// CMS: where WordPress is downloaded from (default wordpress.org).
 	CMS struct {
 		WordPressURL string `json:"wordpress_url"`

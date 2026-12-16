@@ -24,6 +24,10 @@ type Job struct {
 	// PHPDir is the site's lsphp bin dir when it differs from the server's
 	// default PHP; it replaces File.PathExtra for this job.
 	PHPDir string `json:"php_dir,omitempty"`
+	// User is the site's own Linux user (per-site users). A daemon running
+	// as root runs the job as this user, after checking that it is a site
+	// user whose home is the job's directory.
+	User string `json:"user,omitempty"`
 }
 
 type File struct {
@@ -69,8 +73,21 @@ func load(path string) (File, error) {
 	return f, json.Unmarshal(b, &f)
 }
 
+// Options configure the daemon.
+type Options struct {
+	// Root is where site directories live. When set it is used instead of
+	// the jobs file's SitesRoot (the root daemon trusts no path the panel
+	// wrote).
+	Root string
+	// Exec runs a job as its site user (root daemon); nil runs it here.
+	Exec func(ctx context.Context, j Job, pathExtra string, at time.Time) error
+}
+
 // Daemon runs due jobs at the start of every minute until ctx ends.
-func Daemon(ctx context.Context, jobsPath string) {
+func Daemon(ctx context.Context, jobsPath string) { DaemonWith(ctx, jobsPath, Options{}) }
+
+// DaemonWith is Daemon with options.
+func DaemonWith(ctx context.Context, jobsPath string, o Options) {
 	var running sync.Map // job id -> struct{}: no overlapping runs
 	for {
 		now := time.Now()
@@ -92,7 +109,11 @@ func Daemon(ctx context.Context, jobsPath string) {
 			if err != nil || !s.Due(next) {
 				continue
 			}
-			if !insideRoot(f.SitesRoot, j.Dir) {
+			root := f.SitesRoot
+			if o.Root != "" {
+				root = o.Root
+			}
+			if !insideRoot(root, j.Dir) {
 				log.Printf("cron: job %d: director în afara site-urilor, ignorat", j.ID)
 				continue
 			}
@@ -105,6 +126,12 @@ func Daemon(ctx context.Context, jobsPath string) {
 				extra := f.PathExtra
 				if phpDirOK(j.PHPDir) {
 					extra = j.PHPDir
+				}
+				if o.Exec != nil {
+					if err := o.Exec(ctx, j, extra, next); err != nil {
+						log.Printf("cron: job %d (%s): %v", j.ID, j.Site, err)
+					}
+					return
 				}
 				Run(ctx, j, extra, next)
 			}(j)

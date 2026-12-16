@@ -26,6 +26,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"github.com/vadikonline1/shared-hosting/internal/gitsync"
 	"github.com/vadikonline1/shared-hosting/internal/services"
+	"github.com/vadikonline1/shared-hosting/internal/siteusers"
 	"log"
 	"net"
 	"net/http"
@@ -95,14 +96,29 @@ func main() {
 		dnsApply()
 		return
 	}
-	if os.Geteuid() == 0 {
-		log.Fatal("hpanel nu rulează ca root; folosește utilizatorul hpanel")
+	if flag.Arg(0) == "siteusers-apply" {
+		// Root, from hpanel-siteusers.service only: creates or deletes the
+		// Linux user hp_<slug> and /home/<domain> of one site per request.
+		siteUsersApply()
+		return
 	}
 	if flag.Arg(0) == "cron-daemon" {
-		// Runs as hpsites and must not need the panel config (unreadable
-		// for that user).
+		// Runs as hpsites (shared sites user), or as root with per-site
+		// users, where every job runs as its site's user (cron-exec). It
+		// must not need the panel config.
 		cronDaemon(flag.Args()[1:])
 		return
+	}
+	if flag.Arg(0) == "cron-exec" {
+		// One job, started by the root cron daemon with the site user's
+		// identity; refuses root.
+		if err := cron.ExecMain(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if os.Geteuid() == 0 {
+		log.Fatal("hpanel nu rulează ca root; folosește utilizatorul hpanel")
 	}
 	// Files the panel creates stay writable for the sites group (PHP).
 	syscall.Umask(0o002)
@@ -169,10 +185,17 @@ func olsPrepare(path, user, include string) {
 func cronDaemon(args []string) {
 	fs := flag.NewFlagSet("cron-daemon", flag.ExitOnError)
 	jobs := fs.String("jobs", "/srv/hpanel/cron/jobs.json", "jobs file written by the panel")
+	root := fs.String("root", "/home", "site directories (root daemon with per-site users)")
 	_ = fs.Parse(args)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Printf("cron: citesc %s", *jobs)
+	if os.Geteuid() == 0 {
+		self, err := os.Executable()
+		must(err)
+		cron.DaemonWith(ctx, *jobs, cron.Options{Root: *root, Exec: cron.ExecAs(self)})
+		return
+	}
 	cron.Daemon(ctx, *jobs)
 }
 
@@ -235,6 +258,12 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 			Notify: hub.Notify,
 		}
 	}
+	if cfg.SiteUsers {
+		m.SiteUsers = &siteusers.Client{
+			Spool: filepath.Join(cfg.DataDir, "run", "siteusers"), Result: filepath.Join(stateDir, "siteusers.json"),
+			Root: cfg.SitesRoot,
+		}
+	}
 	if cfg.DNS.Dir != "" {
 		m.LocalDNS = &dnszone.Writer{Dir: cfg.DNS.Dir, Trigger: filepath.Join(cfg.DataDir, "run", "dns-reload")}
 	}
@@ -287,9 +316,23 @@ func adminCmd(cfg *config.Config, user string) {
 func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	m, closeFn := manager(cfg, cfgPath, r)
 	defer closeFn()
+	// Existing sites get their own users (and move to /home/<domain>)
+	// before OLS is told to run their PHP as those users.
+	redeploy := m.EnsureSiteUsers()
 	// Make sure the OLS config and cron file match the store on every start.
 	if err := m.Apply(); err != nil {
 		log.Printf("apply la pornire: %v", err)
+	}
+	if len(redeploy) > 0 {
+		go func() {
+			for _, id := range redeploy {
+				dctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+				if err := m.Deploy(dctx, id); err != nil {
+					log.Printf("redeploy după mutare (site %d): %v", id, err)
+				}
+				cancel()
+			}
+		}()
 	}
 	if err := m.WriteCron(); err != nil {
 		log.Printf("cron la pornire: %v", err)
@@ -474,6 +517,22 @@ func dnsApply() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	if err := a.Apply(ctx); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// siteUsersApply runs the panel's site user requests (root).
+func siteUsersApply() {
+	if os.Geteuid() != 0 {
+		log.Fatal("siteusers-apply rulează doar ca root (hpanel-siteusers.service)")
+	}
+	a := &siteusers.Applier{
+		Spool: "/var/lib/hpanel/run/siteusers", Result: filepath.Join(stateDir, "siteusers.json"),
+		Root: "/home", Legacy: "/home/hpsites", LegacyUser: "hpsites",
+		PanelUser: "hpanel", WebUsers: []string{"lswrkr", "hpsites"}, AppsUser: "hpapps",
+		ResultGid: groupID("hpanel"),
+	}
+	if err := a.Apply(); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -73,7 +73,14 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 
 **Etapa 1** rulează toate site-urile ca `hpsites` și le separă prin `open_basedir`, `upload_tmp_dir`, `session.save_path` și `sys_temp_dir` per site (forțate cu `php_admin_value`, deci nu pot fi schimbate din `.htaccess` sau `ini_set`) și prin `restrained 1` în OLS. E suficient pentru site-urile tale. **Nu e suficient pentru clienți care nu au încredere unul în altul**: un proces PHP poate citi fișierele altui site prin `exec()`/`proc_open()` dacă nu sunt dezactivate.
 
-**Opțiunea pentru mai târziu (etapa 5, opțională):** un helper root minim (`hpanel-priv`) declanșat tot printr-o unitate `.path`, care acceptă doar `useradd`/`userdel` pentru nume care respectă un regex strict, cu prefix fix (`hp_`). Panelul tot nu ar avea root; ar avea o „cerere” foarte îngustă, auditată. Decizia îți aparține când ajungem acolo.
+**Implicit acum: un utilizator Linux per site** (`--shared-sites-user` păstrează varianta comună de mai sus). Fiecare site are utilizatorul `hp_<slug>` și directorul `/home/<domeniu>` (0750, al utilizatorului site-ului, fără acces pentru „others”):
+
+- Root intervine doar prin `hpanel-siteusers.path` → `hpanel siteusers-apply`: panelul lasă o cerere JSON („create” sau „delete” pentru un domeniu și un slug); root o validează din nou și poate doar să creeze sau să șteargă utilizatorul `hp_<slug>` cu home-ul exact `/home/<domeniu>`. Un utilizator existent cu alt home e refuzat, deci o cerere nu poate atinge alte conturi sau căi.
+- Accesul se dă prin ACL-uri POSIX (și implicite, moștenite): utilizatorul site-ului și grupul lui `rwX`, panelul (`hpanel`) `rwX`, workerii OLS (`lswrkr`/`hpsites`) doar `rX`, `hpapps` doar traversare până la `app/` și `data/`.
+- PHP: fiecare vhost are `extUser`/`extGroup` = `hp_<slug>`, deci lsphp rulează ca utilizatorul site-ului. Validatorul OLS acceptă `extUser` în vhost-uri doar cu nume `hp_…`.
+- Cron: `hpanel-cron` rulează ca root (doar `CAP_SETUID`, `CAP_SETGID`, `CAP_KILL`, `CAP_DAC_READ_SEARCH`) și pornește fiecare job prin `hpanel cron-exec` cu identitatea utilizatorului site-ului, verificată (nume `hp_…`, home egal cu directorul jobului, sub `/home`). Comanda, fișierele și logul `logs/cron.log` sunt deschise doar de acel utilizator; `cron-exec` refuză să ruleze ca root.
+- Migrare: la pornire, panelul cere utilizatorul pentru fiecare site care nu îl are; root mută `/home/hpsites/<domeniu>` în `/home/<domeniu>`, trece fișierele create de `hpsites` la utilizatorul site-ului (fără a urma symlink-uri) și pune ACL-urile. Containerele site-urilor-aplicație mutate sunt pornite din nou cu noile căi.
+- Verificat în stiva de dezvoltare cu OLS real: PHP-ul site-ului A rulează ca `hp_a`, poate scrie în propriul site și nu poate citi `/home/b`; jobul cron rulează ca `hp_a` și nu poate lista `/home/b`; panelul gestionează fișierele create de PHP; ștergerea site-ului elimină directorul și utilizatorul.
 
 ## Aplicații Node.js și Docker (etapa 2)
 

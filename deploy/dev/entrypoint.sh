@@ -65,7 +65,8 @@ cat > /etc/hpanel/config.json <<JSON
   "listen": "127.0.0.1:8090",
   "hostname": "$HOST",
   "data_dir": "$DATA",
-  "sites_root": "/home/hpsites",
+  "sites_root": "$( [ "${HPANEL_SITE_USERS:-}" = 1 ] && echo /home || echo /home/hpsites )",
+  "site_users": $( [ "${HPANEL_SITE_USERS:-}" = 1 ] && echo true || echo false ),
   "sites_group": "hpsites",
   "ols": {
     "conf_dir": "$OLS_CONF",
@@ -135,8 +136,19 @@ $LSWS/bin/lswsctrl start
   done
 ) &
 
-# Stand-in for hpanel-cron.service: site cron jobs run as hpsites.
-runuser -u hpsites -- /opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json &
+install -d -o hpanel -g hpanel -m 0700 $DATA/run/siteusers
+install -d -o root -g hpanel -m 0750 /var/lib/hpanel-state
+if [ "${HPANEL_SITE_USERS:-}" = 1 ]; then
+  # Stand-in for hpanel-siteusers.path (root) and the root cron daemon,
+  # which runs each job as its site's user.
+  ( while sleep 0.5; do
+      [ -n "$(ls -A $DATA/run/siteusers 2>/dev/null)" ] && /opt/hpanel/bin/hpanel siteusers-apply
+    done ) &
+  /opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json -root /home &
+else
+  # Stand-in for hpanel-cron.service: site cron jobs run as hpsites.
+  runuser -u hpsites -- /opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json &
+fi
 
 echo "[hpanel-dev] panel: https://$HOST (admin / $ADMIN_PASS), SFTP: port 2222, IMAPS 993, SMTP 25/587"
 cd $DATA
