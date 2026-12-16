@@ -217,6 +217,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mailData(site, data)
 	s.gitData(r, site, data)
+	data["PGOn"] = s.Sites.PG != nil
 	s.render(w, r, "site", site.Domain, data, "", "")
 }
 
@@ -374,7 +375,11 @@ func (s *Server) createDB(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d, pass, err := s.Sites.CreateDatabase(r.Context(), site.ID, r.FormValue("name"))
+	engine := r.FormValue("engine")
+	if engine == "" {
+		engine = "mariadb"
+	}
+	d, pass, err := s.Sites.CreateDatabaseIn(r.Context(), site.ID, r.FormValue("name"), engine)
 	if err != nil {
 		back(w, r, fmt.Sprintf("/sites/%d#db", site.ID), err, "")
 		return
@@ -382,8 +387,15 @@ func (s *Server) createDB(w http.ResponseWriter, r *http.Request) {
 	// The password is shown once, through the one-shot flash cookie, and
 	// never stored.
 	http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: urlq("ok|Baza " + d.Name + " a fost creată. Utilizator: " + d.User +
-		" · parolă: " + pass + " · host: localhost. Copiaz-o acum: nu va mai fi afișată."), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		" · parolă: " + pass + " · host: " + dbHost(d) + ". Copiaz-o acum: nu va mai fi afișată."), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	http.Redirect(w, r, fmt.Sprintf("/sites/%d#db", site.ID), http.StatusSeeOther)
+}
+
+func dbHost(d *store.Database) string {
+	if d.IsPostgres() {
+		return "127.0.0.1, port 5432"
+	}
+	return "localhost"
 }
 
 func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {

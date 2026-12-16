@@ -15,6 +15,7 @@
 #        [--no-webmail]          (Roundcube at webmail.<hostname>, needs the mail server)
 #        [--no-pull]             (do not fetch the latest main before installing)
 #        [--no-antivirus]        (ClamAV for uploads; skipped anyway below 2 GB RAM)
+#        [--no-postgres]         (PostgreSQL databases for sites, besides MariaDB)
 #
 # Auto-update (default on): a root-owned clone in /opt/hpanel/src is checked
 # hourly; when main moves, this installer is re-run with the same arguments
@@ -38,6 +39,7 @@ PHP_EXTRA=""
 WITH_ANTISPAM=1
 WITH_WEBMAIL=1
 WITH_AV=1
+WITH_PG=1
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SELF_PULL=1
 ORIG_ARGS=("$@")
@@ -59,6 +61,7 @@ while [[ $# -gt 0 ]]; do
     --no-webmail) WITH_WEBMAIL=0; shift ;;
     --no-pull) SELF_PULL=0; shift ;;
     --no-antivirus) WITH_AV=0; shift ;;
+    --no-postgres) WITH_PG=0; shift ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
 done
@@ -445,6 +448,15 @@ if [[ $WITH_AV == 1 ]]; then
   fi
 fi
 
+# --------------------------------------------------------------- postgresql
+PG_DSN=""
+if [[ $WITH_PG == 1 ]]; then
+  log "PostgreSQL (doar localhost)"
+  if FAMILY="$FAMILY" PASS_FILE="$ETC/.postgres" bash "$REPO_DIR/install/postgres/setup-postgres.sh"; then
+    PG_DSN="postgres://hpanel:$(cat "$ETC/.postgres")@127.0.0.1:5432/postgres?sslmode=disable"
+  else warn "PostgreSQL nu a putut fi instalat: site-urile au doar MariaDB"; fi
+fi
+
 # -------------------------------------------------------------- config file
 log "Configurație"
 MAIL_CFG_DIR=""; [[ $WITH_MAIL == 1 ]] && MAIL_CFG_DIR="$MAIL_DIR"
@@ -475,7 +487,8 @@ cat > "$ETC/config.json" <<JSON
   "cron": { "jobs_file": "$SRV_DIR/cron/jobs.json", "path_extra": "$(dirname "$PHP_BIN")" },
   "mail": { "dir": "$MAIL_CFG_DIR", "vmail_dir": "$VMAIL_DIR", "reload_trigger": "$DATA_DIR/run/mail-reload", "dkim_selector": "hpanel" },
   "webmail": { "root": "$WM_ROOT", "data": "$WEBMAIL_DATA", "user": "$WEBMAIL_USER" },
-  "antivirus": { "clamd": "$CLAMD_ADDR" }
+  "antivirus": { "clamd": "$CLAMD_ADDR" },
+  "postgres": { "dsn": "$PG_DSN" }
 }
 JSON
 chown root:"$PANEL_USER" "$ETC/config.json"; chmod 0640 "$ETC/config.json"
@@ -555,6 +568,7 @@ UPD_ARGS=(--hostname "$HOSTNAME_PANEL" --email "$EMAIL" --sftp-port "$SFTP_PORT"
 [[ $WITH_ANTISPAM == 0 ]] && UPD_ARGS+=(--no-antispam)
 [[ $WITH_WEBMAIL == 0 ]] && UPD_ARGS+=(--no-webmail)
 [[ $WITH_AV == 0 ]] && UPD_ARGS+=(--no-antivirus)
+[[ $WITH_PG == 0 ]] && UPD_ARGS+=(--no-postgres)
 ( umask 077; printf 'ARGS=(%s)\n' "$(printf '%q ' "${UPD_ARGS[@]}")" > "$ETC/install.args" )
 chown root:root "$ETC/install.args"; chmod 0600 "$ETC/install.args"
 
@@ -646,6 +660,7 @@ cat <<DONE
  SFTP:       port $SFTP_PORT (conturi create din panel, per site)
  Actualizare: $( [[ $AUTO_UPDATE == 1 ]] && echo "automată din main, la fiecare oră (log: /var/log/hpanel-update.log)" || echo "dezactivată (--no-auto-update)" )
  Antispam:   $( [[ $WITH_MAIL == 1 && ${ANTISPAM:-0} == 1 ]] && echo "rspamd (respinge la scor 15, marchează X-Spam-Flag de la 6)" || echo "nu" )
+ PostgreSQL: $( [[ -n "$PG_DSN" ]] && echo "da (127.0.0.1:5432, baze per site din panel)" || echo "nu" )
  Antivirus:  $( [[ -n "$CLAMD_ADDR" ]] && echo "ClamAV (scanează fișierele încărcate din panel și SFTP)" || echo "nu" )
  Webmail:    $( [[ -n "$WM_ROOT" ]] && echo "https://webmail.$HOSTNAME_PANEL (și webmail.<domeniu> pentru site-urile cu alias de panel; DNS A spre server)" || echo "nu" )
  E-mail:     $( [[ $WITH_MAIL == 1 ]] && echo "IMAP 993, POP3 995, SMTP 587/465 la $HOSTNAME_PANEL (activare per site din panel)" || echo "doar SMTP local (--no-mail)" )

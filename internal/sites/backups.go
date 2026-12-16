@@ -33,8 +33,10 @@ type DBDumper interface {
 type Backups struct {
 	Runner *backup.Runner
 	Dumper DBDumper
-	TmpDir string // panel-private staging dir for DB dumps
-	Notify func(subject, body string)
+	// PGDumper dumps PostgreSQL databases; nil without PostgreSQL.
+	PGDumper DBDumper
+	TmpDir   string // panel-private staging dir for DB dumps
+	Notify   func(subject, body string)
 
 	running sync.Mutex // one backup run at a time
 }
@@ -131,7 +133,14 @@ func (m *Manager) backupSite(ctx context.Context, tgt *store.BackupTarget, site 
 		return "", err
 	}
 	for _, d := range dbs {
-		if err := b.Dumper.Dump(ctx, d.Name, filepath.Join(dumpDir, d.Name+".sql")); err != nil {
+		dumper, file := b.Dumper, d.Name+".sql"
+		if d.IsPostgres() {
+			dumper, file = b.PGDumper, d.Name+".pg.sql"
+		}
+		if dumper == nil {
+			return "", fmt.Errorf("nu pot salva baza %s: lipsește pg_dump", d.Name)
+		}
+		if err := dumper.Dump(ctx, d.Name, filepath.Join(dumpDir, file)); err != nil {
 			return "", err
 		}
 	}
@@ -396,6 +405,12 @@ func (m *Manager) ImportSQL(ctx context.Context, site *store.Site, dbID int64, r
 	defer f.Close()
 	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
 		return errors.New("alege un fișier .sql din site")
+	}
+	if d.IsPostgres() {
+		if m.Backups.PGDumper == nil {
+			return errors.New("lipsește psql")
+		}
+		return m.Backups.PGDumper.Import(ctx, d.Name, f)
 	}
 	return m.Backups.Dumper.Import(ctx, d.Name, f)
 }

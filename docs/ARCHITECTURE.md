@@ -190,6 +190,14 @@ Internet ──:80/:443──► OpenLiteSpeed (master root, workeri hpsites)
 
 Instalatorul creează contul MariaDB `hpanel@localhost` cu privilegiile la nivel de bază de date pe toate bazele (`WITH GRANT OPTION`, ca să dea fiecărui site utilizatorul lui), `CREATE USER` și `SET USER` (importul dump-urilor cu `DEFINER`). Sunt revocate `FILE`, `SUPER`, `SHUTDOWN`, `PROCESS`, `RELOAD` și privilegiile administrative fine din MariaDB 10.5+: panelul nu poate citi sau scrie fișiere prin MariaDB, nu poate opri serverul și nu poate schimba setări globale. Bazele unui site se numesc `<slug>_<nume>`, cu un utilizator cu același nume și parolă generată, afișată o singură dată și nesalvată.
 
+## PostgreSQL
+
+- Instalat implicit (`--no-postgres` îl sare), din pachetele distribuției: `postgresql` pe Debian/Ubuntu, `postgresql-server` pe Rocky/Alma. Ascultă doar pe localhost; `pg_hba.conf` e rescris de installer (original în `pg_hba.conf.orig`): `postgres` doar prin peer, restul doar cu parolă SCRAM.
+- Panelul se conectează ca rolul `hpanel` (LOGIN CREATEDB CREATEROLE, nu superuser; parola în `/etc/hpanel/.postgres`). Pentru fiecare bază creează un rol cu același nume, baza deținută de acel rol și `REVOKE ALL ... FROM PUBLIC`, deci un site nu se poate conecta la baza altuia. `CONNECT` pe `postgres` și `template1` e retras de la PUBLIC.
+- În tabul „Baze de date” apare alegerea motorului (MariaDB / PostgreSQL) doar când PostgreSQL e instalat. Conexiune pentru aplicații: host `127.0.0.1`, port `5432`.
+- Backup: `pg_dump --no-owner --no-privileges` în `databases/<nume>.pg.sql`; restaurarea rulează `psql` cu rolul bazei, deci obiectele rămân ale site-ului.
+- Serviciul `postgresql` e în lista „Servicii” și se oprește automat când nu există nicio bază PostgreSQL (dacă oprirea automată e activă); pornește din nou la crearea primei baze.
+
 ## E-mail (etapa 4)
 
 ```
@@ -229,7 +237,7 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 
 ## Controlul serviciilor
 
-- Pagina „Servicii” (doar administratori) arată serviciile instalate dintr-o listă fixă (OpenLiteSpeed + PHP, MariaDB, Exim, Dovecot, Rspamd, Redis/Valkey, ClamAV, Docker rootless, cron) cu starea și memoria lor (`systemctl show`, fără privilegii).
+- Pagina „Servicii” (doar administratori) arată serviciile instalate dintr-o listă fixă (OpenLiteSpeed + PHP, MariaDB, PostgreSQL, Exim, Dovecot, Rspamd, Redis/Valkey, ClamAV, Docker rootless, cron) cu starea și memoria lor (`systemctl show`, fără privilegii).
 - Pornire/oprire/repornire: panelul scrie o cerere JSON în `/var/lib/hpanel/run/services/`; `hpanel-services.path` (DirectoryNotEmpty) pornește ca root `hpanel service-apply`, care verifică din nou lista fixă, rulează `systemctl enable --now` / `disable --now` / `restart` și golește directorul. Rezultatele: `/var/lib/hpanel-state/services.json`. OpenLiteSpeed poate fi doar repornit.
 - Oprire automată (implicit activă): la 5 minute, Docker rootless rulează doar dacă există site-uri Node.js/Docker, iar Dovecot și Rspamd doar dacă un domeniu are e-mail. Crearea unei aplicații sau activarea e-mailului pornește serviciul și așteaptă să fie activ. Un serviciu oprit e și dezactivat, deci monitorizarea nu îl raportează ca picat.
 
