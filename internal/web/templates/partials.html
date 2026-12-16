@@ -1,8 +1,8 @@
 {{/* Shared pieces used by several pages. */}}
 
-{{define "kind"}}{{if eq .Kind "php"}}PHP {{.PHPVersion}}{{else if eq .Kind "node"}}Node.js{{else if eq .Kind "docker"}}Docker{{else if eq .Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}{{end}}
+{{define "kind"}}{{if eq .CMS "wordpress"}}WordPress · PHP {{.PHPVersion}}{{else if eq .Kind "php"}}PHP {{.PHPVersion}}{{else if eq .Kind "node"}}Node.js{{else if eq .Kind "docker"}}Docker{{else if eq .Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}{{end}}
 
-{{define "kindicon"}}{{if eq .Kind "php"}}code{{else if eq .Kind "node"}}box{{else if eq .Kind "docker"}}layers{{else if eq .Kind "proxy"}}link-2{{else}}file-text{{end}}{{end}}
+{{define "kindicon"}}{{if .CMS}}cms{{else if eq .Kind "php"}}code{{else if eq .Kind "node"}}box{{else if eq .Kind "docker"}}layers{{else if eq .Kind "proxy"}}link-2{{else}}file-text{{end}}{{end}}
 
 {{define "sitesTable"}}
 <div class="table-wrap">
@@ -45,12 +45,21 @@
       <div class="field"><span>Tip</span>
         <div class="kinds" role="radiogroup" aria-label="Tipul site-ului">
           <label><input type="radio" name="kind" value="php" checked><svg class="i"><use href="/static/icons.svg#code"/></svg>PHP<small>{{.Data.PHP}} · LSAPI</small></label>
+          {{if .Data.CMSOn}}<label><input type="radio" name="kind" value="cms"><svg class="i"><use href="/static/icons.svg#cms"/></svg>CMS<small>WordPress gata instalat</small></label>{{end}}
           <label><input type="radio" name="kind" value="static"><svg class="i"><use href="/static/icons.svg#file-text"/></svg>HTML<small>static</small></label>
           {{if .Apps}}<label><input type="radio" name="kind" value="node"><svg class="i"><use href="/static/icons.svg#box"/></svg>Node.js<small>container</small></label>
           <label><input type="radio" name="kind" value="docker"><svg class="i"><use href="/static/icons.svg#layers"/></svg>Docker<small>orice imagine</small></label>{{end}}
           <label><input type="radio" name="kind" value="proxy"><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Proxy<small>upstream</small></label>
         </div>
       </div>
+      {{if .Data.CMSOn}}<div class="form-grid" data-kinds="cms">
+        <label class="field">Platformă <select name="cms"><option value="wordpress">WordPress (ultima versiune)</option></select></label>
+        <label class="field">Titlul site-ului <input name="wp_title" placeholder="Blogul meu"></label>
+        <label class="field">Utilizator administrator <input name="wp_user" autocomplete="off" spellcheck="false" placeholder="ion"></label>
+        <label class="field">E-mail administrator <input name="wp_email" type="email" value="{{.Data.MyEmail}}"></label>
+        <label class="field span-all">Parolă administrator <input name="wp_password" type="password" autocomplete="new-password" minlength="10"><span class="hint">Cel puțin 10 caractere. Nu se salvează în panel.</span></label>
+        <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Se creează baza de date, se descarcă WordPress, se scrie <code>wp-config.php</code> și se face instalarea. Durează în jur de un minut; starea apare pe pagina site-ului.</span></p>
+      </div>{{end}}
       <div class="form-grid" data-kinds="node">
         <label class="field">Versiune Node.js <select name="node_version">{{range .Data.NodeVersions}}<option>{{.}}</option>{{end}}</select></label>
         <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Fișierele aplicației merg în <code>app/</code>; aplicația ascultă pe <code>$PORT</code>.</span></p>
@@ -89,7 +98,7 @@
     <span class="site-icon"><svg class="i i-lg"><use href="/static/icons.svg#{{template "kindicon" $s}}"/></svg></span>
     <div>
       <h1>{{$s.Domain}}</h1>
-      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if $s.SSL}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if $s.Suspended}}<span class="badge warn">oprit</span>{{end}}</p>
+      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if $s.SSL}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if $s.Suspended}}<span class="badge warn">oprit</span>{{end}}{{if $s.CMS}}{{if eq $s.CMSStatus "installing"}}<span class="badge info">WordPress se instalează</span>{{else if ne $s.CMSStatus "ok"}}<span class="badge err">WordPress: eroare</span>{{end}}{{end}}</p>
     </div>
   </div>
   <div class="actions">

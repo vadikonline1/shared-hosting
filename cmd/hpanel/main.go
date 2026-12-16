@@ -21,6 +21,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"log"
 	"net"
 	"net/http"
@@ -196,6 +197,11 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		Host:     cfg.Hostname,
 	}
 	m.Notify = hub.Notify
+	m.WordPress = &cms.WordPress{URL: cfg.CMS.WordPressURL, CacheDir: filepath.Join(cfg.DataDir, "cms-cache")}
+	if u := os.Getenv("HPANEL_WORDPRESS_URL"); u != "" {
+		m.WordPress.URL = u
+	}
+	m.PHPDBHost = cms.DBHost(cfg.DB.DSN)
 	if cfg.Antivirus.Clamd != "" {
 		m.AV = &av.Scanner{Addr: cfg.Antivirus.Clamd}
 	}

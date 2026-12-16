@@ -41,6 +41,10 @@ type Config struct {
 	Antivirus struct {
 		Clamd string `json:"clamd"`
 	} `json:"antivirus"`
+	// CMS: where WordPress is downloaded from (default wordpress.org).
+	CMS struct {
+		WordPressURL string `json:"wordpress_url"`
+	} `json:"cms"`
 }
 
 // WebmailConfig describes the Roundcube install made by install.sh.

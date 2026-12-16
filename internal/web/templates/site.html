@@ -5,6 +5,9 @@
 {{template "siteTabs" .}}
 
 <section id="overview" data-tab>
+  {{if $s.CMS}}{{if eq $s.CMSStatus "ok"}}<div class="alert ok"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>WordPress e instalat. Administrare: <a href="https://{{$s.Domain}}/wp-admin/" target="_blank" rel="noopener noreferrer">{{$s.Domain}}/wp-admin/</a>. Actualizările minore se fac automat; editorul de cod din WordPress e dezactivat pentru siguranță.</div></div>
+  {{else if eq $s.CMSStatus "installing"}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>WordPress se instalează (descărcare, bază de date, configurare). Reîncarcă pagina în câteva momente.</div></div>
+  {{else}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Instalarea WordPress a eșuat: {{$s.CMSStatus}}</div></div>{{end}}{{end}}
   <div class="grid grid-side">
     <div class="card">
       <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#info"/></svg>Detalii</h2></div>

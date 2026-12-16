@@ -28,7 +28,11 @@ func (s *Server) visibleSites(r *http.Request) ([]store.Site, error) {
 }
 
 // siteFormData is what the "new site" dialog needs.
-func (s *Server) siteFormData(data map[string]any) map[string]any {
+func (s *Server) siteFormData(r *http.Request, data map[string]any) map[string]any {
+	data["CMSOn"] = s.Sites.WordPress != nil && s.Sites.DB != nil
+	if u := user(r); u != nil {
+		data["MyEmail"] = u.Email
+	}
 	data["PHP"] = s.PHP
 	data["NodeVersions"] = sites.NodeVersions
 	data["CFReady"] = s.Store.Setting(sites.SettingCFToken) != ""
@@ -83,7 +87,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		data["Captcha"] = s.captcha().On()
 		data["Updates"] = s.UpdateStatus != ""
 	}
-	s.render(w, r, "dashboard", "Panou de control", s.siteFormData(data), "", "")
+	s.render(w, r, "dashboard", "Panou de control", s.siteFormData(r, data), "", "")
 }
 
 func (s *Server) sitesPage(w http.ResponseWriter, r *http.Request) {
@@ -92,5 +96,5 @@ func (s *Server) sitesPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	s.render(w, r, "sites", "Site-uri", s.siteFormData(map[string]any{"Sites": list}), "", "")
+	s.render(w, r, "sites", "Site-uri", s.siteFormData(r, map[string]any{"Sites": list}), "", "")
 }

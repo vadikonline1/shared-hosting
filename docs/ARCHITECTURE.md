@@ -207,6 +207,12 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Certificatul pentru IMAP/SMTP e cel al hostname-ului panelului (copiat după emitere și la fiecare reînnoire). Programele de e-mail se conectează la `<hostname>`, iar MX-ul domeniilor indică tot spre el.
 - Configurațiile sunt în `install/mail/` (o variantă Dovecot pentru 2.3 și una pentru 2.4) și se aplică prin `install/mail/setup-mail.sh`, care le validează (`exim -bV`, `doveconf`) înainte să le activeze. Cu `--no-mail`, Exim rămâne doar SMTP local, ca în etapa 1.
 
+## Site-uri CMS (WordPress)
+
+- Tipul „CMS” din dialogul „Site nou” creează un site PHP cu WordPress gata instalat. Panelul (utilizatorul hpanel, fără root) descarcă `https://wordpress.org/latest.tar.gz` (verificat cu `.sha1`, păstrat 12 ore în `cms-cache/`; altă sursă prin `cms.wordpress_url` sau `HPANEL_WORDPRESS_URL`), îl despachetează prin `tmp/` în `public_html/`, creează baza `<slug>_wp` și scrie `wp-config.php` (chei generate, `DISALLOW_FILE_EDIT`, `FS_METHOD direct`, actualizări minore automate, adresa urmează schema cererii).
+- Instalarea se termină prin `wp-admin/install.php`, apelat prin serverul web local (127.0.0.1:443, apoi :80) cu Host-ul site-ului, după ce OLS își reîncarcă configurația. Parola administratorului WordPress e introdusă de utilizator și nu se salvează în panel.
+- Rulează în fundal; starea (`se instalează`, `instalat`, eroarea) apare pe pagina site-ului și se trimite notificare.
+
 ## Programarea backup-urilor
 
 - Fiecare destinație are o programare: zilnic (păstrează 3), luni/miercuri/vineri sau marți/joi/sâmbătă (păstrează 5), săptămânal duminica (implicit, păstrează 7). Numărul de copii se poate schimba; ora rulării e comună.
