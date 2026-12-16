@@ -180,7 +180,7 @@
       <tbody>
       {{range .Data.SFTP}}
       <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#user"/></svg><code>{{.Username}}</code></span></td>
-        <td>{{if .PasswordHash}}<span class="badge plain">parolă</span>{{end}} {{if .AuthorizedKeys}}<span class="badge plain">cheie SSH</span>{{end}}</td>
+        <td>{{if .PasswordHash}}<span class="badge plain">parolă</span>{{end}} {{if .AuthorizedKeys}}<span class="badge plain">cheie SSH</span>{{end}}{{if not .Expires.IsZero}} <span class="badge warn">temporar, până la {{time .Expires}}</span>{{end}}</td>
         <td class="actions">
           <details class="more"><summary class="btn ghost sm"><svg><use href="/static/icons.svg#pencil"/></svg>Modifică</summary>
             <div class="pop"><form method="post" action="/sites/{{$s.ID}}/sftp/{{.ID}}/update" class="stack">
@@ -195,7 +195,16 @@
       {{else}}<tr><td colspan="3" class="empty">Niciun cont SFTP.</td></tr>{{end}}
       </tbody>
     </table></div>
-    <div class="card-foot">
+    <div class="card-foot stack">
+      <p class="section-title">Acces temporar</p>
+      <form method="post" action="/sites/{{$s.ID}}/sftp-temp" class="row">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label>Valabil<select name="ttl">{{range .Data.TempDurations}}<option value="{{.Key}}"{{if eq .Key "24h"}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+        {{if .Data.FirewallOn}}<label>Deschide SFTP pentru IP <span class="hint">opțional</span><input name="ip" placeholder="ex. 203.0.113.7" size="18"></label>
+        <label class="check"><input type="checkbox" name="my_ip" value="1"> IP-ul meu ({{.Data.MyIP}})</label>{{end}}
+        <button class="sm"><svg><use href="/static/icons.svg#clock"/></svg>Creează acces temporar</button>
+      </form>
+      <p class="mute small">Se generează un utilizator și o parolă, valabile doar pentru acest site; contul{{if .Data.FirewallOn}} și regula de firewall{{end}} se șterg singure la expirare, iar sesiunile deschise se închid.</p>
       <p class="section-title">Cont nou</p>
       <form method="post" action="/sites/{{$s.ID}}/sftp" class="stack">
         <input type="hidden" name="csrf" value="{{.CSRF}}">

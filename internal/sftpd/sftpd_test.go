@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/bcrypt"
@@ -36,6 +37,8 @@ func setup(t *testing.T) (addr, root string, signer ssh.Signer) {
 	hash, _ := bcrypt.GenerateFromPassword([]byte("parola-buna-1"), bcrypt.MinCost)
 	st.CreateSFTPUser(&store.SFTPUser{SiteID: site.ID, Username: "deploy", PasswordHash: string(hash),
 		AuthorizedKeys: string(ssh.MarshalAuthorizedKey(signer.PublicKey()))})
+	st.CreateSFTPUser(&store.SFTPUser{SiteID: site.ID, Username: "tmp-x", PasswordHash: string(hash), Expires: time.Now().Add(3 * time.Second)})
+	st.CreateSFTPUser(&store.SFTPUser{SiteID: site.ID, Username: "tmp-old", PasswordHash: string(hash), Expires: time.Now().Add(-time.Second)})
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -141,5 +144,34 @@ func TestUsernameAndKeys(t *testing.T) {
 	}
 	if ValidateKeys("ssh-rsa nu-e-cheie") == nil {
 		t.Error("bad key accepted")
+	}
+}
+
+func TestTemporaryAccount(t *testing.T) {
+	addr, _, _ := setup(t)
+	cfg := func(user string) *ssh.ClientConfig {
+		return &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{ssh.Password("parola-buna-1")}, HostKeyCallback: ssh.InsecureIgnoreHostKey()}
+	}
+	if _, err := ssh.Dial("tcp", addr, cfg("tmp-old")); err == nil {
+		t.Fatal("expired account accepted")
+	}
+	c, err := ssh.Dial("tcp", addr, cfg("tmp-x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl, err := sftp.NewClient(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.ReadDir("/public_html"); err != nil {
+		t.Fatal(err)
+	}
+	// Cut off at expiry, even with the session open.
+	time.Sleep(3500 * time.Millisecond)
+	if _, err := cl.ReadDir("/public_html"); err == nil {
+		t.Fatal("session still open after expiry")
+	}
+	if _, err := ssh.Dial("tcp", addr, cfg("tmp-x")); err == nil {
+		t.Fatal("login after expiry")
 	}
 }

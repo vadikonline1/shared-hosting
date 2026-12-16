@@ -21,6 +21,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -124,8 +125,12 @@ func ipOf(a net.Addr) string {
 var errAuth = errors.New("autentificare eșuată")
 
 func (s *Server) config(signer ssh.Signer) *ssh.ServerConfig {
-	perms := func(domain string) *ssh.Permissions {
-		return &ssh.Permissions{Extensions: map[string]string{"site": domain}}
+	perms := func(u *store.SFTPUser, domain string) *ssh.Permissions {
+		p := &ssh.Permissions{Extensions: map[string]string{"site": domain}}
+		if !u.Expires.IsZero() {
+			p.Extensions["expires"] = strconv.FormatInt(u.Expires.Unix(), 10)
+		}
+		return p
 	}
 	cfg := &ssh.ServerConfig{
 		MaxAuthTries:  4,
@@ -143,7 +148,7 @@ func (s *Server) config(signer ssh.Signer) *ssh.ServerConfig {
 			if s.Guard != nil {
 				s.Guard.Success(ip)
 			}
-			return perms(domain), nil
+			return perms(u, domain), nil
 		},
 		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			ip := ipOf(c.RemoteAddr())
@@ -152,7 +157,7 @@ func (s *Server) config(signer ssh.Signer) *ssh.ServerConfig {
 			}
 			u, domain, err := s.Store.SFTPUserByName(c.User())
 			if err == nil && keyAllowed(u.AuthorizedKeys, key) {
-				return perms(domain), nil
+				return perms(u, domain), nil
 			}
 			// Offering a key that isn't listed is normal client behaviour;
 			// it does not count as a failed login.
@@ -238,6 +243,11 @@ func (s *Server) handle(c net.Conn, cfg *ssh.ServerConfig) {
 	}
 	defer sc.Close()
 	_ = c.SetDeadline(time.Time{})
+	// A temporary account is cut off when it expires, even mid-session.
+	if exp, err := strconv.ParseInt(sc.Permissions.Extensions["expires"], 10, 64); err == nil {
+		t := time.AfterFunc(time.Until(time.Unix(exp, 0)), func() { sc.Close() })
+		defer t.Stop()
+	}
 	go ssh.DiscardRequests(reqs) // no port forwarding, no keepalive extras
 	domain := sc.Permissions.Extensions["site"]
 	root := filepath.Join(s.SitesRoot, domain)

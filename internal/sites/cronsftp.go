@@ -4,9 +4,11 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/cron"
 	"github.com/vadikonline1/shared-hosting/internal/sftpd"
 	"github.com/vadikonline1/shared-hosting/internal/store"
@@ -142,4 +144,62 @@ func (m *Manager) UpdateSFTPUser(siteID, id int64, password, keys string) error 
 		return m.Store.UpdateSFTPUser(&u)
 	}
 	return store.ErrNotFound
+}
+
+// TempSFTPDurations are the lifetimes offered for temporary access.
+var TempSFTPDurations = []struct {
+	Key   string
+	Name  string
+	Value time.Duration
+}{
+	{"1h", "1 oră", time.Hour},
+	{"4h", "4 ore", 4 * time.Hour},
+	{"24h", "24 de ore", 24 * time.Hour},
+	{"72h", "3 zile", 72 * time.Hour},
+	{"168h", "7 zile", 168 * time.Hour},
+}
+
+// TempSFTP is a temporary account, with its generated password.
+type TempSFTP struct {
+	Username, Password string
+	Expires            time.Time
+}
+
+// AddTempSFTP creates an SFTP account locked to the site that is removed
+// automatically after ttl (one of TempSFTPDurations).
+func (m *Manager) AddTempSFTP(siteID int64, ttl string) (*TempSFTP, error) {
+	var d time.Duration
+	for _, o := range TempSFTPDurations {
+		if o.Key == ttl {
+			d = o.Value
+		}
+	}
+	if d == 0 {
+		return nil, errors.New("durată invalidă")
+	}
+	if _, err := m.Store.Site(siteID); err != nil {
+		return nil, err
+	}
+	t := &TempSFTP{Password: auth.RandomToken(15), Expires: time.Now().Add(d).Truncate(time.Second)}
+	hash, err := sftpHash(t.Password)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i < 5; i++ {
+		t.Username = "tmp-" + strings.ToLower(auth.RandomToken(4))
+		t.Username = strings.Map(func(r rune) rune {
+			if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' {
+				return r
+			}
+			return 'x'
+		}, t.Username)
+		err = m.Store.CreateSFTPUser(&store.SFTPUser{SiteID: siteID, Username: t.Username, PasswordHash: hash, Expires: t.Expires})
+		if err == nil {
+			return t, nil
+		}
+		if !strings.Contains(err.Error(), "UNIQUE") {
+			return nil, err
+		}
+	}
+	return nil, err
 }
