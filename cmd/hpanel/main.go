@@ -44,12 +44,14 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/firewall"
 	"github.com/vadikonline1/shared-hosting/internal/guard"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
+	"github.com/vadikonline1/shared-hosting/internal/monitor"
 	"github.com/vadikonline1/shared-hosting/internal/notify"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/sftpd"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
 	"github.com/vadikonline1/shared-hosting/internal/store"
+	"github.com/vadikonline1/shared-hosting/internal/sysinfo"
 	"github.com/vadikonline1/shared-hosting/internal/web"
 )
 
@@ -187,17 +189,18 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 	if cfg.Mail.Dir != "" {
 		m.Mail, m.MailHost = mailDir(cfg), cfg.Hostname
 	}
-	mailer := &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, To: cfg.SMTP.To}
+	hub := &notify.Hub{
+		Mailer:   &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, To: cfg.SMTP.To},
+		Telegram: func() *notify.Telegram { return web.TelegramFrom(st) },
+		Host:     cfg.Hostname,
+	}
+	m.Notify = hub.Notify
 	if restic, err := exec.LookPath("restic"); err == nil {
 		m.Backups = &sites.Backups{
 			Runner: &backup.Runner{Bin: restic, CacheDir: filepath.Join(cfg.DataDir, "restic-cache")},
 			Dumper: &dbm.Dumper{DSN: cfg.DB.DSN},
 			TmpDir: filepath.Join(cfg.DataDir, "backup-tmp"),
-			Notify: func(subj, body string) {
-				if err := mailer.Send(subj, body); err != nil {
-					log.Printf("notificare: %v", err)
-				}
-			},
+			Notify: hub.Notify,
 		}
 	}
 	if cfg.Apps.DockerSocket != "" {
@@ -252,6 +255,27 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	if m.Backups != nil {
 		go m.BackupScheduler(ctx)
 	}
+	mon := &monitor.Monitor{
+		Read: sysinfo.Reader{}.Read,
+		Services: func(ctx context.Context) map[string]string {
+			return monitor.SystemdStates(ctx, monitor.DefaultServices)
+		},
+		Update:      func() map[string]string { return firewall.ReadStatus(filepath.Join(stateDir, "update-status")) },
+		Notify:      m.Notify,
+		Seen:        func() string { return m.Store.Setting("notify_update_seen") },
+		MarkSeen:    func(v string) { _ = m.Store.SetSetting("notify_update_seen", v) },
+		SummaryHour: 9,
+		DailyOn:     func() bool { return m.Store.Setting(web.SettingNotifyDaily) != "off" },
+	}
+	go func() {
+		// Give services a moment after a boot or an update.
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(30 * time.Second):
+		}
+		mon.Run(ctx)
+	}()
 	fwRules := filepath.Join(cfg.DataDir, "run", "firewall-rules.json")
 	fwTrigger := filepath.Join(cfg.DataDir, "run", "firewall-apply")
 	if _, err := os.Stat(filepath.Join(filepath.Dir(cfgPath), "firewall.json")); err != nil {
@@ -260,10 +284,11 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	gd := &guard.Guard{
 		Store:  m.Store,
 		Exempt: func(ip netip.Addr) bool { return web.FirewallAllows(m.Store, ip) },
-		OnBan: func() {
+		OnBan: func(ip, reason string) {
 			if err := web.SyncFirewall(m.Store, fwRules, fwTrigger); err != nil {
 				log.Printf("firewall după blocare: %v", err)
 			}
+			go m.Notify("🚫 IP blocat permanent: "+ip, reason)
 		},
 	}
 	if cfg.SFTP.Listen != "" {

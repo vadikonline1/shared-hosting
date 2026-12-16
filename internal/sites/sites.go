@@ -52,6 +52,9 @@ type Manager struct {
 	// Backups is nil when restic is not available.
 	Backups *Backups
 
+	// Notify sends an admin notification (e-mail, Telegram); may be nil.
+	Notify func(subject, body string)
+
 	// Cron: the jobs file read by the cron daemon (runs as the sites user).
 	CronFile    string
 	CronPathExt string // prepended to PATH for jobs, e.g. the lsphp bin dir

@@ -1,0 +1,80 @@
+package notify
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Telegram sends messages through a bot (token from @BotFather) to a chat.
+type Telegram struct {
+	Token, ChatID string
+	// BaseURL is https://api.telegram.org (replaced in tests).
+	BaseURL string
+	Client  *http.Client
+}
+
+var (
+	tokenRe = regexp.MustCompile(`^[0-9]{5,15}:[A-Za-z0-9_-]{30,64}$`)
+	chatRe  = regexp.MustCompile(`^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$`)
+)
+
+// ValidTelegram checks a bot token and chat id before they are saved.
+func ValidTelegram(token, chat string) error {
+	if !tokenRe.MatchString(token) {
+		return fmt.Errorf("token Telegram invalid (formatul de la @BotFather: 123456789:AA...)")
+	}
+	if !chatRe.MatchString(chat) {
+		return fmt.Errorf("chat id invalid (un număr, ex. 123456789 sau -100123..., ori @canal)")
+	}
+	return nil
+}
+
+func (t *Telegram) On() bool { return t != nil && t.Token != "" && t.ChatID != "" }
+
+// Send posts one message (plain text, at most 4000 characters).
+func (t *Telegram) Send(ctx context.Context, text string) error {
+	if !t.On() {
+		return nil
+	}
+	if len(text) > 4000 {
+		text = text[:4000] + "…"
+	}
+	base := t.BaseURL
+	if base == "" {
+		base = "https://api.telegram.org"
+	}
+	c := t.Client
+	if c == nil {
+		c = &http.Client{Timeout: 15 * time.Second}
+	}
+	form := url.Values{"chat_id": {t.ChatID}, "text": {text}, "disable_web_page_preview": {"true"}}
+	req, err := http.NewRequestWithContext(ctx, "POST", base+"/bot"+t.Token+"/sendMessage", strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := c.Do(req)
+	if err != nil {
+		// The URL holds the token: never return it in the error.
+		return fmt.Errorf("Telegram indisponibil")
+	}
+	defer resp.Body.Close()
+	var out struct {
+		OK          bool   `json:"ok"`
+		Description string `json:"description"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if !out.OK {
+		if out.Description == "" {
+			out.Description = resp.Status
+		}
+		return fmt.Errorf("Telegram: %s", out.Description)
+	}
+	return nil
+}

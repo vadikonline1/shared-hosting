@@ -5,6 +5,7 @@
   <a href="#network"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>Rețea</a>
   <a href="#captcha"><svg class="i i-sm"><use href="/static/icons.svg#shield-check"/></svg>Captcha</a>
   {{if .Data.Updates}}<a href="#updates"><svg class="i i-sm"><use href="/static/icons.svg#refresh"/></svg>Actualizări</a>{{end}}
+  <a href="#notify"><svg class="i i-sm"><use href="/static/icons.svg#activity"/></svg>Notificări</a>
   <a href="#apps"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicații</a>
 </nav>
 <div class="stack-lg">
@@ -60,6 +61,25 @@
   <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Log: <code>/var/log/hpanel-update.log</code>. Oprire: <code>systemctl disable --now hpanel-update.timer</code>.</span></p>
   <form method="post" action="/settings/update"><input type="hidden" name="csrf" value="{{.CSRF}}"><button><svg><use href="/static/icons.svg#refresh"/></svg>Verifică acum</button></form>
 </section>{{end}}
+<section class="card" id="notify" data-tab>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Notificări</h2>
+    <p>Mesaje în timp real când un serviciu se oprește sau repornește, discul sau memoria se umplu, serverul e supraîncărcat, un IP e blocat permanent, un backup sau o actualizare eșuează. Se trimit doar schimbările de stare, la e-mailul administratorului și pe Telegram.</p></div>
+    {{if .Data.TGOn}}<span class="badge on">Telegram activ</span>{{else}}<span class="badge">doar e-mail</span>{{end}}</div>
+  <form method="post" action="/settings" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="telegram">
+    <div class="form-grid">
+      <label class="field">Token bot Telegram <span class="hint">de la @BotFather</span><input name="tg_token" class="mono" autocomplete="off" placeholder="{{if .Data.TGToken}}{{.Data.TGToken}} (lasă gol ca să-l păstrezi){{else}}123456789:AA...{{end}}"></label>
+      <label class="field">Chat ID <span class="hint">utilizator, grup (-100…) sau @canal</span><input name="tg_chat" class="mono" value="{{.Data.TGChat}}" placeholder="123456789"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="daily" value="1" {{if .Data.Daily}}checked{{end}}> raport zilnic la ora 9 (încărcare, memorie, disc, servicii)</label>
+    <div class="form-actions">
+      {{if .Data.TGOn}}<button class="ghost" name="remove" value="1">Oprește Telegram</button>{{end}}
+      <button class="ghost" name="test" value="1"><svg><use href="/static/icons.svg#zap"/></svg>Salvează și trimite test</button>
+      <button>Salvează</button>
+    </div>
+  </form>
+  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Chat ID: scrie-i botului un mesaj, apoi deschide <code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code> și copiază <code>chat.id</code>. Pentru un grup, adaugă botul în grup.</span></p>
+</section>
 <section class="card" id="apps" data-tab>
   <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#box"/></svg>Aplicații</h2>{{if .Data.AppsEnabled}}<span class="badge on">Docker rootless</span>{{else}}<span class="badge">indisponibil</span>{{end}}</div>
   <p>{{if .Data.AppsEnabled}}Site-urile Node.js și Docker rulează ca utilizatorul <code>hpapps</code>, fără root.{{else}}Docker nu este configurat pe acest server (reinstalează fără <code>--no-docker</code>).{{end}}</p>
