@@ -117,6 +117,10 @@ func SyncFirewallRules(st *store.Store, path string) error {
 		}
 		rules = append(rules, firewall.Rule{Port: r.Port, Proto: r.Proto, Source: r.Source})
 	}
+	// Local DNS (BIND) answers everyone while it serves zones.
+	if st.LocalDNSCount() > 0 {
+		rules = append(rules, firewall.Rule{Port: 53, Proto: "udp"}, firewall.Rule{Port: 53, Proto: "tcp"})
+	}
 	// Permanently banned addresses (brute force, see package guard).
 	bans, err := st.IPBans(time.Now())
 	if err != nil {

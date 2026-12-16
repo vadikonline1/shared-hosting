@@ -27,6 +27,14 @@
     <input name="public_ip" value="{{.Data.PublicIP}}" placeholder="203.0.113.10" aria-label="IP public" class="mono">
     <button>Salvează</button>
   </form>
+  {{if .Data.DNSOn}}
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#server"/></svg>Servere de nume (DNS local)</h2><p>Numele puse ca NS în zonele servite de BIND pe acest server, pentru site-urile fără Cloudflare. La registrar, creează-le ca „child nameservers” (glue) cu IP-ul public.</p></div></div>
+  <form method="post" action="/settings" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="nameservers">
+    <input name="nameservers" value="{{.Data.Nameservers}}" placeholder="ns1.exemplu.ro, ns2.exemplu.ro" size="44" aria-label="Servere de nume" class="mono">
+    <button>Salvează</button>
+  </form>
+  {{end}}
 </section>
 <section class="card" id="captcha" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Captcha la autentificare</h2><p>Cloudflare Turnstile sau Google reCAPTCHA v2 (căsuța „Nu sunt robot”).</p></div>

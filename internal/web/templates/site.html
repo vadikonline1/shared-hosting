@@ -53,8 +53,8 @@
       </div>
       {{end}}
       <div class="card">
-        <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>DNS</h2>{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{else}}<span class="badge">manual</span>{{end}}</div>
-        <p class="small">{{if $s.CFZone}}{{if $s.CFProxied}}Trafic prin proxy Cloudflare (nor portocaliu).{{else}}Doar DNS (nor gri).{{end}}{{else}}<span class="mute">Înregistrările DNS sunt gestionate la furnizorul tău.</span>{{end}}</p>
+        <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>DNS</h2>{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{else if .Data.DNSLocal}}<span class="badge on">local</span>{{else}}<span class="badge">manual</span>{{end}}</div>
+        <p class="small">{{if $s.CFZone}}{{if $s.CFProxied}}Trafic prin proxy Cloudflare (nor portocaliu).{{else}}Doar DNS (nor gri).{{end}}{{else if .Data.DNSLocal}}Zona e servită de serverul DNS al acestui server (<a href="#dns">înregistrări</a>).{{else}}<span class="mute">Înregistrările DNS sunt gestionate la furnizorul tău{{if .Data.DNSOn}} sau pe <a href="#dns">DNS-ul local</a>{{end}}.</span>{{end}}</p>
         {{if and .Admin .Data.CFReady}}
         <form method="post" action="/sites/{{$s.ID}}/dns" class="row">
           <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -196,6 +196,49 @@
       {{with $g}}{{if .Token}}<label class="check"><input type="checkbox" name="clear_token" value="1"> șterge tokenul salvat</label>{{end}}{{end}}
       <div class="form-actions"><button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button></div>
     </form>
+    {{end}}
+  </div>
+</section>
+
+<section id="dns" data-tab>
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>DNS local</h2>
+      <p>Pentru domeniile care nu folosesc Cloudflare, zona poate fi servită de BIND pe acest server. Panelul ține singur înregistrările site-ului (A/AAAA, alias-uri, e-mail: MX, SPF, DKIM, DMARC); poți adăuga altele.</p></div>
+      {{if .Data.DNSLocal}}<span class="badge on">activ</span>{{end}}</div>
+    {{if $s.CFZone}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Domeniul e în Cloudflare: înregistrările se gestionează acolo.</div></div>{{end}}
+    {{if not .Data.DNSOn}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Serverul DNS (BIND) nu e instalat pe acest server.</div></div>
+    {{else if not .Data.DNSLocal}}
+      {{if .Admin}}<form method="post" action="/sites/{{$s.ID}}/dns/local" class="row"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="1">
+        <button><svg><use href="/static/icons.svg#play"/></svg>Servește DNS-ul de pe acest server</button></form>
+      {{else}}<p class="mute small">Un administrator poate activa DNS-ul local pentru acest domeniu.</p>{{end}}
+    {{else}}
+    <dl class="kv">
+      <dt>Servere de nume</dt><dd>{{range $i, $n := .Data.DNSNS}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}<div class="mute small">Setează-le la registrarul domeniului. Dacă sunt în acest domeniu, registrarul cere și IP-ul lor (glue).</div></dd>
+      <dt>Serial</dt><dd><code>{{.Data.DNSSerial}}</code></dd>
+      <dt>Încărcare în BIND</dt><dd>{{with .Data.DNSZoneStatus}}{{if eq . "ok"}}<span class="badge on">ok</span>{{else}}<span class="badge err">eroare</span> <span class="mute small">{{.}}</span>{{end}}{{else}}<span class="mute">în așteptare</span>{{end}}{{with .Data.DNSError}} <span class="badge err">{{.}}</span>{{end}}</dd>
+    </dl>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Nume</th><th>Tip</th><th>Valoare</th><th>TTL</th><th></th></tr></thead>
+      <tbody>
+      {{range .Data.DNSAuto}}<tr><td><code>{{.Name}}</code></td><td>{{.Type}}</td><td><code class="wrap">{{if .Priority}}{{.Priority}} {{end}}{{.Content}}</code></td><td>{{.TTL}}</td><td><span class="badge">automat</span></td></tr>{{end}}
+      {{range .Data.DNSRecords}}<tr><td><code>{{.Name}}</code></td><td>{{.Type}}</td><td><code class="wrap">{{if .Priority}}{{.Priority}} {{end}}{{.Content}}</code></td><td>{{.TTL}}</td><td class="actions">
+        <form method="post" action="/sites/{{$s.ID}}/dns/records/{{.ID}}/delete" class="inline" data-confirm="Ștergi înregistrarea {{.Type}} {{.Name}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></button></form></td></tr>{{end}}
+      </tbody>
+    </table></div>
+    <div class="card-foot stack">
+      <form method="post" action="/sites/{{$s.ID}}/dns/records" class="row">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input name="name" placeholder="@ sau www" size="14" aria-label="Nume" class="mono">
+        <select name="type" aria-label="Tip">{{range .Data.DNSTypes}}<option>{{.}}</option>{{end}}</select>
+        <input name="content" placeholder="valoare" size="32" required aria-label="Valoare" class="mono">
+        <input name="priority" type="number" min="0" max="65535" placeholder="prioritate" size="6" aria-label="Prioritate (MX, SRV)">
+        <input name="ttl" type="number" min="60" max="86400" value="3600" size="6" aria-label="TTL">
+        <button><svg><use href="/static/icons.svg#plus"/></svg>Adaugă</button>
+      </form>
+      <p class="mute small">Exemple: TXT <code>google-site-verification=…</code>; CAA <code>0 issue "letsencrypt.org"</code>; SRV <code>greutate port țintă</code> cu prioritatea separat.</p>
+      {{if .Admin}}<form method="post" action="/sites/{{$s.ID}}/dns/local" class="inline" data-confirm="Oprești DNS-ul local pentru {{$s.Domain}}? Înregistrările adăugate manual se șterg."><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="0">
+        <button class="danger-ghost sm"><svg><use href="/static/icons.svg#stop"/></svg>Oprește DNS-ul local</button></form>{{end}}
+    </div>
     {{end}}
   </div>
 </section>

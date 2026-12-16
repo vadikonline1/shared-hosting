@@ -95,5 +95,9 @@ func (m *Manager) SetSPFIncludes(siteID int64, raw string) error {
 	if SPFLookups(incs) > SPFMaxLookups {
 		return ErrSPFTooMany
 	}
-	return m.Store.SetSiteSPF(siteID, strings.Join(incs, " "))
+	if err := m.Store.SetSiteSPF(siteID, strings.Join(incs, " ")); err != nil {
+		return err
+	}
+	m.syncLocalDNSLogged()
+	return nil
 }

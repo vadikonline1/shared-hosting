@@ -26,7 +26,7 @@ type Service struct {
 	Unit, Name, Desc string
 	// NoStop: only restart (the panel itself is served through it).
 	NoStop bool
-	// Need: "apps", "mail" or "postgres" when the service is only needed by sites of
+	// Need: "apps", "mail", "postgres" or "dns" when the service is only needed by sites of
 	// that kind; such services are stopped automatically when unused.
 	Need string
 }
@@ -40,6 +40,7 @@ var Known = []Service{
 	{Unit: "dovecot", Name: "Dovecot (IMAP/POP3)", Desc: "căsuțele de e-mail", Need: "mail"},
 	{Unit: "rspamd", Name: "Rspamd", Desc: "filtrul antispam", Need: "mail"},
 	{Unit: "postgresql", Name: "PostgreSQL", Desc: "bazele de date PostgreSQL ale site-urilor", Need: "postgres"},
+	{Unit: "named", Name: "BIND (DNS)", Desc: "zonele DNS ale domeniilor fără Cloudflare", Need: "dns"},
 	{Unit: "redis-server", Name: "Redis", Desc: "cache"},
 	{Unit: "redis", Name: "Redis", Desc: "cache"},
 	{Unit: "valkey", Name: "Valkey", Desc: "cache"},

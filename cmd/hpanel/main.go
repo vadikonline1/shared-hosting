@@ -46,6 +46,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/config"
 	"github.com/vadikonline1/shared-hosting/internal/cron"
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
+	"github.com/vadikonline1/shared-hosting/internal/dnszone"
 	"github.com/vadikonline1/shared-hosting/internal/docker"
 	"github.com/vadikonline1/shared-hosting/internal/firewall"
 	"github.com/vadikonline1/shared-hosting/internal/guard"
@@ -86,6 +87,12 @@ func main() {
 		if err := services.Apply("/var/lib/hpanel/run/services", filepath.Join(stateDir, "services.json"), "systemctl"); err != nil {
 			log.Fatal(err)
 		}
+		return
+	}
+	if flag.Arg(0) == "dns-apply" {
+		// Root, from hpanel-dns-apply.service only: copies the zones the
+		// panel wrote into BIND's directory after named-checkzone.
+		dnsApply()
 		return
 	}
 	if os.Geteuid() == 0 {
@@ -227,6 +234,9 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 			TmpDir: filepath.Join(cfg.DataDir, "backup-tmp"),
 			Notify: hub.Notify,
 		}
+	}
+	if cfg.DNS.Dir != "" {
+		m.LocalDNS = &dnszone.Writer{Dir: cfg.DNS.Dir, Trigger: filepath.Join(cfg.DataDir, "run", "dns-reload")}
 	}
 	if cfg.Postgres.DSN != "" {
 		if pg, err := dbm.OpenPostgres(cfg.Postgres.DSN); err == nil {
@@ -379,6 +389,17 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	} else if err := web.SyncFirewallRules(m.Store, srv.FirewallRules); err != nil {
 		log.Printf("firewall la pornire: %v", err)
 	}
+	if m.LocalDNS != nil {
+		srv.DNSStatus = filepath.Join(stateDir, "dns.json")
+		m.OnDNSPorts = func() {
+			if err := web.SyncFirewall(m.Store, srv.FirewallRules, srv.FirewallTrigger); err != nil {
+				log.Printf("firewall după DNS: %v", err)
+			}
+		}
+		if err := m.SyncLocalDNS(); err != nil {
+			log.Printf("DNS local: %v", err)
+		}
+	}
 	h, err := srv.Handler()
 	must(err)
 	hs := &http.Server{
@@ -431,6 +452,30 @@ func firewallApply(args []string) {
 		log.Fatal(err)
 	}
 	log.Printf("firewall aplicat: %d reguli", len(rules))
+}
+
+// dnsApply loads the panel's zones into BIND (root). BIND's directory and
+// group depend on the distribution: /etc/bind (Debian, AppArmor allows it)
+// or /var/named (RHEL, SELinux type named_zone_t).
+func dnsApply() {
+	if os.Geteuid() != 0 {
+		log.Fatal("dns-apply rulează doar ca root (hpanel-dns-apply.service)")
+	}
+	dst, group := "/var/named/hpanel", "named"
+	if dirExists("/etc/bind") {
+		dst, group = "/etc/bind/hpanel", "bind"
+	}
+	ck, conf, reload := dnszone.Commands()
+	a := &dnszone.Applier{
+		Src: "/var/lib/hpanel/dns", Dst: dst, Gid: groupID(group),
+		Status: filepath.Join(stateDir, "dns.json"), StatusGid: groupID("hpanel"),
+		CheckZone: ck, CheckConf: conf, Reload: reload,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	if err := a.Apply(ctx); err != nil {
+		log.Fatal(err)
+	}
 }
 
 func dirExists(p string) bool {

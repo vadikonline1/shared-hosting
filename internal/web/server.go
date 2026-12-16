@@ -53,6 +53,8 @@ type Server struct {
 	// writes and Trigger the one hpanel-firewall-apply.path watches; Status
 	// root's result. Empty FirewallRules: the firewall page is hidden.
 	FirewallBase, FirewallRules, FirewallTrigger, FirewallStatus string
+	// DNSStatus is root's result of loading the local DNS zones.
+	DNSStatus string
 	// SysInfo reads the server's resources for the dashboard (the real
 	// /proc and / when nil).
 	SysInfo func() sysinfo.Info
@@ -172,6 +174,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/app", s.appUpdate)
 	authed.HandleFunc("POST /sites/{id}/app/{action}", s.appAction)
 	authed.HandleFunc("POST /sites/{id}/dns", adminOnly(s.siteDNS))
+	authed.HandleFunc("POST /sites/{id}/dns/local", adminOnly(s.dnsLocal))
+	authed.HandleFunc("POST /sites/{id}/dns/records", s.dnsAdd)
+	authed.HandleFunc("POST /sites/{id}/dns/records/{rec}/delete", s.dnsDelete)
 	authed.HandleFunc("GET /sites/{id}/logs", s.logs)
 	authed.HandleFunc("POST /sites/{id}/cron", s.cronAdd)
 	authed.HandleFunc("POST /sites/{id}/cron/{job}/{op}", s.cronOp)

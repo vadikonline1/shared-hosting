@@ -20,7 +20,7 @@ import (
 // Services the panel depends on; only those installed and enabled are
 // watched. Reading their state needs no privileges.
 var DefaultServices = []string{
-	"lsws", "mariadb", "postgresql", "exim4", "exim", "dovecot", "rspamd", "redis-server", "redis", "valkey",
+	"lsws", "mariadb", "postgresql", "named", "exim4", "exim", "dovecot", "rspamd", "redis-server", "redis", "valkey",
 	"hpapps-docker", "hpanel-cron", "hpanel-ols-reload.path", "hpanel-firewall-apply.path",
 	"clamav-daemon", "clamd@scan",
 }
