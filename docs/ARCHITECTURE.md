@@ -207,6 +207,12 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Certificatul pentru IMAP/SMTP e cel al hostname-ului panelului (copiat după emitere și la fiecare reînnoire). Programele de e-mail se conectează la `<hostname>`, iar MX-ul domeniilor indică tot spre el.
 - Configurațiile sunt în `install/mail/` (o variantă Dovecot pentru 2.3 și una pentru 2.4) și se aplică prin `install/mail/setup-mail.sh`, care le validează (`exim -bV`, `doveconf`) înainte să le activeze. Cu `--no-mail`, Exim rămâne doar SMTP local, ca în etapa 1.
 
+## Programarea backup-urilor
+
+- Fiecare destinație are o programare: zilnic (păstrează 3), luni/miercuri/vineri sau marți/joi/sâmbătă (păstrează 5), săptămânal duminica (implicit, păstrează 7). Numărul de copii se poate schimba; ora rulării e comună.
+- Destinația „În site” scrie arhive `.tar.gz` (fișiere în `files/`, dump-uri în `databases/`) în `backup/` al fiecărui site, ca proprietarul să le poată descărca. Restaurarea le despachetează în `restore-<dată>/`.
+- Disc aproape plin (sub 10% sau sub 2 GB liberi) la o destinație locală sau în site: se șterg întâi copiile cele mai vechi, până la una; dacă backup-ul eșuează cu „no space left”, se păstrează doar ultima copie și se reîncearcă. Se trimite notificare.
+
 ## Încărcări și antivirus
 
 - Directoarele unui site: `public_html/`, `tmp/`, `logs/`, `backup/` (plus `app/`, `data/` la aplicații). În rădăcina site-ului nu se pot încărca sau crea fișiere (nici din panel, nici prin SFTP).

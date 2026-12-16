@@ -40,7 +40,10 @@ type Backups struct {
 }
 
 // Excluded from site backups: rebuildable or transient data.
-var backupExcludes = []string{"tmp", "logs", "restore-*", "node_modules"}
+var backupExcludes = []string{"tmp", "logs", "backup", "restore-*", "node_modules"}
+
+// Below this much free space (or 10%) old copies are deleted before a run.
+const backupMinFree = 2 << 30
 
 func toTarget(t *store.BackupTarget) (*backup.Target, error) {
 	var c backup.Config
@@ -48,13 +51,14 @@ func toTarget(t *store.BackupTarget) (*backup.Target, error) {
 		return nil, err
 	}
 	return &backup.Target{Kind: t.Kind, Config: c, Password: t.Password,
-		KeepDaily: t.KeepDaily, KeepWeekly: t.KeepWeekly, KeepMonthly: t.KeepMonthly}, nil
+		KeepDaily: t.KeepDaily, KeepWeekly: t.KeepWeekly, KeepMonthly: t.KeepMonthly,
+		Schedule: t.Schedule, KeepLast: t.KeepLast}, nil
 }
 
 // AddBackupTarget validates, initialises the restic repository and saves.
 // The generated repository password is returned so the admin can store it
 // outside the server: without it the backups cannot be read.
-func (m *Manager) AddBackupTarget(ctx context.Context, name, kind string, c backup.Config, daily, weekly, monthly int) (string, error) {
+func (m *Manager) AddBackupTarget(ctx context.Context, name, kind string, c backup.Config, schedule string, keep int) (string, error) {
 	if m.Backups == nil {
 		return "", errors.New("backup-ul nu e configurat")
 	}
@@ -62,19 +66,30 @@ func (m *Manager) AddBackupTarget(ctx context.Context, name, kind string, c back
 	if name == "" || len(name) > 40 {
 		return "", errors.New("numele destinației e obligatoriu (max 40 caractere)")
 	}
+	if schedule == "" {
+		schedule = "weekly"
+	}
+	if keep <= 0 {
+		keep = backup.DefaultKeep(schedule)
+	}
 	pw := auth.RandomToken(24)
-	t := &backup.Target{Kind: kind, Config: c, Password: pw, KeepDaily: daily, KeepWeekly: weekly, KeepMonthly: monthly}
+	if kind == "site" {
+		pw = ""
+	}
+	t := &backup.Target{Kind: kind, Config: c, Password: pw, Schedule: schedule, KeepLast: keep}
 	if err := t.Validate(); err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	if err := m.Backups.Runner.Init(ctx, t); err != nil {
-		return "", err
+	if kind != "site" {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		if err := m.Backups.Runner.Init(ctx, t); err != nil {
+			return "", err
+		}
 	}
 	cfg, _ := json.Marshal(t.Config)
 	err := m.Store.CreateBackupTarget(&store.BackupTarget{Name: name, Kind: kind, Config: string(cfg), Password: pw,
-		KeepDaily: daily, KeepWeekly: weekly, KeepMonthly: monthly, Enabled: true})
+		Schedule: schedule, KeepLast: keep, Enabled: true})
 	return pw, err
 }
 
@@ -103,11 +118,6 @@ func (m *Manager) backupSite(ctx context.Context, tgt *store.BackupTarget, site 
 	if err != nil {
 		return "", err
 	}
-	// Re-check the repository each run: a local directory can be wiped or a
-	// bucket recreated; init is a no-op when the repository exists.
-	if err := b.Runner.Init(ctx, t); err != nil {
-		return "", err
-	}
 	dumpDir := filepath.Join(b.TmpDir, site.Domain, "databases")
 	if err := os.RemoveAll(filepath.Dir(dumpDir)); err != nil {
 		return "", err
@@ -125,7 +135,20 @@ func (m *Manager) backupSite(ctx context.Context, tgt *store.BackupTarget, site 
 			return "", err
 		}
 	}
-	snap, err := b.Runner.Backup(ctx, t, site.Domain, []string{m.OLS.SiteRoot(site.Domain), dumpDir}, backupExcludes)
+	if t.Kind == "site" {
+		return m.archiveSite(t, site, dumpDir)
+	}
+	// Re-check the repository each run: a local directory can be wiped or a
+	// bucket recreated; init is a no-op when the repository exists.
+	if err := b.Runner.Init(ctx, t); err != nil {
+		return "", err
+	}
+	m.freeSpace(ctx, tgt, t, []string{site.Domain})
+	paths := []string{m.OLS.SiteRoot(site.Domain), dumpDir}
+	snap, err := b.Runner.Backup(ctx, t, site.Domain, paths, backupExcludes)
+	if err != nil && strings.Contains(err.Error(), "no space left") && m.reclaimAll(ctx, tgt, t) {
+		snap, err = b.Runner.Backup(ctx, t, site.Domain, paths, backupExcludes)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -135,9 +158,97 @@ func (m *Manager) backupSite(ctx context.Context, tgt *store.BackupTarget, site 
 	return snap, nil
 }
 
+// siteBackupDir is <site>/backup, where "site" targets keep their archives.
+func (m *Manager) siteBackupDir(site *store.Site) string {
+	return filepath.Join(m.OLS.SiteRoot(site.Domain), "backup")
+}
+
+// archiveSite writes <site>/backup/<domain>-<time>.tar.gz (files/ and
+// databases/) and keeps the newest KeepLast archives.
+func (m *Manager) archiveSite(t *backup.Target, site *store.Site, dumpDir string) (string, error) {
+	dir := m.siteBackupDir(site)
+	if err := os.MkdirAll(dir, 0o770); err != nil {
+		return "", err
+	}
+	keep := t.KeepLast
+	if keep <= 0 {
+		keep = 3
+	}
+	pruned := 0
+	// Disk almost full: drop the oldest archives first, down to one.
+	for k := keep - 1; k >= 1 && backup.DiskLow(dir, backupMinFree); k-- {
+		n, _ := backup.PruneArchives(dir, k)
+		pruned += n
+	}
+	name := backup.ArchiveName(site.Domain, time.Now())
+	err := backup.WriteArchive(filepath.Join(dir, name), m.OLS.SiteRoot(site.Domain), backupExcludes, dumpDir)
+	if err != nil && strings.Contains(err.Error(), "no space left") {
+		n, _ := backup.PruneArchives(dir, 1)
+		pruned += n
+		err = backup.WriteArchive(filepath.Join(dir, name), m.OLS.SiteRoot(site.Domain), backupExcludes, dumpDir)
+	}
+	if pruned > 0 {
+		m.backupNotify("Backup: spațiu puțin pe disc", fmt.Sprintf("Au fost șterse %d arhive vechi din %s ca să încapă backup-ul nou.", pruned, dir))
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err := backup.PruneArchives(dir, keep); err != nil {
+		return name, err
+	}
+	return name, nil
+}
+
+func (m *Manager) backupNotify(subject, body string) {
+	if m.Backups != nil && m.Backups.Notify != nil {
+		m.Backups.Notify(subject, body)
+	}
+}
+
+// freeSpace: with a local repository on an almost full disk, keep fewer
+// copies of the given sites (never fewer than one) until there is room.
+func (m *Manager) freeSpace(ctx context.Context, tgt *store.BackupTarget, t *backup.Target, domains []string) {
+	if t.Kind != "local" || !backup.DiskLow(t.Config.Path, backupMinFree) {
+		return
+	}
+	keep := t.KeepLast
+	if keep <= 0 {
+		keep = t.KeepDaily + t.KeepWeekly + t.KeepMonthly
+	}
+	for k := keep - 1; k >= 1 && backup.DiskLow(t.Config.Path, backupMinFree); k-- {
+		for _, d := range domains {
+			_ = m.Backups.Runner.ForgetKeep(ctx, t, d, k)
+		}
+	}
+	m.backupNotify("Backup: spațiu puțin pe disc", fmt.Sprintf("Destinația %s (%s) era aproape plină: au fost șterse copiile cele mai vechi.", tgt.Name, t.Config.Path))
+}
+
+// reclaimAll keeps only the newest copy of every site; used after a run
+// failed for lack of space. Reports whether anything was tried.
+func (m *Manager) reclaimAll(ctx context.Context, tgt *store.BackupTarget, t *backup.Target) bool {
+	if t.Kind != "local" {
+		return false
+	}
+	all, err := m.Store.Sites()
+	if err != nil {
+		return false
+	}
+	for _, s := range all {
+		_ = m.Backups.Runner.ForgetKeep(ctx, t, s.Domain, 1)
+	}
+	m.backupNotify("Backup: disc plin", fmt.Sprintf("Destinația %s s-a umplut: s-a păstrat doar ultima copie a fiecărui site.", tgt.Name))
+	return true
+}
+
 // RunBackups backs up every site to every enabled target (or one target
 // when targetID != 0). Runs never overlap.
 func (m *Manager) RunBackups(ctx context.Context, targetID int64) error {
+	return m.runBackups(ctx, targetID, time.Time{})
+}
+
+// runBackups: with a non-zero day, only the targets whose schedule is due
+// that day run.
+func (m *Manager) runBackups(ctx context.Context, targetID int64, day time.Time) error {
 	if m.Backups == nil {
 		return errors.New("backup-ul nu e configurat")
 	}
@@ -157,6 +268,9 @@ func (m *Manager) RunBackups(ctx context.Context, targetID int64) error {
 	for i := range targets {
 		t := &targets[i]
 		if (targetID != 0 && t.ID != targetID) || (targetID == 0 && !t.Enabled) {
+			continue
+		}
+		if !day.IsZero() && !backup.Due(t.Schedule, day.Weekday()) {
 			continue
 		}
 		for j := range all {
@@ -189,7 +303,7 @@ func (m *Manager) BackupScheduler(ctx context.Context) {
 			continue
 		}
 		go func() {
-			if err := m.RunBackups(ctx, 0); err != nil {
+			if err := m.runBackups(ctx, 0, next); err != nil {
 				log.Printf("backup programat: %v", err)
 			}
 		}()
@@ -204,6 +318,9 @@ func (m *Manager) Snapshots(ctx context.Context, targetID int64, site *store.Sit
 	t, err := toTarget(tgt)
 	if err != nil {
 		return nil, err
+	}
+	if t.Kind == "site" {
+		return backup.Archives(m.siteBackupDir(site))
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -222,7 +339,7 @@ func (m *Manager) RestoreSnapshot(ctx context.Context, targetID int64, site *sto
 	if err != nil {
 		return "", err
 	}
-	if !backup.ValidSnapshot(snapshot) {
+	if t.Kind == "site" && !backup.ValidArchive(snapshot) || t.Kind != "site" && !backup.ValidSnapshot(snapshot) {
 		return "", errors.New("snapshot invalid")
 	}
 	base := "restore-" + time.Now().Format("20060102-150405")
@@ -239,6 +356,18 @@ func (m *Manager) RestoreSnapshot(ctx context.Context, targetID int64, site *sto
 	}
 	if err != nil {
 		return "", err
+	}
+	if t.Kind == "site" {
+		fm, err := files.Open(m.OLS.SiteRoot(site.Domain))
+		if err != nil {
+			return "", err
+		}
+		defer fm.Close()
+		if _, err := fm.Extract("backup/"+snapshot, rel); err != nil {
+			os.RemoveAll(dir)
+			return "", err
+		}
+		return rel, nil
 	}
 	if err := m.Backups.Runner.Restore(ctx, t, snapshot, dir); err != nil {
 		os.RemoveAll(dir)

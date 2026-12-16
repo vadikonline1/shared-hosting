@@ -93,6 +93,7 @@ func (s *Server) backupsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "backups", "Backup", map[string]any{
 		"Enabled": s.Sites.Backups != nil, "Targets": targets, "Runs": runs, "Hour": hour,
+		"Schedules": backup.Schedules,
 	}, "", "")
 }
 
@@ -113,9 +114,13 @@ func (s *Server) backupTargetAdd(w http.ResponseWriter, r *http.Request) {
 		Token: strings.TrimSpace(r.FormValue("token")),
 	}
 	pw, err := s.Sites.AddBackupTarget(r.Context(), r.FormValue("name"), r.FormValue("kind"), c,
-		atoi(r.FormValue("keep_daily"), 7), atoi(r.FormValue("keep_weekly"), 4), atoi(r.FormValue("keep_monthly"), 6))
+		r.FormValue("schedule"), atoi(r.FormValue("keep"), 0))
 	if err != nil {
 		back(w, r, "/backups", err, "")
+		return
+	}
+	if pw == "" {
+		back(w, r, "/backups", nil, "Destinație adăugată: arhivele se scriu în backup/ al fiecărui site.")
 		return
 	}
 	back(w, r, "/backups", nil, "Destinație adăugată. Parola depozitului restic: "+pw+
@@ -140,6 +145,16 @@ func (s *Server) backupTargetOp(w http.ResponseWriter, r *http.Request) {
 			}
 		}()
 		msg = "Backup pornit în fundal; rezultatul apare în lista de rulări."
+	case "schedule":
+		sch, keep := r.FormValue("schedule"), atoi(r.FormValue("keep"), 0)
+		if keep <= 0 {
+			keep = backup.DefaultKeep(sch)
+		}
+		t := backup.Target{Kind: "site", Schedule: sch, KeepLast: keep}
+		if err = t.Validate(); err == nil {
+			err = s.Store.SetBackupTargetSchedule(id, sch, keep)
+		}
+		msg = "Programare actualizată"
 	case "enable", "disable":
 		err = s.Store.SetBackupTargetEnabled(id, r.PathValue("op") == "enable")
 		msg = "Destinație actualizată"

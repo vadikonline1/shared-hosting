@@ -223,6 +223,13 @@ func migrate(db *sql.DB) error {
 	}); err != nil {
 		return err
 	}
+	// Older targets ran every day: they stay "daily" with their old policy.
+	if err := addColumns(db, "backup_targets", map[string]string{
+		"schedule":  "TEXT NOT NULL DEFAULT 'daily'",
+		"keep_last": "INTEGER NOT NULL DEFAULT 0",
+	}); err != nil {
+		return err
+	}
 	return addColumns(db, "admins", map[string]string{
 		"role":         "TEXT NOT NULL DEFAULT 'admin'",
 		"totp_secret":  "TEXT NOT NULL DEFAULT ''",

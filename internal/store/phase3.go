@@ -136,19 +136,21 @@ type BackupTarget struct {
 	KeepWeekly  int
 	KeepMonthly int
 	Enabled     bool
+	Schedule    string // daily, odd, even, weekly
+	KeepLast    int    // > 0: keep that many newest copies
 }
 
-const targetCols = `id, name, kind, config, password, keep_daily, keep_weekly, keep_monthly, enabled`
+const targetCols = `id, name, kind, config, password, keep_daily, keep_weekly, keep_monthly, enabled, schedule, keep_last`
 
 func scanTarget(r scanner) (*BackupTarget, error) {
 	var t BackupTarget
-	err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Config, &t.Password, &t.KeepDaily, &t.KeepWeekly, &t.KeepMonthly, &t.Enabled)
+	err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Config, &t.Password, &t.KeepDaily, &t.KeepWeekly, &t.KeepMonthly, &t.Enabled, &t.Schedule, &t.KeepLast)
 	return &t, err
 }
 
 func (s *Store) CreateBackupTarget(t *BackupTarget) error {
-	res, err := s.db.Exec(`INSERT INTO backup_targets(name, kind, config, password, keep_daily, keep_weekly, keep_monthly, enabled) VALUES(?,?,?,?,?,?,?,?)`,
-		t.Name, t.Kind, t.Config, t.Password, t.KeepDaily, t.KeepWeekly, t.KeepMonthly, t.Enabled)
+	res, err := s.db.Exec(`INSERT INTO backup_targets(name, kind, config, password, keep_daily, keep_weekly, keep_monthly, enabled, schedule, keep_last) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		t.Name, t.Kind, t.Config, t.Password, t.KeepDaily, t.KeepWeekly, t.KeepMonthly, t.Enabled, t.Schedule, t.KeepLast)
 	if err != nil {
 		return err
 	}
@@ -183,6 +185,10 @@ func (s *Store) BackupTarget(id int64) (*BackupTarget, error) {
 
 func (s *Store) SetBackupTargetEnabled(id int64, on bool) error {
 	return affected(s.db.Exec(`UPDATE backup_targets SET enabled=? WHERE id=?`, on, id))
+}
+
+func (s *Store) SetBackupTargetSchedule(id int64, schedule string, keep int) error {
+	return affected(s.db.Exec(`UPDATE backup_targets SET schedule=?, keep_last=? WHERE id=?`, schedule, keep, id))
 }
 
 func (s *Store) DeleteBackupTarget(id int64) error {

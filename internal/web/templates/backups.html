@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="page-head">
-  <div><h1>Backup</h1><p>Depozite restic criptate. Pentru fiecare site se salvează fișierele (fără <code>tmp</code>, <code>logs</code>, <code>node_modules</code>) și un dump al fiecărei baze de date.</p></div>
+  <div><h1>Backup</h1><p>Depozite restic criptate sau arhive în <code>backup/</code> al fiecărui site. Se salvează fișierele (fără <code>tmp</code>, <code>logs</code>, <code>backup</code>, <code>node_modules</code>) și un dump al fiecărei baze de date.</p></div>
   <div class="actions"><button type="button" data-open="new-target"><svg><use href="/static/icons.svg#plus"/></svg>Destinație nouă</button></div>
 </div>
 {{if not .Data.Enabled}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>restic nu e instalat pe server; backup-ul e dezactivat.</div></div>{{end}}
@@ -9,7 +9,7 @@
   <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#hard-drive"/></svg>Destinații</h2>
     <form method="post" action="/backups/schedule" class="inline-form">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label for="bk-hour" class="mute small">Zilnic la ora</label>
+      <label for="bk-hour" class="mute small">Ora rulării</label>
       <input id="bk-hour" name="hour" value="{{.Data.Hour}}" size="4" title="0–23, ora serverului; off dezactivează">
       <button class="ghost sm">Salvează</button>
     </form></div>
@@ -18,14 +18,19 @@
     <tbody>
     {{range .Data.Targets}}
     <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#{{if eq .Kind "local"}}hard-drive{{else}}cloud{{end}}"/></svg>{{.Name}}</span></td>
-      <td><span class="tag">{{if eq .Kind "local"}}local{{else if eq .Kind "s3"}}S3{{else}}Google Drive{{end}}</span></td>
-      <td class="mute small hide-sm">{{.KeepDaily}} zilnice · {{.KeepWeekly}} săpt. · {{.KeepMonthly}} lunare</td>
+      <td><span class="tag">{{if eq .Kind "local"}}local{{else if eq .Kind "site"}}în site (backup/){{else if eq .Kind "s3"}}S3{{else}}Google Drive{{end}}</span></td>
+      <td class="mute small hide-sm">{{schedName .Schedule}} · {{if .KeepLast}}ultimele {{.KeepLast}}{{else}}{{.KeepDaily}} zilnice · {{.KeepWeekly}} săpt. · {{.KeepMonthly}} lunare{{end}}</td>
       <td>{{if .Enabled}}<span class="badge on">activă</span>{{else}}<span class="badge">oprită</span>{{end}}</td>
       <td class="actions">
         <form method="post" action="/backups/targets/{{.ID}}/run" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#play"/></svg>Rulează acum</button></form>
         <form method="post" action="/backups/targets/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm">{{if .Enabled}}Oprește{{else}}Pornește{{end}}</button></form>
-        <details class="more"><summary class="btn ghost sm icon" aria-label="Parola depozitului" title="Parola depozitului restic"><svg><use href="/static/icons.svg#key"/></svg></summary>
-          <div class="pop"><p class="section-title">Parola depozitului restic</p><p class="secret">{{.Password}}</p><p class="mute small">Păstreaz-o în siguranță: fără ea backup-ul nu poate fi restaurat de pe alt server.</p></div></details>
+        <details class="more"><summary class="btn ghost sm icon" aria-label="Programare" title="Programare și păstrare"><svg><use href="/static/icons.svg#clock"/></svg></summary>
+          <div class="pop"><form method="post" action="/backups/targets/{{.ID}}/schedule" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <label class="field">Programare<select name="schedule">{{$cur := .Schedule}}{{range $.Data.Schedules}}<option value="{{.Key}}"{{if eq .Key $cur}} selected{{end}}>{{.Name}} (implicit {{.Keep}})</option>{{end}}</select></label>
+            <label class="field">Copii păstrate<input name="keep" value="{{.KeepLast}}" inputmode="numeric" size="4"></label>
+            <button class="sm">Salvează</button></form></div></details>
+        {{if .Password}}<details class="more"><summary class="btn ghost sm icon" aria-label="Parola depozitului" title="Parola depozitului restic"><svg><use href="/static/icons.svg#key"/></svg></summary>
+          <div class="pop"><p class="section-title">Parola depozitului restic</p><p class="secret">{{.Password}}</p><p class="mute small">Păstreaz-o în siguranță: fără ea backup-ul nu poate fi restaurat de pe alt server.</p></div></details>{{end}}
         <form method="post" action="/backups/targets/{{.ID}}/delete" class="inline" data-confirm="Scoți destinația {{.Name}}? Datele din depozit rămân acolo."><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Scoate" title="Scoate"><svg><use href="/static/icons.svg#trash"/></svg></button></form>
       </td></tr>
     {{else}}<tr><td colspan="5" class="empty"><div class="empty-state"><span class="stat-icon"><svg class="i i-lg"><use href="/static/icons.svg#archive"/></svg></span><h3>Nicio destinație</h3><p>Adaugă un director local, un bucket S3 sau Google Drive.</p><button type="button" data-open="new-target"><svg><use href="/static/icons.svg#plus"/></svg>Destinație nouă</button></div></td></tr>{{end}}
@@ -55,6 +60,7 @@
       <div class="field"><span>Tip</span>
         <div class="kinds" role="radiogroup" aria-label="Tip destinație">
           <label><input type="radio" name="kind" value="local" checked><svg class="i"><use href="/static/icons.svg#hard-drive"/></svg>Local<small>director pe server</small></label>
+          <label><input type="radio" name="kind" value="site"><svg class="i"><use href="/static/icons.svg#folder"/></svg>În site<small>arhive .tar.gz în backup/</small></label>
           <label><input type="radio" name="kind" value="s3"><svg class="i"><use href="/static/icons.svg#cloud"/></svg>S3<small>AWS, B2, Wasabi, R2, MinIO</small></label>
           <label><input type="radio" name="kind" value="gdrive"><svg class="i"><use href="/static/icons.svg#cloud"/></svg>Google Drive<small>prin rclone</small></label>
         </div></div>
@@ -73,10 +79,10 @@
           <span class="hint">Rulează pe calculatorul tău <code>rclone authorize "drive"</code> și lipește aici JSON-ul afișat.</span></label>
       </div>
       <div class="form-grid">
-        <label class="field">Zilnice<input name="keep_daily" value="7" inputmode="numeric"></label>
-        <label class="field">Săptămânale<input name="keep_weekly" value="4" inputmode="numeric"></label>
-        <label class="field">Lunare<input name="keep_monthly" value="6" inputmode="numeric"></label>
+        <label class="field">Programare<select name="schedule">{{range .Data.Schedules}}<option value="{{.Key}}"{{if eq .Key "weekly"}} selected{{end}}>{{.Name}} (păstrează {{.Keep}})</option>{{end}}</select></label>
+        <label class="field">Copii păstrate <span class="hint">gol = implicit</span><input name="keep" inputmode="numeric"></label>
       </div>
+      <p class="mute small">Dacă discul destinației (sau al site-ului) are sub 10% sau sub 2 GB liberi, se șterg întâi copiile cele mai vechi; ultima copie rămâne mereu.</p>
     </div>
     <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#plus"/></svg>Adaugă și inițializează</button></div>
   </form>
