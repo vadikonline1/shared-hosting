@@ -110,7 +110,11 @@ func SyncFirewallRules(st *store.Store, path string) error {
 		return err
 	}
 	rules := make([]firewall.Rule, 0, len(list))
+	now := time.Now()
 	for _, r := range list {
+		if !r.Expires.IsZero() && !r.Expires.After(now) {
+			continue
+		}
 		rules = append(rules, firewall.Rule{Port: r.Port, Proto: r.Proto, Source: r.Source})
 	}
 	// Permanently banned addresses (brute force, see package guard).
@@ -149,7 +153,8 @@ func FirewallAllows(st *store.Store, ip netip.Addr) bool {
 		return false
 	}
 	for _, r := range list {
-		if r.Source == "" {
+		// Temporary rules (given to others for a while) are no exemption.
+		if r.Source == "" || !r.Expires.IsZero() {
 			continue
 		}
 		if p, err := netip.ParsePrefix(r.Source); err == nil && p.Contains(ip) {

@@ -350,6 +350,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		FirewallTrigger: filepath.Join(cfg.DataDir, "run", "firewall-apply"),
 		FirewallStatus:  filepath.Join(stateDir, "firewall-status"),
 	}
+	go srv.ExpireLoop(ctx)
 	if _, err := os.Stat(srv.FirewallBase); err != nil {
 		srv.FirewallRules = "" // no managed firewall (--firewall none or dev)
 	} else if err := web.SyncFirewallRules(m.Store, srv.FirewallRules); err != nil {

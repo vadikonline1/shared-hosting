@@ -200,6 +200,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	sftpUsers, _ := s.Store.SFTPUsers(site.ID)
 	data := map[string]any{
 		"Cron": jobs, "SFTP": sftpUsers, "SFTPListen": s.SFTPListen, "PanelHost": s.PanelHost,
+		"TempDurations": sites.TempSFTPDurations, "FirewallOn": s.FirewallRules != "", "MyIP": clientIP(r),
 		"Site": site, "DBs": dbs, "Root": s.Sites.OLS.SiteRoot(site.Domain),
 		"State": state, "StateErr": stateErr, "CFReady": s.Store.Setting(sites.SettingCFToken) != "",
 		"PHPVersions": s.Sites.PHPVersions(), "DisableHardened": sites.DisableFunctionsHardened,

@@ -2,12 +2,14 @@ package web
 
 import (
 	"encoding/json"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/firewall"
 )
@@ -72,3 +74,50 @@ func TestFirewallRules(t *testing.T) {
 	}
 }
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestTemporarySFTP(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	e.post("/sites", url.Values{"domain": {"blog.ro"}, "kind": {"php"}})
+	// Without a managed firewall: account only, an IP is refused.
+	if _, body := e.post("/sites/1/sftp-temp", url.Values{"ttl": {"1h"}, "ip": {"203.0.113.9"}}); !strings.Contains(body, "nu e gestionat") {
+		t.Fatal("ip accepted without firewall")
+	}
+	if _, body := e.post("/sites/1/sftp-temp", url.Values{"ttl": {"10y"}}); !strings.Contains(body, "durată invalidă") {
+		t.Fatal("bad ttl")
+	}
+	d := t.TempDir()
+	e.srv.FirewallBase = filepath.Join(d, "firewall.json")
+	e.srv.FirewallRules = filepath.Join(d, "rules.json")
+	e.srv.FirewallTrigger = filepath.Join(d, "apply")
+	os.WriteFile(e.srv.FirewallBase, []byte(`{"backend":"nftables","public_tcp":[80,443],"ssh_port":22,"sftp_port":2222}`), 0o644)
+	if _, body := e.post("/sites/1/sftp-temp", url.Values{"ttl": {"4h"}, "ip": {"0.0.0.0/0"}}); strings.Contains(body, "Cont SFTP temporar creat") {
+		t.Fatal("open to everyone accepted")
+	}
+	_, body := e.post("/sites/1/sftp-temp", url.Values{"ttl": {"4h"}, "ip": {"203.0.113.9"}})
+	if !strings.Contains(body, "Cont SFTP temporar creat") || !strings.Contains(body, "Portul SFTP 2222 e deschis pentru 203.0.113.9/32") {
+		t.Fatalf("temp: %s", body)
+	}
+	users, _ := e.srv.Store.SFTPUsers(1)
+	if len(users) != 1 || users[0].Expires.IsZero() || !strings.HasPrefix(users[0].Username, "tmp-") {
+		t.Fatalf("%+v", users)
+	}
+	rules, _ := firewall.LoadRules(e.srv.FirewallRules)
+	if len(rules) != 1 || rules[0].Port != 2222 {
+		t.Fatalf("%+v", rules)
+	}
+	if _, body := e.get("/sites/1"); !strings.Contains(body, "temporar, până la") {
+		t.Fatal("not marked temporary")
+	}
+	// A temporary rule never exempts an address from login bans.
+	if FirewallAllows(e.srv.Store, netip.MustParseAddr("203.0.113.9")) {
+		t.Fatal("temporary rule exempts from bans")
+	}
+	e.srv.expireTemporary(time.Now().Add(5 * time.Hour))
+	if users, _ := e.srv.Store.SFTPUsers(1); len(users) != 0 {
+		t.Fatal("account not expired")
+	}
+	if rules, _ := firewall.LoadRules(e.srv.FirewallRules); len(rules) != 0 {
+		t.Fatalf("rule not removed: %+v", rules)
+	}
+}

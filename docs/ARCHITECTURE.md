@@ -207,6 +207,12 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Certificatul pentru IMAP/SMTP e cel al hostname-ului panelului (copiat după emitere și la fiecare reînnoire). Programele de e-mail se conectează la `<hostname>`, iar MX-ul domeniilor indică tot spre el.
 - Configurațiile sunt în `install/mail/` (o variantă Dovecot pentru 2.3 și una pentru 2.4) și se aplică prin `install/mail/setup-mail.sh`, care le validează (`exim -bV`, `doveconf`) înainte să le activeze. Cu `--no-mail`, Exim rămâne doar SMTP local, ca în etapa 1.
 
+## Acces SFTP temporar
+
+- Din pagina site-ului → SFTP → „Acces temporar”: 1 oră … 7 zile. Panelul generează utilizatorul (`tmp-…`) și parola (afișată o dată); contul vede doar directorul site-ului, ca orice cont SFTP.
+- Opțional, portul SFTP se deschide în firewall doar pentru un IP (sau „IP-ul meu”) pe aceeași durată. O regulă temporară nu scutește IP-ul de banurile de login.
+- La expirare contul nu se mai poate autentifica, sesiunile deschise se închid, iar la fiecare minut contul și regula se șterg și firewall-ul se aplică din nou.
+
 ## Controlul serviciilor
 
 - Pagina „Servicii” (doar administratori) arată serviciile instalate dintr-o listă fixă (OpenLiteSpeed + PHP, MariaDB, Exim, Dovecot, Rspamd, Redis/Valkey, ClamAV, Docker rootless, cron) cu starea și memoria lor (`systemctl show`, fără privilegii).

@@ -24,7 +24,7 @@
     {{range .Rules}}<tr>
       <td><span class="cell-main"><code>{{.Port}}/{{.Proto}}</code>{{if eq .Port $.Data.Base.SSHPort}}<span class="tag">SSH</span>{{else if eq .Port $.Data.Base.SFTPPort}}<span class="tag">SFTP</span>{{end}}</span></td>
       <td>{{if .Source}}<code>{{.Source}}</code>{{else}}<span class="badge warn">oricine</span>{{end}}</td>
-      <td>{{.Note}}</td>
+      <td>{{.Note}}{{if not .Expires.IsZero}} <span class="badge warn">expiră {{time .Expires}}</span>{{end}}</td>
       <td class="actions"><form method="post" action="/firewall/{{.ID}}/delete" class="inline" data-confirm="Ștergi regula pentru {{.Port}}/{{.Proto}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm"><svg><use href="/static/icons.svg#trash"/></svg>Șterge</button></form></td>
     </tr>{{else}}<tr><td colspan="4" class="empty">Nicio regulă: SSH și SFTP sunt închise pentru toată lumea.</td></tr>{{end}}
     </tbody>

@@ -73,11 +73,27 @@ type SFTPUser struct {
 	Username       string
 	PasswordHash   string
 	AuthorizedKeys string
+	// Expires: temporary account, removed after this time (zero = never).
+	Expires time.Time
+}
+
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+func timeOrZero(n int64) time.Time {
+	if n == 0 {
+		return time.Time{}
+	}
+	return time.Unix(n, 0)
 }
 
 func (s *Store) CreateSFTPUser(u *SFTPUser) error {
-	res, err := s.db.Exec(`INSERT INTO sftp_users(site_id, username, password_hash, authorized_keys) VALUES(?,?,?,?)`,
-		u.SiteID, u.Username, u.PasswordHash, u.AuthorizedKeys)
+	res, err := s.db.Exec(`INSERT INTO sftp_users(site_id, username, password_hash, authorized_keys, expires_at) VALUES(?,?,?,?,?)`,
+		u.SiteID, u.Username, u.PasswordHash, u.AuthorizedKeys, unixOrZero(u.Expires))
 	if err != nil {
 		return err
 	}
@@ -86,7 +102,7 @@ func (s *Store) CreateSFTPUser(u *SFTPUser) error {
 }
 
 func (s *Store) SFTPUsers(siteID int64) ([]SFTPUser, error) {
-	rows, err := s.db.Query(`SELECT id, site_id, username, password_hash, authorized_keys FROM sftp_users WHERE site_id=? ORDER BY username`, siteID)
+	rows, err := s.db.Query(`SELECT id, site_id, username, password_hash, authorized_keys, expires_at FROM sftp_users WHERE site_id=? ORDER BY username`, siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -94,21 +110,26 @@ func (s *Store) SFTPUsers(siteID int64) ([]SFTPUser, error) {
 	var out []SFTPUser
 	for rows.Next() {
 		var u SFTPUser
-		if err := rows.Scan(&u.ID, &u.SiteID, &u.Username, &u.PasswordHash, &u.AuthorizedKeys); err != nil {
+		var exp int64
+		if err := rows.Scan(&u.ID, &u.SiteID, &u.Username, &u.PasswordHash, &u.AuthorizedKeys, &exp); err != nil {
 			return nil, err
 		}
+		u.Expires = timeOrZero(exp)
 		out = append(out, u)
 	}
 	return out, rows.Err()
 }
 
-// SFTPUserByName returns the account and its site's domain.
+// SFTPUserByName returns the account and its site's domain. Expired
+// temporary accounts are not found.
 func (s *Store) SFTPUserByName(name string) (*SFTPUser, string, error) {
 	var u SFTPUser
 	var domain string
-	err := s.db.QueryRow(`SELECT u.id, u.site_id, u.username, u.password_hash, u.authorized_keys, s.domain
-		FROM sftp_users u JOIN sites s ON s.id = u.site_id WHERE u.username=?`, name).
-		Scan(&u.ID, &u.SiteID, &u.Username, &u.PasswordHash, &u.AuthorizedKeys, &domain)
+	var exp int64
+	err := s.db.QueryRow(`SELECT u.id, u.site_id, u.username, u.password_hash, u.authorized_keys, u.expires_at, s.domain
+		FROM sftp_users u JOIN sites s ON s.id = u.site_id WHERE u.username=? AND (u.expires_at = 0 OR u.expires_at > ?)`, name, time.Now().Unix()).
+		Scan(&u.ID, &u.SiteID, &u.Username, &u.PasswordHash, &u.AuthorizedKeys, &exp, &domain)
+	u.Expires = timeOrZero(exp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", ErrNotFound
 	}
@@ -118,6 +139,15 @@ func (s *Store) SFTPUserByName(name string) (*SFTPUser, string, error) {
 func (s *Store) UpdateSFTPUser(u *SFTPUser) error {
 	return affected(s.db.Exec(`UPDATE sftp_users SET password_hash=?, authorized_keys=? WHERE id=? AND site_id=?`,
 		u.PasswordHash, u.AuthorizedKeys, u.ID, u.SiteID))
+}
+
+// DeleteExpiredSFTPUsers removes the temporary accounts past their time.
+func (s *Store) DeleteExpiredSFTPUsers(now time.Time) (int64, error) {
+	res, err := s.db.Exec(`DELETE FROM sftp_users WHERE expires_at > 0 AND expires_at <= ?`, now.Unix())
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func (s *Store) DeleteSFTPUser(siteID, id int64) error {
