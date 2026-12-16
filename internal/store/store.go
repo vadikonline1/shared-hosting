@@ -35,6 +35,12 @@ type Site struct {
 	// that installation ("installing", "ok" or the error).
 	CMS       string
 	CMSStatus string
+	// AppSource: "git" for Docker sites built from their repository
+	// (compose file or Dockerfile); "" = a ready image. BuildKind and
+	// WebService record how the last deploy ran ("compose" + service).
+	AppSource  string
+	BuildKind  string
+	WebService string
 	PanelAlias bool // serve the panel at panel.<domain> and admin.<domain>
 	SSL        bool
 	CreatedAt  time.Time
@@ -242,6 +248,9 @@ func migrate(db *sql.DB) error {
 		"spf_include":       "TEXT NOT NULL DEFAULT ''",
 		"cms":               "TEXT NOT NULL DEFAULT ''",
 		"cms_status":        "TEXT NOT NULL DEFAULT ''",
+		"app_source":        "TEXT NOT NULL DEFAULT ''",
+		"build_kind":        "TEXT NOT NULL DEFAULT ''",
+		"web_service":       "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
@@ -347,7 +356,7 @@ func (s *Store) DeleteSession(tokenHash string) error {
 
 // --- sites ---
 
-const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status`
+const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service`
 
 type scanner interface{ Scan(...any) error }
 
@@ -355,7 +364,7 @@ func scanSite(r scanner) (*Site, error) {
 	var st Site
 	var created int64
 	err := r.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created,
-		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus)
+		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService)
 	if err != nil {
 		return nil, err
 	}
@@ -365,9 +374,9 @@ func scanSite(r scanner) (*Site, error) {
 
 func (s *Store) CreateSite(site *Site) error {
 	res, err := s.db.Exec(`INSERT INTO sites(domain, slug, kind, php_version, panel_alias, ssl, created_at,
-		upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, app_source, web_service) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		site.Domain, site.Slug, site.Kind, site.PHPVersion, site.PanelAlias, site.SSL, time.Now().Unix(),
-		site.Upstream, site.Image, site.Cmd, site.ContainerPort, site.HostPort, site.Env, site.MountPath, site.CFZone, site.CFProxied)
+		site.Upstream, site.Image, site.Cmd, site.ContainerPort, site.HostPort, site.Env, site.MountPath, site.CFZone, site.CFProxied, site.AppSource, site.WebService)
 	if err != nil {
 		return err
 	}
@@ -414,6 +423,11 @@ func (s *Store) SetSitePHP(id int64, version, disable string) error {
 
 func (s *Store) SetSiteSuspended(id int64, on bool) error {
 	_, err := s.db.Exec(`UPDATE sites SET suspended=? WHERE id=?`, on, id)
+	return err
+}
+
+func (s *Store) SetSiteBuild(id int64, source, kind, service, image string, port int) error {
+	_, err := s.db.Exec(`UPDATE sites SET app_source=?, build_kind=?, web_service=?, image=?, container_port=? WHERE id=?`, source, kind, service, image, port, id)
 	return err
 }
 

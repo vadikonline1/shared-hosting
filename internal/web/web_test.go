@@ -1,6 +1,7 @@
 package web
 
 import (
+	"archive/tar"
 	"context"
 	"io"
 	"net/http"
@@ -53,6 +54,27 @@ type fakeApps struct {
 	specs   map[string]docker.Spec
 	running map[string]bool
 	pulled  []string
+	built   map[string][]string // tag -> files in the build context
+}
+
+func (f *fakeApps) Build(_ context.Context, r io.Reader, tag string) error {
+	tr := tar.NewReader(r)
+	var names []string
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		names = append(names, h.Name)
+	}
+	if f.built == nil {
+		f.built = map[string][]string{}
+	}
+	f.built[tag] = names
+	return nil
 }
 
 func (f *fakeApps) Pull(_ context.Context, image string) error {

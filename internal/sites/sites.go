@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/av"
 	"github.com/vadikonline1/shared-hosting/internal/cms"
+	"github.com/vadikonline1/shared-hosting/internal/docker"
 	"github.com/vadikonline1/shared-hosting/internal/files"
 	"github.com/vadikonline1/shared-hosting/internal/gitsync"
 	"github.com/vadikonline1/shared-hosting/internal/services"
@@ -65,6 +66,8 @@ type Manager struct {
 	// GitWork keeps the shallow clones (panel-private).
 	Git     *gitsync.Git
 	GitWork string
+	// Compose runs docker compose for Docker sites built from Git.
+	Compose *docker.Compose
 
 	// Services starts the system services that apps and mail need, and
 	// stops them when unused; nil without systemd.
@@ -239,6 +242,14 @@ type CreateOpts struct {
 	Cloudflare bool
 	CFProxied  bool
 
+	// Docker from Git: the repository is deployed into app/ and built
+	// (compose file or Dockerfile).
+	AppSource  string // "git" or "" (image)
+	GitURL     string
+	GitBranch  string
+	GitToken   string
+	WebService string
+
 	// CMS "wordpress": a PHP site with WordPress installed and configured.
 	CMS      string
 	CMSAdmin cms.Admin
@@ -271,6 +282,20 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 			return nil, errors.New("instalarea WordPress nu e disponibilă pe acest server")
 		}
 		if err := o.CMSAdmin.Validate(); err != nil {
+			return nil, err
+		}
+	}
+	var gitOpts *GitOpts
+	if o.AppSource == "git" {
+		if o.Kind != "docker" {
+			return nil, errors.New("sursa Git la creare e pentru site-urile Docker")
+		}
+		if m.Git == nil {
+			return nil, errors.New("git nu e instalat pe server")
+		}
+		gitOpts = &GitOpts{URL: o.GitURL, Mode: "branch", Branch: o.GitBranch, Token: o.GitToken, Target: "app", Keep: ".env data"}
+		r := gitsync.Repo{URL: gitOpts.URL, Mode: "branch", Branch: gitOpts.Branch, Token: gitOpts.Token}
+		if err := r.Validate(); err != nil {
 			return nil, err
 		}
 	}
@@ -317,7 +342,21 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 
 	// From here on the site exists; later failures are reported, not undone.
 	var problems []string
-	if site.IsApp() {
+	if gitOpts != nil {
+		// Fetch, build and start in the background; the result shows in the
+		// site's Git section.
+		if err := m.SaveGit(site.ID, *gitOpts); err != nil {
+			problems = append(problems, "Git: "+err.Error())
+		} else {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+				defer cancel()
+				if _, err := m.DeployGit(ctx, site.ID); err != nil {
+					log.Printf("git %s: %v", site.Domain, err)
+				}
+			}()
+		}
+	} else if site.IsApp() {
 		if err := m.Deploy(ctx, site.ID); err != nil {
 			problems = append(problems, "pornirea aplicației: "+err.Error())
 		}
@@ -344,7 +383,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 func (m *Manager) makeDirs(site *store.Site) error {
 	root := m.OLS.SiteRoot(site.Domain)
 	dirs := []string{root, filepath.Join(root, "public_html"), filepath.Join(root, "logs"), filepath.Join(root, "tmp"), filepath.Join(root, "backup")}
-	if site.Kind == "node" {
+	if site.Kind == "node" || site.AppSource == "git" {
 		dirs = append(dirs, filepath.Join(root, "app"))
 	}
 	if site.Kind == "docker" && site.MountPath != "" {
@@ -372,6 +411,9 @@ func (m *Manager) makeDirs(site *store.Site) error {
 	case "docker":
 		if site.MountPath != "" {
 			m.grantApps(filepath.Join(root, "data"))
+		}
+		if site.AppSource == "git" {
+			m.grantApps(filepath.Join(root, "app"))
 		}
 	}
 	return nil
@@ -418,7 +460,11 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if site.IsApp() && m.Apps != nil {
+	if site.BuildKind == "compose" {
+		if err := m.composeAction(ctx, site, "down"); err != nil {
+			log.Printf("compose down %s: %v", site.Domain, err)
+		}
+	} else if site.IsApp() && m.Apps != nil {
 		if err := m.Apps.Remove(ctx, containerName(site)); err != nil {
 			return fmt.Errorf("oprire container: %w", err)
 		}
@@ -508,7 +554,17 @@ func (m *Manager) Suspend(ctx context.Context, id int64, on bool) error {
 	if err := m.Store.SetSiteSuspended(id, on); err != nil {
 		return err
 	}
-	if site.IsApp() && m.Apps != nil {
+	if site.BuildKind == "compose" {
+		action := "start"
+		if on {
+			action = "stop"
+		} else if err := m.Services.Ensure(ctx, "apps", 90*time.Second); err != nil {
+			return err
+		}
+		if err := m.composeAction(ctx, site, action); err != nil {
+			log.Printf("%s: compose %s: %v", site.Domain, action, err)
+		}
+	} else if site.IsApp() && m.Apps != nil {
 		name := containerName(site)
 		if on {
 			if err := m.Apps.Stop(ctx, name); err != nil {
@@ -545,7 +601,11 @@ func (m *Manager) Restart(ctx context.Context, id int64) error {
 	if site.Suspended {
 		return errors.New("site-ul e oprit: pornește-l mai întâi")
 	}
-	if site.IsApp() && m.Apps != nil {
+	if site.BuildKind == "compose" {
+		if err := m.composeAction(ctx, site, "restart"); err != nil {
+			return err
+		}
+	} else if site.IsApp() && m.Apps != nil {
 		if err := m.Apps.Restart(ctx, containerName(site)); err != nil {
 			return err
 		}

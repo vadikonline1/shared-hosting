@@ -402,6 +402,9 @@ if [[ $WITH_DOCKER == 1 ]]; then
     fi
     pkg_install docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras
   fi
+  # Compose and buildx: Docker sites built from Git (compose.yaml / Dockerfile).
+  command -v docker >/dev/null && ! docker compose version >/dev/null 2>&1 && \
+    { pkg_install docker-compose-plugin docker-buildx-plugin || warn "docker compose nu s-a instalat: site-urile Docker din Git cu compose nu vor merge"; }
   # The rootful daemon is not used by hpanel.
   systemctl disable --now docker.service docker.socket 2>/dev/null || true
 

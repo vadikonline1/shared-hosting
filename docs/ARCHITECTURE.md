@@ -207,6 +207,13 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Certificatul pentru IMAP/SMTP e cel al hostname-ului panelului (copiat după emitere și la fiecare reînnoire). Programele de e-mail se conectează la `<hostname>`, iar MX-ul domeniilor indică tot spre el.
 - Configurațiile sunt în `install/mail/` (o variantă Dovecot pentru 2.3 și una pentru 2.4) și se aplică prin `install/mail/setup-mail.sh`, care le validează (`exim -bV`, `doveconf`) înainte să le activeze. Cu `--no-mail`, Exim rămâne doar SMTP local, ca în etapa 1.
 
+## Docker din Git
+
+- La un site Docker, în loc de imagine se poate da un repository HTTPS + branch (+ token). Codul vine prin deploy-ul Git în `app/`, apoi panelul detectează automat cum se construiește: `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml` sau `Dockerfile`.
+- Dockerfile: imaginea `hpapp-<slug>:git` se construiește prin API-ul daemonului rootless (contextul e `app/`, fără link-uri simbolice), portul vine din `EXPOSE` sau din formular, iar containerul rulează ca orice site Docker.
+- Compose: `docker compose -p hpapp-<slug>` cu un fișier override generat de panel: doar serviciul web (ales automat: `web`/`app`/`frontend`/`nginx`, primul cu `ports`, sau cel indicat) se publică pe `127.0.0.1:<port site>`, celelalte nu publică nimic. Sunt refuzate `privileged`, `network_mode: host`, `pid`/`ipc` host, `cap_add`, `devices` și montările din afara aplicației.
+- Domeniul e servit prin reverse proxy (OLS) către acel port, cu SSL, ca la orice aplicație. Deploy-urile Git (manual, webhook, verificare automată) refac build-ul.
+
 ## Deploy din Git
 
 - Fila „Git” a unui site: repository HTTPS, sursa (un branch sau cel mai nou tag de versiune `vX.Y.Z`, adică release-ul), token opțional pentru repository privat, directorul țintă (`public_html`, sau `app` la aplicații), numele de păstrat (ex. `.env uploads`) și verificarea automată (15 min, oră, zi).

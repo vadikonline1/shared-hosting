@@ -65,9 +65,15 @@
         <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Fișierele aplicației merg în <code>app/</code>; aplicația ascultă pe <code>$PORT</code>.</span></p>
       </div>
       <div class="form-grid" data-kinds="docker">
-        <label class="field span-all">Imagine <input name="image" placeholder="ghcr.io/org/app:1.0"></label>
-        <label class="field">Port în container <input name="container_port" placeholder="8080" inputmode="numeric"></label>
+        <label class="field span-all">Imagine <span class="hint">sau lasă gol și completează repository-ul Git de mai jos</span><input name="image" placeholder="ghcr.io/org/app:1.0"></label>
+        <label class="field">Port în container <span class="hint">la Git: opțional (din compose / EXPOSE)</span><input name="container_port" placeholder="8080" inputmode="numeric"></label>
         <label class="field">Montează data/ în <input name="mount_path" placeholder="/data"></label>
+        <p class="section-title span-all">Din Git (compose.yaml / docker-compose.yml sau Dockerfile, detectat automat)</p>
+        <label class="field span-all">Repository HTTPS <input name="git_url" placeholder="https://github.com/firma/app.git" spellcheck="false"></label>
+        <label class="field">Branch <input name="git_branch" value="main" spellcheck="false"></label>
+        <label class="field">Token <span class="hint">repository privat</span><input name="git_token" type="password" autocomplete="off"></label>
+        <label class="field">Serviciu web <span class="hint">compose, opțional</span><input name="web_service" placeholder="web" spellcheck="false"></label>
+        <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Domeniul e servit automat prin reverse proxy către aplicație, cu SSL. La compose se publică doar serviciul web, pe 127.0.0.1.</span></p>
       </div>
       <div class="stack" data-kinds="node docker">
         <label class="field">Comandă <span class="hint">opțional</span><input name="cmd" placeholder="npm start"></label>

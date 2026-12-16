@@ -204,7 +204,9 @@ type State struct {
 	Since   time.Time
 }
 
-func (s State) Running() bool { return s.Active == "active" || s.Active == "activating" || s.Active == "reloading" }
+func (s State) Running() bool {
+	return s.Active == "active" || s.Active == "activating" || s.Active == "reloading"
+}
 
 // States reads the installed units of the allowlist (no privileges).
 func States(ctx context.Context, systemctl string) ([]State, error) {
