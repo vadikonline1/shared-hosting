@@ -206,6 +206,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 		"PHPVersions": s.Sites.PHPVersions(), "DisableHardened": sites.DisableFunctionsHardened,
 	}
 	s.mailData(site, data)
+	s.gitData(r, site, data)
 	s.render(w, r, "site", site.Domain, data, "", "")
 }
 

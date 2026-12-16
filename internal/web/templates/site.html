@@ -170,6 +170,35 @@
   </div>
 </section>
 
+<section id="git" data-tab>
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#git"/></svg>Deploy din Git</h2>
+      <p>Codul se ia dintr-un branch sau din cel mai nou tag de versiune (release). Înainte de fiecare deploy, fișierele curente se arhivează în <code>backup/git/</code> (ultimele 5).</p></div>
+      {{with .Data.Git}}<form method="post" action="/sites/{{$s.ID}}/git/deploy" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#refresh"/></svg>Deploy acum</button></form>{{end}}</div>
+    {{if not .Data.GitOn}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>git nu e instalat pe server.</div></div>{{else}}
+    {{with .Data.Git}}<dl class="kv">
+      <dt>Ultimul deploy</dt><dd>{{if .LastAt.IsZero}}—{{else}}{{time .LastAt}} · <code>{{.LastRef}}</code> {{if .LastSHA}}<code>{{slice .LastSHA 0 12}}</code>{{end}} {{if eq .LastStatus "ok"}}<span class="badge on">ok</span>{{else}}<span class="badge err">eșuat</span> <span class="mute small">{{.LastStatus}}</span>{{end}}{{end}}</dd>
+      <dt>Webhook</dt><dd><code class="wrap">{{$.Data.GitHook}}</code><div class="mute small">POST la această adresă (GitHub/GitLab/Gitea → Webhooks) pornește un deploy. Adresa e secretă.</div></dd>
+    </dl>{{end}}
+    <form method="post" action="/sites/{{$s.ID}}/git" class="stack git-form">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{$g := .Data.Git}}
+      <div class="form-grid">
+        <label class="field span-all">Repository (HTTPS)<input name="url" value="{{with $g}}{{.URL}}{{end}}" placeholder="https://github.com/firma/site.git" required spellcheck="false"></label>
+        <label class="field">Sursă<select name="mode"><option value="branch"{{with $g}}{{if eq .Mode "branch"}} selected{{end}}{{end}}>Branch</option><option value="release"{{with $g}}{{if eq .Mode "release"}} selected{{end}}{{end}}>Ultimul release (tag vX.Y.Z)</option></select></label>
+        <label class="field">Branch<input name="branch" value="{{with $g}}{{.Branch}}{{else}}main{{end}}" spellcheck="false"></label>
+        <label class="field">Token (repository privat) <span class="hint">{{with $g}}{{if .Token}}salvat; gol = neschimbat{{else}}opțional{{end}}{{else}}opțional{{end}}</span><input name="token" type="password" autocomplete="off"></label>
+        <label class="field">Director<select name="target">{{range .Data.GitTargets}}<option>{{.}}</option>{{end}}</select></label>
+        <label class="field">Păstrează la deploy <span class="hint">nume din primul nivel</span><input name="keep" value="{{with $g}}{{.Keep}}{{else}}.env uploads{{end}}" spellcheck="false"></label>
+        <label class="field">Verificare automată<select name="interval">{{range .Data.GitIntervals}}{{$min := .Min}}<option value="{{.Min}}"{{with $g}}{{if eq .Interval $min}} selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select></label>
+      </div>
+      {{with $g}}{{if .Token}}<label class="check"><input type="checkbox" name="clear_token" value="1"> șterge tokenul salvat</label>{{end}}{{end}}
+      <div class="form-actions"><button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button></div>
+    </form>
+    {{end}}
+  </div>
+</section>
+
 <section id="sftp" data-tab>
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#terminal"/></svg>Conturi SFTP</h2>

@@ -1,0 +1,259 @@
+package sites
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vadikonline1/shared-hosting/internal/auth"
+	"github.com/vadikonline1/shared-hosting/internal/backup"
+	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/gitsync"
+	"github.com/vadikonline1/shared-hosting/internal/store"
+)
+
+// GitIntervals are the automatic check intervals offered (minutes).
+var GitIntervals = []struct {
+	Min  int
+	Name string
+}{{0, "doar manual / webhook"}, {15, "la 15 minute"}, {60, "la o oră"}, {1440, "zilnic"}}
+
+var keepRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
+
+// GitKeepBackups is how many pre-deploy backups stay in backup/git/.
+const GitKeepBackups = 5
+
+var gitLocks sync.Map // site id -> *sync.Mutex
+
+// GitTargets are the directories a site kind can deploy into.
+func GitTargets(site *store.Site) []string {
+	if site.IsApp() {
+		return []string{"app"}
+	}
+	return []string{"public_html"}
+}
+
+// GitOpts is what the Git form sets.
+type GitOpts struct {
+	URL, Mode, Branch, Token, Target, Keep string
+	Interval                               int
+	KeepToken                              bool // empty token field: keep the saved one
+}
+
+// SaveGit validates and stores a site's Git settings.
+func (m *Manager) SaveGit(siteID int64, o GitOpts) error {
+	site, err := m.Store.Site(siteID)
+	if err != nil {
+		return err
+	}
+	if m.Git == nil {
+		return errors.New("git nu e instalat pe server")
+	}
+	old, _ := m.Store.SiteGit(siteID)
+	if o.KeepToken && old != nil && o.Token == "" {
+		o.Token = old.Token
+	}
+	r := gitsync.Repo{URL: o.URL, Mode: o.Mode, Branch: o.Branch, Token: strings.TrimSpace(o.Token)}
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	okTarget := false
+	for _, t := range GitTargets(site) {
+		okTarget = okTarget || t == o.Target
+	}
+	if !okTarget {
+		return errors.New("director țintă invalid")
+	}
+	var keep []string
+	for _, k := range strings.Fields(strings.ReplaceAll(o.Keep, ",", " ")) {
+		if !keepRe.MatchString(k) || k == "." || k == ".." {
+			return fmt.Errorf("nume de păstrat invalid: %q (doar nume din primul nivel, ex. .env uploads)", k)
+		}
+		keep = append(keep, k)
+	}
+	okInt := false
+	for _, i := range GitIntervals {
+		okInt = okInt || i.Min == o.Interval
+	}
+	if !okInt {
+		return errors.New("interval invalid")
+	}
+	g := &store.SiteGit{SiteID: siteID, URL: r.URL, Mode: r.Mode, Branch: r.Branch, Token: r.Token,
+		Target: o.Target, Keep: strings.Join(keep, " "), Interval: o.Interval, HookSecret: auth.RandomToken(24)}
+	if old != nil {
+		g.HookSecret = old.HookSecret
+	}
+	return m.Store.SaveSiteGit(g)
+}
+
+// GitHookOK checks a webhook secret in constant time.
+func (m *Manager) GitHookOK(siteID int64, secret string) bool {
+	g, err := m.Store.SiteGit(siteID)
+	return err == nil && secret != "" && subtle.ConstantTimeCompare([]byte(g.HookSecret), []byte(secret)) == 1
+}
+
+// DeployGit fetches the configured ref and replaces the target directory
+// with it, after archiving the current files to backup/git/. Kept names
+// (e.g. .env, uploads) are left in place. One deploy per site at a time.
+func (m *Manager) DeployGit(ctx context.Context, siteID int64) (string, error) {
+	mu, _ := gitLocks.LoadOrStore(siteID, &sync.Mutex{})
+	if !mu.(*sync.Mutex).TryLock() {
+		return "", errors.New("un deploy rulează deja pentru acest site")
+	}
+	defer mu.(*sync.Mutex).Unlock()
+	g, err := m.Store.SiteGit(siteID)
+	if err != nil {
+		return "", errors.New("Git nu e configurat pentru acest site")
+	}
+	ref, sha, err := m.deployGit(ctx, g)
+	status := "ok"
+	if err != nil {
+		status = err.Error()
+		ref, sha = g.LastRef, g.LastSHA
+	}
+	_ = m.Store.SetGitResult(siteID, ref, sha, status)
+	if err != nil && m.Notify != nil {
+		if site, e := m.Store.Site(siteID); e == nil {
+			m.Notify("Deploy Git eșuat: "+site.Domain, status)
+		}
+	}
+	return sha, err
+}
+
+func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, string, error) {
+	site, err := m.Store.Site(g.SiteID)
+	if err != nil {
+		return "", "", err
+	}
+	repo := &gitsync.Repo{URL: g.URL, Mode: g.Mode, Branch: g.Branch, Token: g.Token}
+	ref, _, err := m.Git.Remote(ctx, repo)
+	if err != nil {
+		return "", "", err
+	}
+	work := filepath.Join(m.GitWork, site.Slug)
+	tarPath := filepath.Join(m.GitWork, site.Slug+".tar")
+	defer os.Remove(tarPath)
+	sha, err := m.Git.Archive(ctx, repo, ref, work, tarPath)
+	if err != nil {
+		return "", "", err
+	}
+
+	root := m.OLS.SiteRoot(site.Domain)
+	fm, err := files.Open(root)
+	if err != nil {
+		return "", "", err
+	}
+	defer fm.Close()
+	src, err := os.Open(tarPath)
+	if err != nil {
+		return "", "", err
+	}
+	staged, err := fm.Stage("git.tar", src)
+	src.Close()
+	if err != nil {
+		return "", "", err
+	}
+	defer fm.Remove(staged)
+	stage := fmt.Sprintf("tmp/git-%d", time.Now().UnixNano())
+	defer os.RemoveAll(filepath.Join(root, stage))
+	if err := fm.Mkdir(stage); err != nil {
+		return "", "", err
+	}
+	if _, err := fm.Extract(staged, stage); err != nil {
+		return "", "", fmt.Errorf("despachetare: %w", err)
+	}
+
+	// Backup of the current files.
+	target := filepath.Join(root, g.Target)
+	bdir := filepath.Join(root, "backup", "git")
+	if err := os.MkdirAll(bdir, 0o770); err != nil {
+		return "", "", err
+	}
+	if err := backup.WriteArchive(filepath.Join(bdir, backup.ArchiveName(site.Domain, time.Now())), target, nil, ""); err != nil {
+		return "", "", fmt.Errorf("backup înainte de deploy: %w", err)
+	}
+	_, _ = backup.PruneArchives(bdir, GitKeepBackups)
+
+	keep := map[string]bool{}
+	for _, k := range strings.Fields(g.Keep) {
+		keep[k] = true
+	}
+	cur, err := os.ReadDir(target)
+	if err != nil {
+		return "", "", err
+	}
+	for _, e := range cur {
+		if !keep[e.Name()] {
+			if err := os.RemoveAll(filepath.Join(target, e.Name())); err != nil {
+				return "", "", err
+			}
+		}
+	}
+	ents, err := fm.ReadDir(stage)
+	if err != nil {
+		return "", "", err
+	}
+	for _, e := range ents {
+		if keep[e.Name()] {
+			if _, err := os.Lstat(filepath.Join(target, e.Name())); err == nil {
+				continue
+			}
+		}
+		if err := fm.Rename(stage+"/"+e.Name(), g.Target+"/"+e.Name()); err != nil {
+			return "", "", err
+		}
+	}
+	// New code: fresh PHP processes (opcache) or a restarted container.
+	if site.Kind == "php" || site.IsApp() {
+		if err := m.Restart(ctx, site.ID); err != nil {
+			log.Printf("git %s: repornire: %v", site.Domain, err)
+		}
+	}
+	return ref, sha, nil
+}
+
+// GitLoop checks the sites with an interval and deploys when the remote
+// commit changed.
+func (m *Manager) GitLoop(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		m.gitCheck(ctx, time.Now())
+	}
+}
+
+func (m *Manager) gitCheck(ctx context.Context, now time.Time) {
+	list, err := m.Store.SiteGits()
+	if err != nil {
+		return
+	}
+	for _, g := range list {
+		if g.Interval == 0 || now.Sub(g.CheckedAt) < time.Duration(g.Interval)*time.Minute {
+			continue
+		}
+		_ = m.Store.SetGitChecked(g.SiteID, now)
+		_, sha, err := m.Git.Remote(ctx, &gitsync.Repo{URL: g.URL, Mode: g.Mode, Branch: g.Branch, Token: g.Token})
+		if err != nil {
+			log.Printf("git site %d: %v", g.SiteID, err)
+			continue
+		}
+		if sha != g.LastSHA {
+			if _, err := m.DeployGit(ctx, g.SiteID); err != nil {
+				log.Printf("git site %d: %v", g.SiteID, err)
+			}
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/av"
 	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/gitsync"
 	"github.com/vadikonline1/shared-hosting/internal/services"
 	"log"
 	"os"
@@ -59,6 +60,11 @@ type Manager struct {
 
 	// Notify sends an admin notification (e-mail, Telegram); may be nil.
 	Notify func(subject, body string)
+
+	// Git deploys sites from repositories; nil when git is missing.
+	// GitWork keeps the shallow clones (panel-private).
+	Git     *gitsync.Git
+	GitWork string
 
 	// Services starts the system services that apps and mail need, and
 	// stops them when unused; nil without systemd.

@@ -207,6 +207,13 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Certificatul pentru IMAP/SMTP e cel al hostname-ului panelului (copiat după emitere și la fiecare reînnoire). Programele de e-mail se conectează la `<hostname>`, iar MX-ul domeniilor indică tot spre el.
 - Configurațiile sunt în `install/mail/` (o variantă Dovecot pentru 2.3 și una pentru 2.4) și se aplică prin `install/mail/setup-mail.sh`, care le validează (`exim -bV`, `doveconf`) înainte să le activeze. Cu `--no-mail`, Exim rămâne doar SMTP local, ca în etapa 1.
 
+## Deploy din Git
+
+- Fila „Git” a unui site: repository HTTPS, sursa (un branch sau cel mai nou tag de versiune `vX.Y.Z`, adică release-ul), token opțional pentru repository privat, directorul țintă (`public_html`, sau `app` la aplicații), numele de păstrat (ex. `.env uploads`) și verificarea automată (15 min, oră, zi).
+- Rulează ca utilizatorul panelului cu `git`: `ls-remote`, apoi `fetch --depth 1` într-o clonă privată (`/var/lib/hpanel/git`) și `git archive`. Tokenul ajunge doar în mediul procesului git, ca antet HTTP, nu în argumente, URL sau fișiere. Sunt permise doar URL-uri https.
+- Deploy: fișierele curente se arhivează în `backup/git/` (ultimele 5), conținutul vechi e înlocuit (în afară de numele păstrate), apoi site-ul se repornește (PHP: procese noi, aplicații: container repornit). Link-urile simbolice din repository sunt ignorate.
+- Webhook: `POST https://<panel>/hooks/git/<id>/<secret>` pornește un deploy; secretul e generat de panel. Verificarea automată face deploy doar când commit-ul s-a schimbat.
+
 ## Acces SFTP temporar
 
 - Din pagina site-ului → SFTP → „Acces temporar”: 1 oră … 7 zile. Panelul generează utilizatorul (`tmp-…`) și parola (afișată o dată); contul vede doar directorul site-ului, ca orice cont SFTP.

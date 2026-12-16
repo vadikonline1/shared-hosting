@@ -1,0 +1,71 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vadikonline1/shared-hosting/internal/sites"
+	"github.com/vadikonline1/shared-hosting/internal/store"
+)
+
+func (s *Server) gitData(r *http.Request, site *store.Site, data map[string]any) {
+	data["GitOn"] = s.Sites.Git != nil
+	data["GitTargets"] = sites.GitTargets(site)
+	data["GitIntervals"] = sites.GitIntervals
+	if g, err := s.Store.SiteGit(site.ID); err == nil {
+		data["Git"] = g
+		data["GitHook"] = fmt.Sprintf("https://%s/hooks/git/%d/%s", s.PanelHost, site.ID, g.HookSecret)
+	}
+}
+
+func (s *Server) gitSave(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	iv, _ := strconv.Atoi(r.FormValue("interval"))
+	err := s.Sites.SaveGit(site.ID, sites.GitOpts{
+		URL: r.FormValue("url"), Mode: r.FormValue("mode"), Branch: r.FormValue("branch"),
+		Token: r.FormValue("token"), KeepToken: r.FormValue("clear_token") != "1",
+		Target: r.FormValue("target"), Keep: r.FormValue("keep"), Interval: iv,
+	})
+	back(w, r, fmt.Sprintf("/sites/%d#git", site.ID), err, "Setările Git au fost salvate")
+}
+
+func (s *Server) gitDeploy(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	defer cancel()
+	sha, err := s.Sites.DeployGit(ctx, site.ID)
+	if len(sha) > 12 {
+		sha = sha[:12]
+	}
+	back(w, r, fmt.Sprintf("/sites/%d#git", site.ID), err, "Deploy făcut: commit "+sha+". Fișierele vechi sunt în backup/git/.")
+}
+
+// gitHook is the public webhook: POST /hooks/git/{id}/{secret}. It only
+// starts a deploy; nothing from the request body is used.
+func (s *Server) gitHook(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || !s.Sites.GitHookOK(id, r.PathValue("secret")) {
+		http.NotFound(w, r)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		if _, err := s.Sites.DeployGit(ctx, id); err != nil && !strings.Contains(err.Error(), "rulează deja") {
+			log.Printf("webhook git site %d: %v", id, err)
+		}
+	}()
+	w.WriteHeader(http.StatusAccepted)
+	fmt.Fprintln(w, "deploy pornit")
+}
