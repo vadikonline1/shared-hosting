@@ -60,6 +60,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/sysinfo"
+	"github.com/vadikonline1/shared-hosting/internal/term"
 	"github.com/vadikonline1/shared-hosting/internal/web"
 )
 
@@ -100,6 +101,20 @@ func main() {
 		// Root, from hpanel-siteusers.service only: creates or deletes the
 		// Linux user hp_<slug> and /home/<domain> of one site per request.
 		siteUsersApply()
+		return
+	}
+	if flag.Arg(0) == "term-daemon" {
+		// Root, from hpanel-term.service: web terminal sessions, each as
+		// its site's user, shut in the site's directory.
+		termDaemon(flag.Args()[1:])
+		return
+	}
+	if flag.Arg(0) == "term-child" {
+		// Started only by term-daemon, in new namespaces (PID 1 there).
+		if err := term.ChildMain("/home", flag.Arg(1), flag.Arg(2)); err != nil {
+			fmt.Fprintln(os.Stderr, "terminal:", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if flag.Arg(0) == "cron-daemon" {
@@ -432,6 +447,9 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	} else if err := web.SyncFirewallRules(m.Store, srv.FirewallRules); err != nil {
 		log.Printf("firewall la pornire: %v", err)
 	}
+	if m.SiteUsers != nil {
+		srv.TermSocket = "/run/hpanel-term/term.sock"
+	}
 	if m.LocalDNS != nil {
 		srv.DNSStatus = filepath.Join(stateDir, "dns.json")
 		m.OnDNSPorts = func() {
@@ -519,6 +537,22 @@ func dnsApply() {
 	if err := a.Apply(ctx); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func termDaemon(args []string) {
+	fs := flag.NewFlagSet("term-daemon", flag.ExitOnError)
+	sock := fs.String("socket", "/run/hpanel-term/term.sock", "socket for the panel")
+	_ = fs.Parse(args)
+	if os.Geteuid() != 0 {
+		log.Fatal("term-daemon rulează doar ca root (hpanel-term.service)")
+	}
+	self, err := os.Executable()
+	must(err)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	d := &term.Daemon{Socket: *sock, Gid: groupID("hpanel"), Self: self, Root: "/home"}
+	log.Printf("terminal: ascult pe %s", *sock)
+	must(d.Serve(ctx))
 }
 
 // siteUsersApply runs the panel's site user requests (root).

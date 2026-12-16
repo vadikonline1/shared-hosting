@@ -439,3 +439,7 @@ button.ghost.busy::after,button.danger-ghost.busy::after{border-color:var(--text
 .card > form.spf{margin-top:var(--sp-4)}
 .card > .spf-help{margin-top:var(--sp-4);margin-bottom:var(--sp-4)}
 .spf-help ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
+
+/* web terminal */
+.term{height:min(70vh,640px);background:#0b1220;border-radius:var(--radius,8px);padding:8px;overflow:hidden}
+.term .xterm{height:100%}

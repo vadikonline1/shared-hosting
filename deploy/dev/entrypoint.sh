@@ -145,6 +145,8 @@ if [ "${HPANEL_SITE_USERS:-}" = 1 ]; then
       [ -n "$(ls -A $DATA/run/siteusers 2>/dev/null)" ] && /opt/hpanel/bin/hpanel siteusers-apply
     done ) &
   /opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json -root /home &
+  # Stand-in for hpanel-term.service (needs CAP_SYS_ADMIN: compose cap_add).
+  /opt/hpanel/bin/hpanel term-daemon -socket /run/hpanel-term/term.sock &
 else
   # Stand-in for hpanel-cron.service: site cron jobs run as hpsites.
   runuser -u hpsites -- /opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json &

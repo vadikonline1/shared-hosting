@@ -562,7 +562,8 @@ install -m 0644 "$REPO_DIR"/install/systemd/hpanel.service "$REPO_DIR"/install/s
   "$REPO_DIR"/install/systemd/hpanel-mail-reload.path "$REPO_DIR"/install/systemd/hpanel-mail-reload.service \
   "$REPO_DIR"/install/systemd/hpanel-services.path "$REPO_DIR"/install/systemd/hpanel-services.service \
   "$REPO_DIR"/install/systemd/hpanel-dns-apply.path "$REPO_DIR"/install/systemd/hpanel-dns-apply.service \
-  "$REPO_DIR"/install/systemd/hpanel-siteusers.path "$REPO_DIR"/install/systemd/hpanel-siteusers.service /etc/systemd/system/
+  "$REPO_DIR"/install/systemd/hpanel-siteusers.path "$REPO_DIR"/install/systemd/hpanel-siteusers.service \
+  "$REPO_DIR"/install/systemd/hpanel-term.service /etc/systemd/system/
 # Per-site users: root creates hp_<slug> and /home/<domain> on the panel's
 # request (hpanel-siteusers.path); cron runs as root and starts each job as
 # its site's user (never as root), so it gets only the capabilities for that.
@@ -592,8 +593,12 @@ systemctl enable --now hpanel-ols-reload.path
 systemctl enable --now hpanel-services.path
 [[ $WITH_MAIL == 1 ]] && systemctl enable --now hpanel-mail-reload.path
 [[ -n $DNS_DIR ]] && systemctl enable --now hpanel-dns-apply.path
-if [[ $SITE_USERS == 1 ]]; then systemctl enable --now hpanel-siteusers.path
-else systemctl disable --now hpanel-siteusers.path 2>/dev/null || true; fi
+if [[ $SITE_USERS == 1 ]]; then
+  systemctl enable --now hpanel-siteusers.path
+  systemctl enable hpanel-term.service; systemctl restart hpanel-term.service  # web terminal, new binary on update
+else
+  systemctl disable --now hpanel-siteusers.path hpanel-term.service 2>/dev/null || true
+fi
 if [[ $WITH_DOCKER == 1 ]]; then
   systemctl enable --now hpapps-docker.service
   for _ in $(seq 1 30); do [[ -S $DOCKER_SOCK ]] && break; sleep 1; done

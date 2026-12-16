@@ -128,6 +128,7 @@
   {{if ne .Data.Site.Kind "proxy"}}<a href="/sites/{{$id}}#git"><svg class="i i-sm"><use href="/static/icons.svg#git"/></svg>Git</a>{{end}}
   <a href="/sites/{{$id}}#dns"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>DNS</a>
   <a href="/sites/{{$id}}#sftp"><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>SFTP</a>
+  <a href="/sites/{{$id}}/terminal"{{if eq .Path (printf "/sites/%d/terminal" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>Terminal</a>
   <a href="/sites/{{$id}}/logs"{{if eq .Path (printf "/sites/%d/logs" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
   <a href="/sites/{{$id}}/backups"{{if eq .Path (printf "/sites/%d/backups" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#archive"/></svg>Backup</a>
   {{if .Admin}}<a href="/sites/{{$id}}#danger"><svg class="i i-sm"><use href="/static/icons.svg#trash"/></svg>Ștergere</a>{{end}}

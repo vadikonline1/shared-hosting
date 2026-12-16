@@ -1,0 +1,16 @@
+# Web terminal (root): one shell per browser session, started as the site's
+# own Linux user in its own mount and PID namespaces, which show only that
+# site's directory (internal/term). Only the panel's group can open the
+# socket; nothing listens on the network.
+[Unit]
+Description=hpanel web terminal sessions
+After=network.target
+
+[Service]
+ExecStart=/opt/hpanel/bin/hpanel term-daemon -socket /run/hpanel-term/term.sock
+Restart=always
+RestartSec=3
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

@@ -458,6 +458,10 @@ context / {
   addDefaultCharset       off
 }
 
+websocket /ws/ {
+  address                 {{.R.PanelUpstream}}
+}
+
 rewrite {
   enable                  1
   rules                   <<<END_rules

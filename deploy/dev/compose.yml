@@ -35,6 +35,10 @@ services:
       HPANEL_SITE_USERS: ${HPANEL_SITE_USERS:-}
       HPANEL_APPS_NETWORK: container:hpanel-dev-panel
       HPANEL_HOST_SITES_ROOT: ${PWD}/.hpanel-dev/sites
+    # The web terminal makes mount/PID namespaces (dev only; on a server it
+    # is the root service hpanel-term).
+    cap_add: [SYS_ADMIN]
+    security_opt: ["apparmor=unconfined"]
     depends_on:
       mariadb:
         condition: service_healthy
