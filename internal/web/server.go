@@ -134,7 +134,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -188,6 +188,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /settings", adminOnly(s.saveSettings))
 	authed.HandleFunc("POST /settings/update", adminOnly(s.checkUpdate))
 	authed.HandleFunc("GET /firewall", adminOnly(s.firewallPage))
+	authed.HandleFunc("GET /services", adminOnly(s.servicesPage))
+	authed.HandleFunc("POST /services/auto", adminOnly(s.servicesAuto))
+	authed.HandleFunc("POST /services/{unit}/{action}", adminOnly(s.serviceOp))
 	authed.HandleFunc("POST /firewall", adminOnly(s.firewallAdd))
 	authed.HandleFunc("POST /firewall/unban", adminOnly(s.unbanIP))
 	authed.HandleFunc("POST /firewall/{id}/delete", adminOnly(s.firewallDelete))

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/cloudflare"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
@@ -70,6 +71,9 @@ func (m *Manager) EnableMail(ctx context.Context, siteID int64) error {
 	}
 	site, err := m.Store.Site(siteID)
 	if err != nil {
+		return err
+	}
+	if err := m.Services.Ensure(ctx, "mail", 60*time.Second); err != nil {
 		return err
 	}
 	if _, err := m.Mail.GenerateDKIM(site.Domain); err != nil {

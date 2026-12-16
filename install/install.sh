@@ -522,10 +522,15 @@ esac
 log "Unități systemd"
 install -m 0644 "$REPO_DIR"/install/systemd/hpanel.service "$REPO_DIR"/install/systemd/hpanel-ols-reload.path \
   "$REPO_DIR"/install/systemd/hpanel-ols-reload.service "$REPO_DIR"/install/systemd/hpanel-cron.service \
-  "$REPO_DIR"/install/systemd/hpanel-mail-reload.path "$REPO_DIR"/install/systemd/hpanel-mail-reload.service /etc/systemd/system/
+  "$REPO_DIR"/install/systemd/hpanel-mail-reload.path "$REPO_DIR"/install/systemd/hpanel-mail-reload.service \
+  "$REPO_DIR"/install/systemd/hpanel-services.path "$REPO_DIR"/install/systemd/hpanel-services.service /etc/systemd/system/
+# Service requests from the panel (Servicii page): written by the panel,
+# read and emptied by root (hpanel-services.service).
+install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$DATA_DIR/run/services"
 [[ $WITH_DOCKER == 1 ]] && install -m 0644 "$REPO_DIR"/install/systemd/hpapps-docker.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now hpanel-ols-reload.path
+systemctl enable --now hpanel-services.path
 [[ $WITH_MAIL == 1 ]] && systemctl enable --now hpanel-mail-reload.path
 if [[ $WITH_DOCKER == 1 ]]; then
   systemctl enable --now hpapps-docker.service

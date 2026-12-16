@@ -13,6 +13,8 @@
 //	                          installer only (root): prepare OLS's main config
 //	hpanel firewall-apply     root, from hpanel-firewall units only: load the
 //	                          nftables table (base + rules written by the panel)
+//	hpanel service-apply      root, from hpanel-services.service only: run the
+//	                          start/stop/restart requests of the panel (fixed allowlist)
 package main
 
 import (
@@ -22,6 +24,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/cms"
+	"github.com/vadikonline1/shared-hosting/internal/services"
 	"log"
 	"net"
 	"net/http"
@@ -71,6 +74,17 @@ func main() {
 		// nftables table from root's base file and the panel's rules file,
 		// validating every field again. It reads no other panel state.
 		firewallApply(flag.Args()[1:])
+		return
+	}
+	if flag.Arg(0) == "service-apply" {
+		// Root, from hpanel-services.service only: the requests are data,
+		// checked against the fixed allowlist of internal/services.
+		if os.Geteuid() != 0 {
+			log.Fatal("service-apply rulează doar ca root (hpanel-services.service)")
+		}
+		if err := services.Apply("/var/lib/hpanel/run/services", filepath.Join(stateDir, "services.json"), "systemctl"); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
 	if os.Geteuid() == 0 {
@@ -267,6 +281,15 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	}
 	m.EnsureLayout()
 	go m.CleanTmpLoop(ctx)
+	if spool := filepath.Join(cfg.DataDir, "run", "services"); dirExists(spool) {
+		m.Services = &services.Controller{
+			Spool: spool, ResultPath: filepath.Join(stateDir, "services.json"),
+			Auto:   func() bool { return m.Store.Setting(web.SettingServicesAuto) != "off" },
+			Needed: m.ServiceNeeds,
+			Log:    func(msg string) { m.Store.AddAudit("sistem", "", "servicii: "+msg) },
+		}
+		go m.Services.Loop(ctx, 5*time.Minute)
+	}
 	mon := &monitor.Monitor{
 		Read: sysinfo.Reader{}.Read,
 		Services: func(ctx context.Context) map[string]string {
@@ -384,6 +407,11 @@ func firewallApply(args []string) {
 		log.Fatal(err)
 	}
 	log.Printf("firewall aplicat: %d reguli", len(rules))
+}
+
+func dirExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
 }
 
 func groupID(name string) int {

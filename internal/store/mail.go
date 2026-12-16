@@ -29,6 +29,13 @@ func (s *Store) MailEnabled(siteID int64) bool {
 	return n > 0
 }
 
+// MailDomainCount is how many sites have mail enabled.
+func (s *Store) MailDomainCount() int {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM mail_domains`).Scan(&n)
+	return n
+}
+
 func (s *Store) EnableMail(siteID int64) error {
 	_, err := s.db.Exec(`INSERT INTO mail_domains(site_id, created_at) VALUES(?, ?) ON CONFLICT DO NOTHING`, siteID, time.Now().Unix())
 	return err
