@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"strings"
 
 	"github.com/vadikonline1/shared-hosting/internal/cloudflare"
@@ -293,15 +292,8 @@ func (m *Manager) MailRecords(site *store.Site) ([]MailRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	spf := "v=spf1 mx a:" + m.MailHost
-	if ip := net.ParseIP(m.PublicIP()); ip != nil {
-		if ip.To4() != nil {
-			spf += " ip4:" + ip.String()
-		} else {
-			spf += " ip6:" + ip.String()
-		}
-	}
-	spf += " ~all"
+	incs, _ := ParseSPFIncludes(site.SPFInclude)
+	spf := BuildSPF(m.MailHost, m.PublicIP(), incs)
 	return []MailRecord{
 		{Type: "MX", Name: site.Domain, Content: m.MailHost, Priority: 10},
 		{Type: "TXT", Name: site.Domain, Content: spf},
