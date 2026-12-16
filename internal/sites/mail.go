@@ -85,6 +85,7 @@ func (m *Manager) EnableMail(ctx context.Context, siteID int64) error {
 	if err := m.writeMail(); err != nil {
 		return err
 	}
+	m.syncLocalDNSLogged()
 	if site.CFZone != "" {
 		if _, err := m.SyncMailDNS(ctx, siteID); err != nil {
 			return fmt.Errorf("e-mail activat, dar DNS: %w", err)
@@ -118,6 +119,7 @@ func (m *Manager) removeMail(ctx context.Context, siteID int64) error {
 	if err := m.writeMail(); err != nil {
 		return err
 	}
+	m.syncLocalDNSLogged()
 	if site.CFZone != "" {
 		if err := m.removeMailDNS(ctx, site); err != nil {
 			log.Printf("DNS e-mail %s: %v", site.Domain, err)

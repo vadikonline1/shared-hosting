@@ -217,6 +217,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mailData(site, data)
 	s.gitData(r, site, data)
+	s.dnsData(site, data)
 	data["PGOn"] = s.Sites.PG != nil
 	s.render(w, r, "site", site.Domain, data, "", "")
 }
@@ -290,6 +291,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		"Updates": s.UpdateTrigger != "", "Update": s.updateStatus(),
 		"TGOn": st(SettingTGToken) != "" && st(SettingTGChat) != "", "TGToken": mask(st(SettingTGToken)), "TGChat": st(SettingTGChat),
 		"Daily": st(SettingNotifyDaily) != "off",
+		"DNSOn": s.Sites.LocalDNSOn(), "Nameservers": strings.Join(s.Sites.Nameservers(), ", "),
 	}, "", "")
 }
 
@@ -323,6 +325,11 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		} else {
 			err = s.Store.SetSetting(sites.SettingPublicIP, ip)
 		}
+		if err == nil {
+			err = s.Sites.SyncLocalDNS()
+		}
+	case "nameservers":
+		err = s.Sites.SetNameservers(r.FormValue("nameservers"))
 	case "captcha":
 		err = s.saveCaptcha(r)
 	case "telegram":
@@ -334,7 +341,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	default:
 		err = fmt.Errorf("secțiune necunoscută")
 	}
-	tab := map[string]string{"cloudflare": "#cloudflare", "ip": "#network", "captcha": "#captcha", "telegram": "#notify"}[r.FormValue("section")]
+	tab := map[string]string{"cloudflare": "#cloudflare", "ip": "#network", "nameservers": "#network", "captcha": "#captcha", "telegram": "#notify"}[r.FormValue("section")]
 	back(w, r, "/settings"+tab, err, "Setări salvate")
 }
 

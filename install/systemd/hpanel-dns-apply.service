@@ -1,0 +1,8 @@
+# Started by hpanel-dns-apply.path. Fixed command; the zones are data,
+# checked again (names, named-checkzone, named-checkconf) before BIND loads them.
+[Unit]
+Description=Load hpanel DNS zones into BIND
+
+[Service]
+Type=oneshot
+ExecStart=/opt/hpanel/bin/hpanel dns-apply

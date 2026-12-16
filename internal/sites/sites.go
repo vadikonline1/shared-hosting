@@ -25,6 +25,7 @@ import (
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
+	"github.com/vadikonline1/shared-hosting/internal/dnszone"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
@@ -97,7 +98,15 @@ type Manager struct {
 	// DefaultIP is used for DNS records until one is saved in Settings.
 	DefaultIP string
 
-	mu sync.Mutex // serialises config rendering and port allocation
+	// LocalDNS writes the zones served by this server's BIND (sites without
+	// Cloudflare); nil when BIND isn't installed. OnDNSPorts runs when the
+	// first zone appears or the last one goes (port 53 in the firewall).
+	LocalDNS   *dnszone.Writer
+	OnDNSPorts func()
+
+	mu       sync.Mutex // serialises config rendering and port allocation
+	dnsMu    sync.Mutex
+	dnsZones int // zones written last time (-1 before the first write)
 }
 
 func (m *Manager) upstream(s *store.Site) string {
@@ -218,7 +227,11 @@ func (m *Manager) Apply() error {
 	if err := m.OLS.RenderAll(list); err != nil {
 		return err
 	}
-	return m.OLS.Reload()
+	if err := m.OLS.Reload(); err != nil {
+		return err
+	}
+	m.syncLocalDNSLogged() // host names follow site changes
+	return nil
 }
 
 const welcome = `<!doctype html>
@@ -587,7 +600,8 @@ func (m *Manager) Suspend(ctx context.Context, id int64, on bool) error {
 
 // ServiceNeeds reports which optional services have sites using them.
 func (m *Manager) ServiceNeeds() map[string]bool {
-	need := map[string]bool{"mail": m.Store.MailDomainCount() > 0, "postgres": m.Store.PostgresCount() > 0}
+	need := map[string]bool{"mail": m.Store.MailDomainCount() > 0, "postgres": m.Store.PostgresCount() > 0,
+		"dns": m.Store.LocalDNSCount() > 0}
 	all, _ := m.Store.Sites()
 	for _, s := range all {
 		if s.IsApp() {

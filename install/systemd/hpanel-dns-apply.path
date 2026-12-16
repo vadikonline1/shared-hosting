@@ -1,0 +1,10 @@
+# The panel touches this file after writing the local DNS zones.
+[Unit]
+Description=Watch for hpanel DNS zone changes
+
+[Path]
+PathModified=/var/lib/hpanel/run/dns-reload
+Unit=hpanel-dns-apply.service
+
+[Install]
+WantedBy=multi-user.target

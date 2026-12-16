@@ -45,6 +45,11 @@ type Config struct {
 	Postgres struct {
 		DSN string `json:"dsn"`
 	} `json:"postgres"`
+	// DNS: the directory where the panel writes the local zones (BIND);
+	// empty when BIND isn't installed.
+	DNS struct {
+		Dir string `json:"dir"`
+	} `json:"dns"`
 	// CMS: where WordPress is downloaded from (default wordpress.org).
 	CMS struct {
 		WordPressURL string `json:"wordpress_url"`

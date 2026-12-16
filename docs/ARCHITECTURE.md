@@ -198,6 +198,15 @@ Instalatorul creează contul MariaDB `hpanel@localhost` cu privilegiile la nivel
 - Backup: `pg_dump --no-owner --no-privileges` în `databases/<nume>.pg.sql`; restaurarea rulează `psql` cu rolul bazei, deci obiectele rămân ale site-ului.
 - Serviciul `postgresql` e în lista „Servicii” și se oprește automat când nu există nicio bază PostgreSQL (dacă oprirea automată e activă); pornește din nou la crearea primei baze.
 
+## DNS local (BIND) pentru domeniile fără Cloudflare
+
+- Instalat implicit (`--no-dns` îl sare): `bind9` pe Debian/Ubuntu, `bind` pe Rocky/Alma. Doar autoritar: fără recursivitate, fără transferuri de zonă (AXFR), fără actualizări dinamice, versiune ascunsă, rate limiting pe răspunsuri.
+- `named` rulează doar cât există zone: pornește la prima zonă (controlul serviciilor) și se oprește automat când nu mai e niciuna (dacă oprirea automată e activă). Portul 53 (UDP+TCP) e deschis în firewall de panel doar cât există zone.
+- Panelul (utilizator `hpanel`) scrie fișierele de zonă și `zones.json` în `/var/lib/hpanel/dns` și atinge `run/dns-reload`. Root (`hpanel-dns-apply.path` → `hpanel dns-apply`) citește fișierele fără să urmeze symlink-uri, verifică numele zonelor, rulează `named-checkzone` pe o copie în `/etc/bind/hpanel` (Debian, permis de AppArmor) sau `/var/named/hpanel` (RHEL, context SELinux `named_zone_t`), scrie `zones.conf`, rulează `named-checkconf` și reîncarcă `named`. O zonă greșită își păstrează versiunea anterioară; un `zones.conf` respins e restaurat. Rezultatul ajunge în `/var/lib/hpanel-state/dns.json` și apare în tabul DNS.
+- Pe fiecare site, tabul „DNS”: administratorul pornește DNS-ul local; panelul ține singur A/AAAA pentru gazdele site-ului (inclusiv alias-uri), glue pentru serverele de nume din domeniu și, cu e-mail, MX, SPF, DKIM, DMARC. Utilizatorul poate adăuga A, AAAA, CNAME, MX, TXT, CAA, SRV (validate; CNAME nu poate sta lângă alte înregistrări). Serialul e de forma AAAALLZZnn și crește doar când zona se schimbă.
+- Serverele de nume (Setări → Rețea) sunt implicit `ns1.`/`ns2.` din domeniul hostname-ului panelului; la registrar se creează ca „child nameservers” cu IP-ul public.
+- Wildcard rămâne doar cu Cloudflare (certificatul wildcard cere DNS-01 prin Cloudflare).
+
 ## E-mail (etapa 4)
 
 ```
@@ -237,7 +246,7 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 
 ## Controlul serviciilor
 
-- Pagina „Servicii” (doar administratori) arată serviciile instalate dintr-o listă fixă (OpenLiteSpeed + PHP, MariaDB, PostgreSQL, Exim, Dovecot, Rspamd, Redis/Valkey, ClamAV, Docker rootless, cron) cu starea și memoria lor (`systemctl show`, fără privilegii).
+- Pagina „Servicii” (doar administratori) arată serviciile instalate dintr-o listă fixă (OpenLiteSpeed + PHP, MariaDB, PostgreSQL, BIND, Exim, Dovecot, Rspamd, Redis/Valkey, ClamAV, Docker rootless, cron) cu starea și memoria lor (`systemctl show`, fără privilegii).
 - Pornire/oprire/repornire: panelul scrie o cerere JSON în `/var/lib/hpanel/run/services/`; `hpanel-services.path` (DirectoryNotEmpty) pornește ca root `hpanel service-apply`, care verifică din nou lista fixă, rulează `systemctl enable --now` / `disable --now` / `restart` și golește directorul. Rezultatele: `/var/lib/hpanel-state/services.json`. OpenLiteSpeed poate fi doar repornit.
 - Oprire automată (implicit activă): la 5 minute, Docker rootless rulează doar dacă există site-uri Node.js/Docker, iar Dovecot și Rspamd doar dacă un domeniu are e-mail. Crearea unei aplicații sau activarea e-mailului pornește serviciul și așteaptă să fie activ. Un serviciu oprit e și dezactivat, deci monitorizarea nu îl raportează ca picat.
 

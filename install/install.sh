@@ -16,6 +16,7 @@
 #        [--no-pull]             (do not fetch the latest main before installing)
 #        [--no-antivirus]        (ClamAV for uploads; skipped anyway below 2 GB RAM)
 #        [--no-postgres]         (PostgreSQL databases for sites, besides MariaDB)
+#        [--no-dns]              (BIND: local DNS for domains without Cloudflare)
 #
 # Auto-update (default on): a root-owned clone in /opt/hpanel/src is checked
 # hourly; when main moves, this installer is re-run with the same arguments
@@ -40,6 +41,7 @@ WITH_ANTISPAM=1
 WITH_WEBMAIL=1
 WITH_AV=1
 WITH_PG=1
+WITH_DNS=1
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SELF_PULL=1
 ORIG_ARGS=("$@")
@@ -62,6 +64,7 @@ while [[ $# -gt 0 ]]; do
     --no-pull) SELF_PULL=0; shift ;;
     --no-antivirus) WITH_AV=0; shift ;;
     --no-postgres) WITH_PG=0; shift ;;
+    --no-dns) WITH_DNS=0; shift ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
 done
@@ -457,6 +460,17 @@ if [[ $WITH_PG == 1 ]]; then
   else warn "PostgreSQL nu a putut fi instalat: site-urile au doar MariaDB"; fi
 fi
 
+# ---------------------------------------------------------------- local DNS
+DNS_DIR=""
+if [[ $WITH_DNS == 1 ]]; then
+  log "DNS local (BIND, doar autoritar; pornește la prima zonă)"
+  if FAMILY="$FAMILY" bash "$REPO_DIR/install/dns/setup-bind.sh"; then
+    DNS_DIR="$DATA_DIR/dns"
+    install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0750 "$DNS_DIR"
+    touch "$DATA_DIR/run/dns-reload"; chown "$PANEL_USER:$PANEL_USER" "$DATA_DIR/run/dns-reload"
+  else warn "BIND nu a putut fi instalat: DNS-ul domeniilor rămâne la furnizorul lor"; fi
+fi
+
 # -------------------------------------------------------------- config file
 log "Configurație"
 MAIL_CFG_DIR=""; [[ $WITH_MAIL == 1 ]] && MAIL_CFG_DIR="$MAIL_DIR"
@@ -488,7 +502,8 @@ cat > "$ETC/config.json" <<JSON
   "mail": { "dir": "$MAIL_CFG_DIR", "vmail_dir": "$VMAIL_DIR", "reload_trigger": "$DATA_DIR/run/mail-reload", "dkim_selector": "hpanel" },
   "webmail": { "root": "$WM_ROOT", "data": "$WEBMAIL_DATA", "user": "$WEBMAIL_USER" },
   "antivirus": { "clamd": "$CLAMD_ADDR" },
-  "postgres": { "dsn": "$PG_DSN" }
+  "postgres": { "dsn": "$PG_DSN" },
+  "dns": { "dir": "$DNS_DIR" }
 }
 JSON
 chown root:"$PANEL_USER" "$ETC/config.json"; chmod 0640 "$ETC/config.json"
@@ -539,7 +554,8 @@ log "Unități systemd"
 install -m 0644 "$REPO_DIR"/install/systemd/hpanel.service "$REPO_DIR"/install/systemd/hpanel-ols-reload.path \
   "$REPO_DIR"/install/systemd/hpanel-ols-reload.service "$REPO_DIR"/install/systemd/hpanel-cron.service \
   "$REPO_DIR"/install/systemd/hpanel-mail-reload.path "$REPO_DIR"/install/systemd/hpanel-mail-reload.service \
-  "$REPO_DIR"/install/systemd/hpanel-services.path "$REPO_DIR"/install/systemd/hpanel-services.service /etc/systemd/system/
+  "$REPO_DIR"/install/systemd/hpanel-services.path "$REPO_DIR"/install/systemd/hpanel-services.service \
+  "$REPO_DIR"/install/systemd/hpanel-dns-apply.path "$REPO_DIR"/install/systemd/hpanel-dns-apply.service /etc/systemd/system/
 # Service requests from the panel (Servicii page): written by the panel,
 # read and emptied by root (hpanel-services.service).
 install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$DATA_DIR/run/services"
@@ -548,6 +564,7 @@ systemctl daemon-reload
 systemctl enable --now hpanel-ols-reload.path
 systemctl enable --now hpanel-services.path
 [[ $WITH_MAIL == 1 ]] && systemctl enable --now hpanel-mail-reload.path
+[[ -n $DNS_DIR ]] && systemctl enable --now hpanel-dns-apply.path
 if [[ $WITH_DOCKER == 1 ]]; then
   systemctl enable --now hpapps-docker.service
   for _ in $(seq 1 30); do [[ -S $DOCKER_SOCK ]] && break; sleep 1; done
@@ -569,6 +586,7 @@ UPD_ARGS=(--hostname "$HOSTNAME_PANEL" --email "$EMAIL" --sftp-port "$SFTP_PORT"
 [[ $WITH_WEBMAIL == 0 ]] && UPD_ARGS+=(--no-webmail)
 [[ $WITH_AV == 0 ]] && UPD_ARGS+=(--no-antivirus)
 [[ $WITH_PG == 0 ]] && UPD_ARGS+=(--no-postgres)
+[[ $WITH_DNS == 0 ]] && UPD_ARGS+=(--no-dns)
 ( umask 077; printf 'ARGS=(%s)\n' "$(printf '%q ' "${UPD_ARGS[@]}")" > "$ETC/install.args" )
 chown root:root "$ETC/install.args"; chmod 0600 "$ETC/install.args"
 
@@ -660,6 +678,7 @@ cat <<DONE
  SFTP:       port $SFTP_PORT (conturi create din panel, per site)
  Actualizare: $( [[ $AUTO_UPDATE == 1 ]] && echo "automată din main, la fiecare oră (log: /var/log/hpanel-update.log)" || echo "dezactivată (--no-auto-update)" )
  Antispam:   $( [[ $WITH_MAIL == 1 && ${ANTISPAM:-0} == 1 ]] && echo "rspamd (respinge la scor 15, marchează X-Spam-Flag de la 6)" || echo "nu" )
+ DNS local:  $( [[ -n "$DNS_DIR" ]] && echo "BIND (pornește la prima zonă; port 53 deschis doar atunci)" || echo "nu" )
  PostgreSQL: $( [[ -n "$PG_DSN" ]] && echo "da (127.0.0.1:5432, baze per site din panel)" || echo "nu" )
  Antivirus:  $( [[ -n "$CLAMD_ADDR" ]] && echo "ClamAV (scanează fișierele încărcate din panel și SFTP)" || echo "nu" )
  Webmail:    $( [[ -n "$WM_ROOT" ]] && echo "https://webmail.$HOSTNAME_PANEL (și webmail.<domeniu> pentru site-urile cu alias de panel; DNS A spre server)" || echo "nu" )
