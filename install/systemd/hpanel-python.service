@@ -1,0 +1,40 @@
+# Runs the Python sites (internal/pyapp). The daemon is root only to start
+# each application as its own site's user (hp_<slug>, checked again) and to
+# read the list the panel writes; it never touches the sites' files itself.
+# No User=root: with it, systemd 255 (Ubuntu 24.04) drops CAP_SETUID.
+[Unit]
+Description=hpanel Python sites
+After=network-online.target mariadb.service postgresql.service
+Wants=network-online.target
+
+[Service]
+Group=hpanel
+ExecStart=/opt/hpanel/bin/hpanel python-daemon
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+KillMode=mixed
+LogsDirectory=hpanel-python
+LogsDirectoryMode=0750
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL CAP_DAC_READ_SEARCH
+ProtectSystem=strict
+ReadWritePaths=/home /var/lib/hpanel-state
+InaccessiblePaths=-/etc/hpanel
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+# One cgroup per site below this one: memory and process limits.
+Delegate=memory pids
+MemoryAccounting=yes
+TasksMax=infinity
+
+[Install]
+WantedBy=multi-user.target

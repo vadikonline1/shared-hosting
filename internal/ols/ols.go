@@ -30,11 +30,14 @@ type Site struct {
 	User       string
 	Domain     string
 	Slug       string
-	Kind       string // "php", "static", "proxy", "node", "docker"
+	Kind       string // "php", "static", "proxy", "node", "docker", "python"
 	PanelAlias bool
 	SSL        bool
-	// Upstream is host:port for proxied kinds (proxy/node/docker).
+	// Upstream is host:port for proxied kinds (proxy/node/docker/python).
 	Upstream string
+	// StaticDir and MediaDir, inside the site's app/, are served directly at
+	// /static/ and /media/ (python).
+	StaticDir, MediaDir string
 	// Wildcard maps *.<domain> to the site too (exact hosts, such as the
 	// panel aliases, still match first).
 	Wildcard bool
@@ -215,6 +218,8 @@ type mapping struct {
 
 type vhostRef struct {
 	Name, Root, Conf string
+	// NoScript stops the server-wide PHP handler from running .php files.
+	NoScript bool
 }
 
 // RenderAll renders every vhost file and main.conf in memory, checks them
@@ -250,7 +255,7 @@ func (r *Renderer) RenderAll(sites []Site) error {
 	if err := os.MkdirAll(filepath.Join(panelRoot, "html"), 0o750); err != nil {
 		return err
 	}
-	refs = append(refs, vhostRef{"hpanel", panelRoot, filepath.Join(vdir, "hpanel.conf")})
+	refs = append(refs, vhostRef{"hpanel", panelRoot, filepath.Join(vdir, "hpanel.conf"), false})
 	// "*" makes the panel the default vhost, so it also answers on the
 	// server's IP and on localhost (no DNS needed, e.g. on a LAN test box).
 	// Named site hosts still match first.
@@ -270,7 +275,7 @@ func (r *Renderer) RenderAll(sites []Site) error {
 		}, want); err != nil {
 			return err
 		}
-		refs = append(refs, vhostRef{"webmail", r.WebmailRoot, filepath.Join(vdir, "webmail.conf")})
+		refs = append(refs, vhostRef{"webmail", r.WebmailRoot, filepath.Join(vdir, "webmail.conf"), false})
 		httpMaps = append(httpMaps, mapping{"webmail", wh})
 		httpsMaps = append(httpsMaps, mapping{"webmail", wh})
 	}
@@ -279,7 +284,7 @@ func (r *Renderer) RenderAll(sites []Site) error {
 		if err := r.writeVHost(vdir, "phpmyadmin", pmaTpl, map[string]any{"R": r}, want); err != nil {
 			return err
 		}
-		refs = append(refs, vhostRef{"phpmyadmin", r.PMARoot, filepath.Join(vdir, "phpmyadmin.conf")})
+		refs = append(refs, vhostRef{"phpmyadmin", r.PMARoot, filepath.Join(vdir, "phpmyadmin.conf"), false})
 	}
 
 	for _, s := range sites {
@@ -300,7 +305,8 @@ func (r *Renderer) RenderAll(sites []Site) error {
 		}, want); err != nil {
 			return err
 		}
-		refs = append(refs, vhostRef{name, r.SiteRoot(s.Domain), filepath.Join(vdir, name+".conf")})
+		// Visitors' uploads in a Python site's media/ must never run as PHP.
+		refs = append(refs, vhostRef{name, r.SiteRoot(s.Domain), filepath.Join(vdir, name+".conf"), s.Kind == "python"})
 		hosts := strings.Join(Hosts(s), ", ")
 		httpMaps = append(httpMaps, mapping{name, hosts})
 		if s.SSL {
@@ -322,7 +328,7 @@ func (r *Renderer) RenderAll(sites []Site) error {
 			}, want); err != nil {
 				return err
 			}
-			refs = append(refs, vhostRef{pname, panelRoot, filepath.Join(vdir, pname+".conf")})
+			refs = append(refs, vhostRef{pname, panelRoot, filepath.Join(vdir, pname+".conf"), false})
 			ph := strings.Join(PanelHosts(s), ", ")
 			httpMaps = append(httpMaps, mapping{pname, ph})
 			httpsMaps = append(httpsMaps, mapping{pname, ph})
@@ -336,7 +342,7 @@ func (r *Renderer) RenderAll(sites []Site) error {
 				}, want); err != nil {
 					return err
 				}
-				refs = append(refs, vhostRef{wname, r.WebmailRoot, filepath.Join(vdir, wname+".conf")})
+				refs = append(refs, vhostRef{wname, r.WebmailRoot, filepath.Join(vdir, wname+".conf"), false})
 				httpMaps = append(httpMaps, mapping{wname, WebmailHost(s.Domain)})
 				httpsMaps = append(httpsMaps, mapping{wname, WebmailHost(s.Domain)})
 			}
@@ -493,7 +499,7 @@ virtualhost {{.Name}} {
   vhRoot                  {{.Root}}
   configFile              {{.Conf}}
   allowSymbolLink         1
-  enableScript            1
+  enableScript            {{if .NoScript}}0{{else}}1{{end}}
   restrained              1
 }
 {{end}}
@@ -638,7 +644,19 @@ context / {
 websocket / {
   address                 {{.S.Upstream}}
 }
-{{else}}
+{{if .S.StaticDir}}
+context /static/ {
+  location                $VH_ROOT/app/{{.S.StaticDir}}/
+  allowBrowse             1
+  addDefaultCharset       off
+}
+{{end}}{{if .S.MediaDir}}
+context /media/ {
+  location                $VH_ROOT/app/{{.S.MediaDir}}/
+  allowBrowse             1
+  addDefaultCharset       off
+}
+{{end}}{{else}}
 index {
   useServer               0
   indexFiles              {{if eq .S.Kind "php"}}index.php, {{end}}index.html

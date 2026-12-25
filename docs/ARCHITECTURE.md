@@ -44,6 +44,7 @@ Ubuntu 22.04/24.04, Debian 12/13, Rocky Linux / AlmaLinux / RHEL 9 și 10. Difer
 | `hpsites` | procesele PHP ale site-urilor (și workerii OLS pe versiunile vechi) | să citească/scrie fișierele site-urilor | să citească datele panelului (`/var/lib/hpanel` e 0700, `/etc/hpanel` e root:hpanel 0640) |
 | `lswrkr` | workerii OLS pe versiunile noi (`workerUser`) | să citească fișierele site-urilor (membru `hpsites`) | — |
 | `hpapps` | daemonul Docker rootless și containerele aplicațiilor | să scrie în `app/` și `data/` ale site-urilor de tip aplicație (ACL-uri puse de panel) | root: containerele rulează într-un user namespace al lui `hpapps` |
+| `hppython` | doar la instalare: descarcă uv și versiunile Python în `/opt/hpanel/python` | să scrie acolo cât rulează instalatorul; apoi totul trece la root | login, orice serviciu |
 
 `hpanel` e membru al grupului `hpsites`, invers nu. Directoarele site-urilor sunt `hpanel:hpsites` cu bitul setgid, deci tot ce creează panelul sau PHP rămâne în grupul `hpsites` și poate fi gestionat de ambele părți.
 
@@ -108,6 +109,21 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 Implicit, fiecare site folosește cel mai nou lsphp instalat de root. Alte versiuni se instalează cu `--php-extra 8.3,8.4`, iar panelul le detectează din `/usr/local/lsws/lsphpXY/bin/lsphp`. Un administrator alege pe pagina site-ului versiunea și `disable_functions`. Acestea ajung în vhost-ul OLS (`path` al extprocessor-ului și `php_admin_value`). Panelul acceptă doar nume de funcții valide, maxim 100.
 
 Procesele lsphp detașate supraviețuiesc unui restart grațios al OLS. De aceea numele socket-ului LSAPI conține un hash al binarului și al setărilor: la o schimbare, OLS pornește un proces nou, iar cel vechi se oprește când e inactiv. Cron-ul site-ului primește în PATH directorul aceleiași versiuni. Daemonul cron acceptă doar `/usr/local/lsws/lsphpNN/bin`.
+
+## Site-uri Python (Django, Flask, FastAPI)
+
+Merg ca site-urile PHP: direct pe server, fără Docker, cu utilizatorul Linux al site-ului (`hp_<slug>`). Cer câte un utilizator pe site, deci nu există cu `--shared-sites-user`.
+
+- **Versiuni**: python3 al distribuției plus cele mai noi două versiuni stabile (`--python 3.14,3.13` alege altele, `--no-python` renunță). Sunt build-urile python-build-standalone, instalate cu uv (care verifică SHA-256) în `/opt/hpanel/python`, ale lui root. Reparațiile (3.14.x) vin la fiecare actualizare. Cea mai nouă e implicită la un site nou, iar versiunile vechi nu se șterg.
+- **Cine pornește aplicația**: panelul scrie lista în `/var/lib/hpanel/run/pyapps.json`. `hpanel-python.service` (root, doar cu `CAP_SETUID`, `CAP_SETGID`, `CAP_KILL`, `CAP_DAC_READ_SEARCH`) o citește, o validează din nou, verifică utilizatorul (home exact `/home/<domeniu>`) și pornește `hpanel py-exec` ca acel utilizator. Root nu atinge fișierele site-ului.
+- **Instalarea** se face ca utilizatorul site-ului: `~/venv`, apoi `app/requirements.txt` (sau `pyproject.toml`), serverul dacă lipsește (gunicorn pentru WSGI, uvicorn pentru ASGI) și comanda opțională de după instalare (de ex. `migrate` și `collectstatic`). Se repetă la schimbarea versiunii, la „Reinstalează pachetele” și la un deploy din Git.
+- **Pornire**: automată (caută `manage.py`/`wsgi.py`/`asgi.py`, apoi obiectul Flask sau FastAPI din `app.py`, `main.py` etc.), WSGI, ASGI sau o comandă proprie care ascultă pe `127.0.0.1:$PORT`.
+- **Portul** (20000–29999, doar loopback) e deschis de daemon și dat aplicației ca socket, deci alt utilizator nu îl poate lua. Cât aplicația e oprită, daemonul răspunde cu o pagină 503. La comanda proprie aplicația deschide singură portul, iar între oprire și pornire el e liber câteva clipe.
+- **Căderi**: repornire după 1 s, 2 s, 4 s … maximum 60 s. O instalare eșuată nu se reia până nu schimbi ceva. Starea și mesajul apar în tab-ul „Aplicație”, jurnalul în „Loguri” (`/var/log/hpanel-python/<domeniu>.log`, 5 MB plus o copie).
+- **Limite**: 512 procese și 1 GiB de memorie pe site, prin cgroup v2. Fără cgroup v2 rămâne doar limita de procese.
+- **Fișiere statice**: directoarele alese din `app/` sunt servite direct de OLS la `/static/` și `/media/`. PHP e oprit pe aceste site-uri, ca un fișier `.php` încărcat de un vizitator în media să nu fie executat.
+- `venv/` nu intră în backup. În terminalul site-ului, `python` și `pip` sunt cele din `venv/`; în cron se scrie `venv/bin/python`.
+- Serverul nu are compilator instalat de hpanel: pachetele fără wheel pentru versiunea aleasă eșuează la instalare. O versiune Python mai veche rezolvă de obicei.
 
 ## Antispam
 
@@ -345,6 +361,7 @@ internal/web           handlere HTTP + șabloane
 internal/docker        client minimal pentru API-ul Docker (socket unix)
 internal/cloudflare    client DNS Cloudflare
 internal/cron          parser cron + daemon (rulează ca hpsites)
+internal/pyapp         site-uri Python: daemonul root și py-exec (mediu virtual, gunicorn/uvicorn)
 internal/sftpd         server SFTP integrat, conturi virtuale
 internal/backup        restic (local, S3, Google Drive prin rclone)
 install/               install.sh, update.sh, unități systemd
@@ -380,5 +397,7 @@ deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 - fără erori sau avertismente OLS pentru directivele generate (inclusiv `websocket`, `umask`).
 
 - protecția contra atacurilor, cu tabelul nftables real în containerul de test și `hpanel-shield.service` sub systemd: parole pe un sshd real (prin journald), scanare cu nmap, SQL injection, path traversal, scanare de 404-uri, flood de conexiuni, parole pe panel, SFTP și SMTP AUTH, relay, atacator și vizitator prin Cloudflare simulat, header `CF-Connecting-IP` falsificat, treptele până la permanent, deblocare, repornire (blocările rămân) și descărcarea tuturor listelor publice;
+
+- site-uri Python, cu instalatorul complet pe Ubuntu 24.04 și Rocky 9 (containere systemd): Flask, FastAPI și Django create din panel, administrarea Django prin HTTPS, fișiere statice, WebSocket, deploy din Git, comandă proprie, schimbarea versiunii, oprire, suspendare, ștergere, 1440 de cereri cu 36 de clienți simultani fără erori și izolarea între site-uri. **Neverificate:** limita de memorie prin cgroup v2 (mediul de test are cgroup v1) și SELinux.
 
 **Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea efectivă pe Ubuntu și pe Rocky (repo-urile LiteSpeed/Rocky nu sunt accesibile din mediul de test), Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).

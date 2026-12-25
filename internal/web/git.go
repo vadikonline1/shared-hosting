@@ -15,6 +15,10 @@ import (
 
 func (s *Server) gitData(r *http.Request, site *store.Site, data map[string]any) {
 	data["GitOn"] = s.Sites.Git != nil
+	data["GitKeep"] = ".env uploads"
+	if site.IsPython() {
+		data["GitKeep"] = sites.PythonGitKeep
+	}
 	data["GitTargets"] = sites.GitTargets(site)
 	data["GitIntervals"] = sites.GitIntervals
 	if g, err := s.Store.SiteGit(site.ID); err == nil {

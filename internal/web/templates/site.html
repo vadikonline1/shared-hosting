@@ -14,7 +14,7 @@
       <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#info"/></svg>Detalii</h2></div>
       <dl class="kv">
         <dt>Director</dt><dd><code>{{.Data.Root}}</code></dd>
-        <dt>Tip</dt><dd>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy → <code>{{$s.Upstream}}</code>{{else}}HTML static{{end}}</dd>
+        <dt>Tip</dt><dd>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "python"}}Python{{with .Data.Py}} {{.Version}}{{end}}{{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy → <code>{{$s.Upstream}}</code>{{else}}HTML static{{end}}</dd>
         <dt>Gazde</dt><dd>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.Wildcard}}, *.{{$s.Domain}}{{end}}{{if $s.PanelAlias}}<div class="mute small">panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}</div>{{end}}</dd>
         {{if $s.HostPort}}<dt>Port local</dt><dd><code>127.0.0.1:{{$s.HostPort}}</code></dd>{{end}}
         <dt>Creat</dt><dd>{{time $s.CreatedAt}}</dd>
@@ -106,6 +106,51 @@
 </section>
 {{end}}
 
+{{with .Data.Py}}{{$py := .}}{{$st := $.Data.PyStatus}}
+<section id="app" data-tab>
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#python"/></svg>Aplicație Python</h2><p>Rulează ca utilizatorul site-ului, din <a href="/sites/{{$s.ID}}/files?p=app">app/</a>, cu pachetele din <code>venv/</code>.</p></div>
+      <div>
+      {{if eq $st.State "running"}}<span class="badge on">rulează</span> <span class="mute small">din {{time $st.Since}}</span>
+      {{else if eq $st.State "installing"}}<span class="badge info">se instalează</span>
+      {{else if eq $st.State "starting"}}<span class="badge info">pornește</span>
+      {{else if eq $st.State "stopped"}}<span class="badge">oprită</span>
+      {{else if eq $st.State "failed"}}<span class="badge err">eroare</span>
+      {{else}}<span class="badge warn">{{or $st.Message "în așteptare"}}</span>{{end}}
+      </div></div>
+    {{if eq $st.State "failed"}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{$st.Message}}. Detalii în <a href="/sites/{{$s.ID}}/logs">Loguri</a>.</div></div>
+    {{else if or (eq $st.State "installing") (eq $st.State "starting")}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>Durează de la câteva secunde la câteva minute, după pachete. Reîncarcă pagina ca să vezi starea.</div></div>{{end}}
+    <div class="row">
+      {{range $a := (list "start" "stop" "restart" "install")}}{{if not (or (and (eq $a "start") (not $py.Stopped)) (and (eq $a "stop") $py.Stopped))}}
+      <form method="post" action="/sites/{{$s.ID}}/app/{{$a}}" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="ghost sm">{{if eq $a "start"}}<svg><use href="/static/icons.svg#play"/></svg>Pornește{{else if eq $a "stop"}}<svg><use href="/static/icons.svg#stop"/></svg>Oprește{{else if eq $a "restart"}}<svg><use href="/static/icons.svg#refresh"/></svg>Repornește{{else}}<svg><use href="/static/icons.svg#download"/></svg>Reinstalează pachetele{{end}}</button>
+      </form>
+      {{end}}{{end}}
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Configurație</h2><span class="tag">Python {{.Version}}</span></div>
+    <form method="post" action="/sites/{{$s.ID}}/app" class="stack">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <div class="form-grid">
+        <label class="field">Versiune <select name="py_version">{{range $.Data.PyVersions}}<option value="{{.}}"{{if eq . $py.Version}} selected{{end}}>Python {{.}}</option>{{end}}</select></label>
+        <label class="field">Pornire <select name="py_mode">{{range $.Data.PyModes}}<option value="{{.Key}}"{{if eq .Key $py.Mode}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+        <label class="field">Modul <span class="hint">gol = găsit automat</span><input name="py_target" value="{{.Target}}" placeholder="proiect.wsgi:application" class="mono" spellcheck="false"></label>
+        <label class="field">Procese <input name="py_workers" type="number" min="1" max="{{$.Data.PyMaxWorkers}}" value="{{.Workers}}"></label>
+        <label class="field span-all">Comandă proprie <span class="hint">doar la „Comandă proprie”; ascultă pe 127.0.0.1:$PORT</span><input name="cmd" value="{{$s.Cmd}}" placeholder="streamlit run main.py --server.address 127.0.0.1 --server.port $PORT" class="mono" spellcheck="false"></label>
+        <label class="field span-all">După instalarea pachetelor <span class="hint">opțional, rulează în app/</span><input name="py_post" value="{{.PostInstall}}" placeholder="python manage.py migrate --noinput &amp;&amp; python manage.py collectstatic --noinput" class="mono" spellcheck="false"></label>
+        <label class="field">Fișiere statice <span class="hint">din app/, servite la /static/</span><input name="py_static" value="{{.StaticDir}}" placeholder="staticfiles" class="mono" spellcheck="false"></label>
+        <label class="field">Fișiere media <span class="hint">din app/, servite la /media/</span><input name="py_media" value="{{.MediaDir}}" placeholder="media" class="mono" spellcheck="false"></label>
+      </div>
+      <label class="field">Variabile de mediu <textarea name="env" class="small code" placeholder="CHEIE=valoare">{{$s.Env}}</textarea></label>
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Pachetele vin din <code>app/requirements.txt</code> sau <code>pyproject.toml</code>. După ce schimbi fișierul apasă „Reinstalează pachetele”; după ce schimbi codul, „Repornește”. În cron folosește <code>venv/bin/python app/manage.py …</code>.</span></p>
+      <div class="form-actions"><button><svg><use href="/static/icons.svg#check"/></svg>Salvează și repornește</button></div>
+    </form>
+  </div>
+</section>
+{{end}}
+
 {{if eq $s.Kind "proxy"}}
 <section id="app" data-tab>
   <div class="card">
@@ -192,7 +237,7 @@
         <label class="field">Branch<input name="branch" value="{{with $g}}{{.Branch}}{{else}}main{{end}}" spellcheck="false"></label>
         <label class="field">Token (repository privat) <span class="hint">{{with $g}}{{if .Token}}salvat; gol = neschimbat{{else}}opțional{{end}}{{else}}opțional{{end}}</span><input name="token" type="password" autocomplete="off"></label>
         <label class="field">Director<select name="target">{{range .Data.GitTargets}}<option>{{.}}</option>{{end}}</select></label>
-        <label class="field">Păstrează la deploy <span class="hint">nume din primul nivel</span><input name="keep" value="{{with $g}}{{.Keep}}{{else}}.env uploads{{end}}" spellcheck="false"></label>
+        <label class="field">Păstrează la deploy <span class="hint">nume din primul nivel</span><input name="keep" value="{{with $g}}{{.Keep}}{{else}}{{.Data.GitKeep}}{{end}}" spellcheck="false"></label>
         <label class="field">Verificare automată<select name="interval">{{range .Data.GitIntervals}}{{$min := .Min}}<option value="{{.Min}}"{{with $g}}{{if eq .Interval $min}} selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select></label>
       </div>
       {{with $g}}{{if .Token}}<label class="check"><input type="checkbox" name="clear_token" value="1"> șterge tokenul salvat</label>{{end}}{{end}}

@@ -35,6 +35,7 @@ func (s *Server) siteFormData(r *http.Request, data map[string]any) map[string]a
 	}
 	data["PHP"] = s.PHP
 	data["NodeVersions"] = sites.NodeVersions
+	s.pythonFormData(data)
 	data["CFReady"] = s.Store.Setting(sites.SettingCFToken) != ""
 	return data
 }
