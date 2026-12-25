@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -42,12 +43,21 @@ func (f *fakeDB) Drop(_ context.Context, name, _ string) error {
 type fakeSSL struct {
 	domains []string
 	opt     ssl.Options
+	calls   []string         // authority of every request
+	fail    map[string]error // by authority
+	forgot  []string
 }
+
+func (f *fakeSSL) Forget(d string) error { f.forgot = append(f.forgot, d); return nil }
 
 func (f *fakeSSL) Issue(_ context.Context, d []string, cert, key string, opt ssl.Options) error {
 	f.domains, f.opt = d, opt
+	f.calls = append(f.calls, opt.CA)
+	if err := f.fail[opt.CA]; err != nil {
+		return err
+	}
 	os.MkdirAll(filepath.Dir(cert), 0o700)
-	os.WriteFile(cert, []byte("c"), 0o600)
+	os.WriteFile(cert, testCert(ssl.CAName(opt.CA), time.Now(), 90*24*time.Hour, d...), 0o600)
 	return os.WriteFile(key, []byte("k"), 0o600)
 }
 
@@ -188,6 +198,7 @@ type env struct {
 	conf     string
 	db       *fakeDB
 	ssl      *fakeSSL
+	hosts    map[string]string // DNS answers other than this server ("" = no record)
 	csrf     string
 }
 
@@ -227,7 +238,16 @@ func newEnv(t *testing.T) *env {
 		CronFile: e.cronFile, CronPathExt: "/usr/local/lsws/lsphp85/bin",
 		Backups: &sites.Backups{Runner: &backup.Runner{Bin: restic, CacheDir: filepath.Join(d, "cache")}, Dumper: e.dumps, TmpDir: filepath.Join(d, "btmp")},
 		Apps:    e.apps, PortMin: 20000, PortMax: 20010, DefaultIP: "203.0.113.7",
-		DNS:  func(string) sites.DNSProvider { return e.dns },
+		DNS: func(string) sites.DNSProvider { return e.dns },
+		Resolve: func(_ context.Context, h string) ([]string, error) {
+			if ip, ok := e.hosts[h]; ok {
+				if ip == "" {
+					return nil, &net.DNSError{Err: "no such host", Name: h, IsNotFound: true}
+				}
+				return []string{ip}, nil
+			}
+			return []string{"203.0.113.7"}, nil
+		},
 		Mail: &mail.Dir{Path: e.mailDir, VmailDir: e.vmail, ReloadTrigger: filepath.Join(d, "mail-reload")}, MailHost: "panel.host.ro"}
 	s := &Server{Auth: auth.New(st), Sites: m, Store: st, PanelHost: "panel.host.ro", PHP: "8.5", SFTPListen: ":2222"}
 	e.srv = s

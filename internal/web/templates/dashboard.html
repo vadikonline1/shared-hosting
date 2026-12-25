@@ -15,7 +15,7 @@
   <a class="stat" href="/sites"><span class="stat-icon green"><svg class="i"><use href="/static/icons.svg#globe"/></svg></span>
     <div><div class="stat-label">Site-uri</div><div class="stat-value">{{$d.Stats.Sites}}</div><div class="stat-meta">din care aplicații și proxy: {{$d.Stats.Apps}}</div></div></a>
   <div class="stat"><span class="stat-icon blue"><svg class="i"><use href="/static/icons.svg#lock"/></svg></span>
-    <div><div class="stat-label">Certificate SSL</div><div class="stat-value">{{$d.Stats.SSL}}<span class="mute small"> / {{$d.Stats.Sites}}</span></div><div class="stat-meta">Let's Encrypt, reînnoire automată</div></div></div>
+    <div><div class="stat-label">Certificate SSL</div><div class="stat-value">{{$d.Stats.SSL}}<span class="mute small"> / {{$d.Stats.Sites}}</span></div><div class="stat-meta">gratuite, reînnoire automată</div></div></div>
   <div class="stat"><span class="stat-icon amber"><svg class="i"><use href="/static/icons.svg#database"/></svg></span>
     <div><div class="stat-label">Baze de date</div><div class="stat-value">{{$d.Stats.DBs}}</div><div class="stat-meta">MariaDB</div></div></div>
   <div class="stat"><span class="stat-icon"><svg class="i"><use href="/static/icons.svg#mail"/></svg></span>
@@ -51,7 +51,7 @@
     <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#server"/></svg>Server</h2></div>
     <ul class="list">
       <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>Panel</span><code>{{$.PanelHost}}</code></li>
-      <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg>SSL panel</span>{{if $d.PanelCert}}<span class="badge on">Let's Encrypt</span>{{else}}<span class="badge warn">self-signed</span>{{end}}</li>
+      <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg>SSL panel</span>{{if $d.PanelCert}}<span class="badge on">activ</span>{{else}}<span class="badge warn">self-signed</span>{{end}}</li>
       <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg>Server e-mail</span>{{if $d.MailOn}}<span class="badge on">instalat</span>{{else}}<span class="badge">nu</span>{{end}}</li>
       <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Docker rootless</span>{{if $.Apps}}<span class="badge on">activ</span>{{else}}<span class="badge">nu</span>{{end}}</li>
       <li><span class="feat"><svg class="i i-sm"><use href="/static/icons.svg#archive"/></svg>Backup (restic)</span>{{if $d.BackupOn}}<span class="badge on">disponibil</span>{{else}}<span class="badge">nu</span>{{end}}</li>
