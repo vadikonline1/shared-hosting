@@ -499,7 +499,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 			srv.DBAdmin.PMAAddr = r.PMAListen
 		}
 		if m.PG != nil {
-			srv.DBAdmin.PGSocket = cfg.PGAdmin.Socket
+			srv.DBAdmin.PGSocket, srv.DBAdmin.FullSockets = cfg.PGAdmin.Socket, cfg.PGAdmin.FullSockets
 		}
 	}
 	go srv.ExpireLoop(ctx)

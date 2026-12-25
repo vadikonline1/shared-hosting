@@ -205,7 +205,7 @@ func (r Request) Site() string {
 	return ""
 }
 
-var dbToolRe = regexp.MustCompile(`^/dbadmin/[0-9]+/`)
+var dbToolRe = regexp.MustCompile(`^/dbadmin/[0-9]+(-full)?/`)
 
 // dbTool: a request for phpMyAdmin or pgAdmin in the panel. SQL in the
 // address is normal there, and without a panel session nothing gets past

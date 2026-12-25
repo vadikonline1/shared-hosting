@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -29,6 +30,8 @@ type DBAdmin struct {
 	// PGSocket is pgAdmin's Unix socket ("" = not installed). systemd starts
 	// pgAdmin at the first connection.
 	PGSocket string
+	// FullSockets: one per temporary pgAdmin (dbfull.go; empty = off).
+	FullSockets []string
 
 	once    sync.Once
 	pma, pg *httputil.ReverseProxy
@@ -37,6 +40,8 @@ type DBAdmin struct {
 	creds    map[string][2]string // engine:name -> account, prepared since start
 	opened   map[string]time.Time // user and database -> last audit entry
 	pgActive time.Time            // last request of someone working in pgAdmin
+
+	full fullState
 }
 
 const (
@@ -67,7 +72,10 @@ func pgPassive(p string) bool {
 		strings.HasPrefix(p, "/dashboard/") // its charts refresh every few seconds
 }
 
-type dbTarget struct{ name, user, pass, prefix, base, path, ip string }
+type dbTarget struct {
+	name, user, pass, prefix, base, path, ip string
+	host                                     string // a temporary pgAdmin (fullHost)
+}
 
 type dbTargetKey struct{}
 
@@ -82,6 +90,9 @@ func (a *DBAdmin) init(secure bool) {
 				t := pr.In.Context().Value(dbTargetKey{}).(dbTarget)
 				out := pr.Out
 				out.URL.Scheme, out.URL.Host = "http", host
+				if t.host != "" {
+					out.URL.Host = t.host
+				}
 				out.URL.Path = t.path
 				out.URL.RawPath = strings.TrimPrefix(pr.In.URL.EscapedPath(), strings.TrimSuffix(t.prefix, "/"))
 				// Headers the tools trust, and the panel's own session.
@@ -135,9 +146,20 @@ func (a *DBAdmin) init(secure bool) {
 	})
 	a.pg = mk("pgadmin", &http.Transport{
 		MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second,
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 			var d net.Dialer
-			return d.DialContext(ctx, "unix", a.PGSocket)
+			sock := a.PGSocket
+			// "full<N>.<lease>": the lease in the name keeps connections of
+			// one lease from being reused by the next.
+			if rest, ok := strings.CutPrefix(addr, "full"); ok {
+				n, _, _ := strings.Cut(rest, ".")
+				i, err := strconv.Atoi(n)
+				if err != nil || i < 0 || i >= len(a.FullSockets) {
+					return nil, errors.New("pgAdmin temporar necunoscut")
+				}
+				sock = a.FullSockets[i]
+			}
+			return d.DialContext(ctx, "unix", sock)
 		},
 	}, func(out *http.Request, t dbTarget) {
 		out.Header.Set("X-HPanel-DB", t.name)
@@ -177,8 +199,9 @@ func (s *Server) dbAdmin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sesiunea a expirat, autentifică-te din nou în panel", http.StatusUnauthorized)
 		return
 	}
-	id, err := strconv.ParseInt(r.PathValue("db"), 10, 64)
-	if err != nil {
+	num, full := strings.CutSuffix(r.PathValue("db"), "-full")
+	id, err := strconv.ParseInt(num, 10, 64)
+	if err != nil || strconv.FormatInt(id, 10) != num {
 		http.NotFound(w, r)
 		return
 	}
@@ -189,6 +212,21 @@ func (s *Server) dbAdmin(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	var lease *fullLease
+	if full {
+		if !a.Full(*d) {
+			http.NotFound(w, r)
+			return
+		}
+		if lease = s.fullLease(d, u.ID, auth.TokenHash(token)); lease == nil {
+			if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
+				http.Redirect(w, r, fmt.Sprintf("/sites/%d/db/%d/full", d.SiteID, d.ID), http.StatusSeeOther)
+				return
+			}
+			http.Error(w, "accesul complet a expirat, deschide-l din nou din panel", http.StatusForbidden)
+			return
+		}
+	}
 	if !hostRe.MatchString(r.Host) {
 		http.Error(w, "gazdă invalidă", http.StatusBadRequest)
 		return
@@ -197,7 +235,7 @@ func (s *Server) dbAdmin(w http.ResponseWriter, r *http.Request) {
 	if s.Shield != nil && u.IsAdmin() {
 		s.Shield.SeenAdmin(u.Name, ip)
 	}
-	prefix := fmt.Sprintf("%s%d/", dbAdminPrefix, d.ID)
+	prefix := dbAdminPrefix + r.PathValue("db") + "/"
 	scheme, ws := "http", "ws"
 	if s.Secure {
 		scheme, ws = "https", "wss"
@@ -206,7 +244,13 @@ func (s *Server) dbAdmin(w http.ResponseWriter, r *http.Request) {
 
 	a.once.Do(func() { a.init(s.Secure) })
 	proxy := a.pma
-	if d.IsPostgres() {
+	if lease != nil {
+		// Also cuts the terminal's open connection when the time is up.
+		ctx, cancel := context.WithDeadline(r.Context(), lease.Until)
+		defer cancel()
+		r = r.WithContext(ctx)
+		proxy, t.host = a.pg, fmt.Sprintf("full%d.%d", lease.Slot, lease.Start.UnixNano())
+	} else if d.IsPostgres() {
 		proxy = a.pg
 		a.mu.Lock()
 		if !pgPassive(t.path) {

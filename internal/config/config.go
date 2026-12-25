@@ -43,6 +43,8 @@ type Config struct {
 	PGAdmin    struct {
 		// Socket of hpanel-pgadmin.socket; only the panel can open it.
 		Socket string `json:"socket"`
+		// FullSockets of the temporary instances (hpanel-pgadmin-full@N).
+		FullSockets []string `json:"full_sockets"`
 	} `json:"pgadmin"`
 	// Antivirus: ClamAV's clamd (host:port or unix socket). Empty = off.
 	Antivirus struct {
