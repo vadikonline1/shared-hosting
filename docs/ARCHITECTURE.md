@@ -110,6 +110,8 @@ Implicit, fiecare site folosește cel mai nou lsphp instalat de root. Alte versi
 
 Procesele lsphp detașate supraviețuiesc unui restart grațios al OLS. De aceea numele socket-ului LSAPI conține un hash al binarului și al setărilor: la o schimbare, OLS pornește un proces nou, iar cel vechi se oprește când e inactiv. Cron-ul site-ului primește în PATH directorul aceleiași versiuni. Daemonul cron acceptă doar `/usr/local/lsws/lsphpNN/bin`.
 
+PHP rulează doar în site-urile PHP și CMS. În celelalte tipuri (HTML static, Python, proxy, Node.js, Docker) vhost-ul are `enableScript 0`: altfel un fișier `.php` ar fi executat de handlerul global OLS ca `hpsites`, utilizator care poate citi fișierele tuturor site-urilor. Un `.php` de acolo răspunde 403.
+
 ## Site-uri Python (Django, Flask, FastAPI)
 
 Merg ca site-urile PHP: direct pe server, fără Docker, cu utilizatorul Linux al site-ului (`hp_<slug>`). Cer câte un utilizator pe site, deci nu există cu `--shared-sites-user`.
@@ -121,7 +123,7 @@ Merg ca site-urile PHP: direct pe server, fără Docker, cu utilizatorul Linux a
 - **Portul** (20000–29999, doar loopback) e deschis de daemon și dat aplicației ca socket, deci alt utilizator nu îl poate lua. Cât aplicația e oprită, daemonul răspunde cu o pagină 503. La comanda proprie aplicația deschide singură portul, iar între oprire și pornire el e liber câteva clipe.
 - **Căderi**: repornire după 1 s, 2 s, 4 s … maximum 60 s. O instalare eșuată nu se reia până nu schimbi ceva. Starea și mesajul apar în tab-ul „Aplicație”, jurnalul în „Loguri” (`/var/log/hpanel-python/<domeniu>.log`, 5 MB plus o copie).
 - **Limite**: 512 procese și 1 GiB de memorie pe site, prin cgroup v2. Fără cgroup v2 rămâne doar limita de procese.
-- **Fișiere statice**: directoarele alese din `app/` sunt servite direct de OLS la `/static/` și `/media/`. PHP e oprit pe aceste site-uri, ca un fișier `.php` încărcat de un vizitator în media să nu fie executat.
+- **Fișiere statice**: directoarele alese din `app/` sunt servite direct de OLS la `/static/` și `/media/`.
 - `venv/` nu intră în backup. În terminalul site-ului, `python` și `pip` sunt cele din `venv/`; în cron se scrie `venv/bin/python`.
 - Serverul nu are compilator instalat de hpanel: pachetele fără wheel pentru versiunea aleasă eșuează la instalare. O versiune Python mai veche rezolvă de obicei.
 

@@ -281,10 +281,29 @@ func TestRenderPython(t *testing.T) {
 			t.Errorf("vhost lacks %q", want)
 		}
 	}
-	// An uploaded .php file must not run through the server-wide handler.
-	_, main, _ := strings.Cut(read(t, filepath.Join(r.ConfDir, "main.conf")), "virtualhost site_py_ro {")
-	py, rest, _ := strings.Cut(main, "}")
-	if !strings.Contains(py, "enableScript            0") || !strings.Contains(rest, "enableScript            1") {
-		t.Errorf("scripts: %s", main)
+}
+
+// Outside PHP sites a .php file must not run through the server-wide handler.
+func TestScriptsOnlyInPHPSites(t *testing.T) {
+	r := newRenderer(t)
+	want := map[string]string{"php": "1", "static": "0", "python": "0", "proxy": "0", "node": "0", "docker": "0"}
+	var sites []Site
+	for k := range want {
+		s := Site{Domain: k + ".ro", Slug: k + "_ro", Kind: k}
+		if k != "php" && k != "static" {
+			s.Upstream = "127.0.0.1:20001"
+		}
+		sites = append(sites, s)
+	}
+	if err := r.RenderAll(sites); err != nil {
+		t.Fatal(err)
+	}
+	main := read(t, filepath.Join(r.ConfDir, "main.conf"))
+	for k, on := range want {
+		_, vh, _ := strings.Cut(main, "virtualhost site_"+k+"_ro {")
+		vh, _, _ = strings.Cut(vh, "}")
+		if !strings.Contains(vh, "enableScript            "+on+"\n") {
+			t.Errorf("%s: %s", k, vh)
+		}
 	}
 }
