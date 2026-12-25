@@ -305,8 +305,10 @@ func (r *Renderer) RenderAll(sites []Site) error {
 		}, want); err != nil {
 			return err
 		}
-		// Visitors' uploads in a Python site's media/ must never run as PHP.
-		refs = append(refs, vhostRef{name, r.SiteRoot(s.Domain), filepath.Join(vdir, name+".conf"), s.Kind == "python"})
+		// Only PHP sites bring their own handler (as the site's user). In any
+		// other site a .php file would run through the server-wide one, as
+		// the shared user that can read every site.
+		refs = append(refs, vhostRef{name, r.SiteRoot(s.Domain), filepath.Join(vdir, name+".conf"), s.Kind != "php"})
 		hosts := strings.Join(Hosts(s), ", ")
 		httpMaps = append(httpMaps, mapping{name, hosts})
 		if s.SSL {
