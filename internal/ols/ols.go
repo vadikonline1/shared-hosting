@@ -76,6 +76,10 @@ type Renderer struct {
 	WebmailData string
 	WebmailUser string
 
+	// phpMyAdmin: PHP as PMAUser, served on the loopback address PMAListen
+	// for the panel's proxy. Empty PMARoot = not installed.
+	PMARoot, PMAData, PMAUser, PMAListen string
+
 	// SuspendedDir holds the page served for suspended sites (written by
 	// the panel, readable by the OLS workers).
 	SuspendedDir string
@@ -114,6 +118,15 @@ const ShieldLogFormat = `%a|%>s|%v|%r|%{User-Agent}i|%{CF-Connecting-IP}i`
 
 // WebmailOn reports whether Roundcube is installed.
 func (r *Renderer) WebmailOn() bool { return r.WebmailRoot != "" && r.WebmailUser != "" }
+
+// PMAOn reports whether phpMyAdmin is installed.
+func (r *Renderer) PMAOn() bool { return r.PMARoot != "" && r.PMAUser != "" && r.PMAListen != "" }
+
+// PMAKey is WebmailKey for phpMyAdmin.
+func (r *Renderer) PMAKey() string {
+	h := sha256.Sum256([]byte(r.PHPBinary + "\x00" + r.PMAUser))
+	return hex.EncodeToString(h[:4])
+}
 
 // WebmailHost is the webmail hostname of a domain (webmail.<domain>).
 func WebmailHost(domain string) string { return "webmail." + domain }
@@ -260,6 +273,13 @@ func (r *Renderer) RenderAll(sites []Site) error {
 		refs = append(refs, vhostRef{"webmail", r.WebmailRoot, filepath.Join(vdir, "webmail.conf")})
 		httpMaps = append(httpMaps, mapping{"webmail", wh})
 		httpsMaps = append(httpsMaps, mapping{"webmail", wh})
+	}
+
+	if r.PMAOn() {
+		if err := r.writeVHost(vdir, "phpmyadmin", pmaTpl, map[string]any{"R": r}, want); err != nil {
+			return err
+		}
+		refs = append(refs, vhostRef{"phpmyadmin", r.PMARoot, filepath.Join(vdir, "phpmyadmin.conf")})
 	}
 
 	for _, s := range sites {
@@ -443,6 +463,31 @@ extprocessor hpanel_webmail_php {
   procSoftLimit           400
   procHardLimit           500
 }
+{{end}}{{if .R.PMAOn}}
+# persistConn 0: every OLS worker keeps its own idle connections, and with few
+# PHP children those would leave none free for the next request.
+extprocessor hpanel_pma_php {
+  type                    lsapi
+  address                 uds://tmp/lshttpd/hpanel_pma_{{.R.PMAKey}}.sock
+  maxConns                5
+  env                     PHP_LSAPI_CHILDREN=5
+  env                     LSAPI_AVOID_FORK=200M
+  initTimeout             60
+  retryTimeout            0
+  persistConn             0
+  respBuffer              0
+  autoStart               2
+  path                    {{.R.PHPBinary}}
+  extUser                 {{.R.PMAUser}}
+  extGroup                {{.R.PMAUser}}
+  backlog                 100
+  instances               1
+  umask                   077
+  memSoftLimit            2047M
+  memHardLimit            2047M
+  procSoftLimit           400
+  procHardLimit           500
+}
 {{end}}{{range .VHosts}}
 virtualhost {{.Name}} {
   vhRoot                  {{.Root}}
@@ -450,6 +495,13 @@ virtualhost {{.Name}} {
   allowSymbolLink         1
   enableScript            1
   restrained              1
+}
+{{end}}
+{{if .R.PMAOn}}
+listener hpanel_pma {
+  address                 {{.R.PMAListen}}
+  secure                  0
+  map                     phpmyadmin *
 }
 {{end}}
 listener hpanel_http {
@@ -521,6 +573,17 @@ context / {
 }
 
 websocket /ws/ {
+  address                 {{.R.PanelUpstream}}
+}
+
+# pgAdmin has WebSockets among its ordinary requests: OLS needs both.
+context /dbadmin/ {
+  type                    proxy
+  handler                 hpanel_app
+  addDefaultCharset       off
+}
+
+websocket /dbadmin/ {
   address                 {{.R.PanelUpstream}}
 }
 
@@ -679,6 +742,34 @@ vhssl {
   keyFile                 {{.Key}}
   certFile                {{.Cert}}
   certChain               1
+}
+`))
+
+var pmaTpl = template.Must(template.New("pma").Funcs(funcs).Parse(`# hpanel: phpMyAdmin (PHP as {{.R.PMAUser}}), only for the panel's proxy
+docRoot                   $VH_ROOT/phpmyadmin
+enableGzip                0
+
+index {
+  useServer               0
+  indexFiles              index.php
+}
+
+scripthandler {
+  add                     lsapi:hpanel_pma_php php
+}
+
+phpIniOverride {
+php_admin_value open_basedir "{{.R.PMARoot}}/:{{.R.PMAData}}/"
+php_admin_value upload_tmp_dir "{{.R.PMAData}}/tmp"
+php_admin_value sys_temp_dir "{{.R.PMAData}}/tmp"
+php_admin_value session.save_path "{{.R.PMAData}}/sessions"
+php_admin_value upload_max_filesize "512M"
+php_admin_value post_max_size "520M"
+php_admin_value memory_limit "512M"
+php_admin_value max_execution_time "600"
+php_admin_value disable_functions "exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec,mail"
+php_admin_flag display_errors off
+php_admin_flag expose_php off
 }
 `))
 

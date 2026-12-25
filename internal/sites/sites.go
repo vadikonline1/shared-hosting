@@ -519,7 +519,7 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	for _, d := range dbs {
 		adm, err := m.dbAdmin(&d)
 		if err == nil {
-			err = adm.Drop(ctx, d.Name, d.User)
+			err = dropDatabase(ctx, adm, &d)
 		}
 		if err != nil {
 			return fmt.Errorf("ștergere bază %s: %w", d.Name, err)
@@ -842,7 +842,7 @@ func (m *Manager) DeleteDatabase(ctx context.Context, siteID, dbID int64) error 
 	if err != nil {
 		return err
 	}
-	if err := adm.Drop(ctx, d.Name, d.User); err != nil {
+	if err := dropDatabase(ctx, adm, d); err != nil {
 		return err
 	}
 	return m.Store.DeleteDatabase(dbID)

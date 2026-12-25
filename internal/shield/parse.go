@@ -205,6 +205,15 @@ func (r Request) Site() string {
 	return ""
 }
 
+var dbToolRe = regexp.MustCompile(`^/dbadmin/[0-9]+/`)
+
+// dbTool: a request for phpMyAdmin or pgAdmin in the panel. SQL in the
+// address is normal there, and without a panel session nothing gets past
+// the panel's login.
+func (r Request) dbTool() bool {
+	return (r.VHost == "hpanel" || strings.HasPrefix(r.VHost, "panel_")) && dbToolRe.MatchString(r.Path)
+}
+
 // Events lists the offences of a request.
 func (r Request) Events() []Event {
 	base := Event{IP: r.IP, Proxied: r.Proxied, Agent: r.Agent}
@@ -226,6 +235,9 @@ func (r Request) Events() []Event {
 	}
 	if rule := agentRule(r.Agent); rule != "" {
 		out = add(out, rule)
+	}
+	if r.dbTool() {
+		return out
 	}
 	switch {
 	case maybeAttack(full) && attackRe.MatchString(full), strings.Contains(r.Agent, "${jndi:"), strings.Contains(r.Agent, "() {"),

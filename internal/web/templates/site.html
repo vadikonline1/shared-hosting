@@ -125,8 +125,9 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Bază</th><th>Motor</th><th>Utilizator</th><th></th></tr></thead>
       <tbody>
-      {{range .Data.DBs}}
+      {{range .Data.DBs}}{{$db := .}}
       <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg><code>{{.Name}}</code></span></td><td>{{if .IsPostgres}}<span class="badge">PostgreSQL</span>{{else}}<span class="badge">MariaDB</span>{{end}}</td><td><code>{{.User}}</code></td><td class="actions">
+        {{with $.Data.DBAdmin.Tool .}}<a class="btn ghost sm" href="/dbadmin/{{$db.ID}}/" target="_blank" rel="noopener"><svg><use href="/static/icons.svg#external"/></svg>{{.}}</a>{{end}}
         <form method="post" action="/sites/{{$s.ID}}/db/{{.ID}}/delete" class="inline" data-confirm="Ștergi baza {{.Name}} și utilizatorul ei?">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <button class="danger-ghost sm"><svg><use href="/static/icons.svg#trash"/></svg>Șterge</button>

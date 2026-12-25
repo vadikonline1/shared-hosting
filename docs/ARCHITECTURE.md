@@ -128,6 +128,18 @@ Mesajul peste limită, cel cu scor rspamd de respingere și tot ce trimite un si
 
 Limită cunoscută: mailul trimis prin SMTP local cu un domeniu de expeditor care nu e al niciunui site, sau de site-uri care împart utilizatorul `hpsites` și folosesc un expeditor străin, nu poate fi atribuit unui site și nu are limite.
 
+## phpMyAdmin și pgAdmin
+
+În pagina site-ului, la Baze de date, fiecare bază are un buton: phpMyAdmin pentru MariaDB, pgAdmin 4 pentru PostgreSQL. Nu cer a doua parolă și nu au o adresă publică proprie.
+
+- Totul trece prin panel, la `/dbadmin/<id>/` (`internal/web/dbadmin.go`). La fiecare cerere panelul verifică sesiunea și dreptul utilizatorului asupra bazei, apoi trimite cererea mai departe împreună cu contul bazei. Cine pierde accesul la site îl pierde imediat și aici. Browserul nu vede parola, iar sesiunea panelului nu ajunge la unelte.
+- Contul e `<bază>-panel`, separat de cel al site-ului, a cărui parolă nu e stocată nicăieri. Are drepturi doar pe baza lui. Parola e derivată (HMAC) dintr-o cheie din baza panelului. În PostgreSQL contul devine la conectare rolul site-ului (`SET role`), deci tabelele create aparțin site-ului. În MariaDB contul rămâne până la ștergerea bazei, fiindcă view-urile, triggerele și rutinele create în phpMyAdmin îl au ca DEFINER.
+- **phpMyAdmin** (`install/phpmyadmin/`, `--no-phpmyadmin`): PHP ca `hppma`, servit de OLS doar pe `127.0.0.1:887`. Portul e sub 1024, ca un site să nu-l poată ocupa cât repornește OLS. Cererile fără secretul panelului primesc 403.
+- **pgAdmin 4** (`install/pgadmin/`, `--no-pgadmin`): mediu Python în `/opt/hpanel/pgadmin`, rulat ca `hppgadmin` fără rețea, la un socket Unix pe care îl deschide doar panelul. systemd îl pornește la prima cerere (`hpanel-pgadmin.socket`) și se oprește singur după 20 de minute fără activitate. Limita de memorie e 700 MB. Fiecare bază are propriul cont pgAdmin, iar o sesiune a altei baze e refuzată.
+- În pgAdmin lipsesc intenționat adăugarea altor servere, PSQL, Backup/Restore, Import/Export și Maintenance: acestea rulează `psql` pe server, iar un fișier pregătit poate executa comenzi ca `hppgadmin`, care are parolele tuturor bazelor.
+- Regulile de atac și scanare din Protecție nu se aplică la `/dbadmin/<id>/` (SQL-ul în adresă e normal acolo). Limita de cereri rămâne.
+- Limită cunoscută: uneltele au aceeași origine ca panelul. CSP-ul le lasă să comunice doar cu adresa bazei lor, dar nu înlocuiește un domeniu separat.
+
 ## Webmail
 
 Roundcube (cea mai nouă versiune de pe GitHub, verificată la fiecare rulare a installerului) e instalat de `install/webmail/setup-webmail.sh`. Se poate dezactiva cu `--no-webmail` și lipsește cu `--no-mail`.

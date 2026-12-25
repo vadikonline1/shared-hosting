@@ -11,6 +11,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 
 	_ "github.com/go-sql-driver/mysql"
 
@@ -53,6 +54,10 @@ func quote(name string) (string, error) {
 	return "`" + name + "`", nil
 }
 
+// grantName escapes "_", a wildcard in GRANT: without it a right on a_b
+// would also cover a database called axb.
+func grantName(quoted string) string { return strings.ReplaceAll(quoted, "_", `\_`) }
+
 func (m *MariaDB) Create(ctx context.Context, name, user, password string) error {
 	qn, err := quote(name)
 	if err != nil {
@@ -72,7 +77,7 @@ func (m *MariaDB) Create(ctx context.Context, name, user, password string) error
 	}{
 		{"CREATE DATABASE " + qn + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci", nil},
 		{"CREATE USER ?@? IDENTIFIED BY ?", []any{user, m.host, password}},
-		{"GRANT ALL PRIVILEGES ON " + qn + ".* TO ?@?", []any{user, m.host}},
+		{"GRANT ALL PRIVILEGES ON " + grantName(qn) + ".* TO ?@?", []any{user, m.host}},
 	}
 	for i, s := range stmts {
 		if _, err := conn.ExecContext(ctx, s.q, s.args...); err != nil {

@@ -240,6 +240,7 @@ func renderer(cfg *config.Config) *ols.Renderer {
 		PHPBinary: cfg.PHP.Binary, DefaultCert: cfg.OLS.DefaultCert, DefaultKey: cfg.OLS.DefaultKey,
 		ReloadTrigger: cfg.OLS.ReloadTrigger,
 		WebmailRoot:   cfg.Webmail.Root, WebmailData: cfg.Webmail.Data, WebmailUser: cfg.Webmail.User,
+		PMARoot: cfg.PHPMyAdmin.Root, PMAData: cfg.PHPMyAdmin.Data, PMAUser: cfg.PHPMyAdmin.User, PMAListen: cfg.PHPMyAdmin.Listen,
 		SuspendedDir: suspendedDir(cfg),
 		ShieldLog:    cfg.Shield.WebLog,
 	}
@@ -491,6 +492,15 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		FirewallTrigger: filepath.Join(cfg.DataDir, "run", "firewall-apply"),
 		FirewallStatus:  filepath.Join(stateDir, "firewall-status"),
 		Shield:          sh,
+	}
+	if r.PMAOn() || cfg.PGAdmin.Socket != "" && m.PG != nil {
+		srv.DBAdmin = &web.DBAdmin{PMASecret: cfg.PHPMyAdmin.Secret}
+		if r.PMAOn() {
+			srv.DBAdmin.PMAAddr = r.PMAListen
+		}
+		if m.PG != nil {
+			srv.DBAdmin.PGSocket = cfg.PGAdmin.Socket
+		}
 	}
 	go srv.ExpireLoop(ctx)
 	if _, err := os.Stat(srv.FirewallBase); err != nil {
