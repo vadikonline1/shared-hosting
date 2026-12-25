@@ -6,7 +6,8 @@ Wants=network-online.target
 [Service]
 User=hpanel
 Group=hpanel
-SupplementaryGroups=hpsites hpapps hpmail vmail
+# systemd-journal: failed SSH and mail logins, for the attack protection.
+SupplementaryGroups=hpsites hpapps hpmail vmail systemd-journal
 # Optional captcha keys: RECAPTCHA_SITE_KEY, RECAPTCHA_SECRET, TURNSTILE_SITE_KEY, TURNSTILE_SECRET.
 EnvironmentFile=-/etc/hpanel/hpanel.env
 ExecStart=/opt/hpanel/bin/hpanel -config /etc/hpanel/config.json serve

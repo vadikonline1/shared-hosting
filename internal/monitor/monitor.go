@@ -21,7 +21,7 @@ import (
 // watched. Reading their state needs no privileges.
 var DefaultServices = []string{
 	"lsws", "mariadb", "postgresql", "named", "exim4", "exim", "dovecot", "rspamd", "redis-server", "redis", "valkey",
-	"hpapps-docker", "hpanel-cron", "hpanel-ols-reload.path", "hpanel-firewall-apply.path",
+	"hpapps-docker", "hpanel-cron", "hpanel-ols-reload.path", "hpanel-firewall-apply.path", "hpanel-shield",
 	"clamav-daemon", "clamd@scan",
 }
 

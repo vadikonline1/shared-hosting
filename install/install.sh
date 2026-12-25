@@ -280,6 +280,13 @@ fi
 WORKER_USER="$(awk '$1=="workerUser"{print $2}' "$HTTPD")"
 [[ -n "$WORKER_USER" ]] && id "$WORKER_USER" >/dev/null 2>&1 && usermod -aG "$SITES_USER" "$WORKER_USER"
 
+# Web log of all sites for the attack protection: written by the OLS workers,
+# readable only by the panel (sites cannot read or forge it).
+WEB_LOG_DIR=/var/log/hpanel-web
+LOG_OWNER="$SITES_USER"
+[[ -n "$WORKER_USER" ]] && id "$WORKER_USER" >/dev/null 2>&1 && LOG_OWNER="$WORKER_USER"
+install -d -o "$LOG_OWNER" -g "$PANEL_USER" -m 2750 "$WEB_LOG_DIR"
+
 # ----------------------------------------------------------------- MariaDB
 log "MariaDB: cont dedicat panelului (fără FILE/SUPER/SHUTDOWN/PROCESS)"
 DB_PASS_FILE="$ETC/.mariadb"
@@ -308,6 +315,7 @@ mariadb -e "REVOKE BINLOG ADMIN, BINLOG REPLAY, CONNECTION ADMIN, FEDERATED ADMI
 
 # -------------------------------------------------------------------- Mail
 SMTP_ADDR="127.0.0.1:25"
+EXIM_LOG=""
 MAIL_PORTS=""
 if [[ $WITH_MAIL == 1 ]]; then
   log "E-mail: Exim (SMTP, DKIM) + Dovecot (IMAP/POP3), căsuțe virtuale"
@@ -336,6 +344,13 @@ if [[ $WITH_MAIL == 1 ]]; then
     semanage fcontext -a -t cert_t "$MAIL_DIR/tls(/.*)?" 2>/dev/null || semanage fcontext -m -t cert_t "$MAIL_DIR/tls(/.*)?"
     semanage fcontext -a -t mail_spool_t "$VMAIL_DIR(/.*)?" 2>/dev/null || semanage fcontext -m -t mail_spool_t "$VMAIL_DIR(/.*)?"
     restorecon -R "$MAIL_DIR" "$VMAIL_DIR"
+  fi
+  # The attack protection reads Exim's log (failed logins, relay attempts).
+  # An ACL, because on Debian the log belongs to the adm group.
+  EXIM_LOG=/var/log/exim/main.log
+  [[ $FAMILY == debian ]] && EXIM_LOG=/var/log/exim4/mainlog
+  if [[ -d "$(dirname "$EXIM_LOG")" ]]; then
+    setfacl -R -m "u:$PANEL_USER:rX" -m "d:u:$PANEL_USER:rX" "$(dirname "$EXIM_LOG")" || warn "jurnalul Exim nu poate fi citit de protecție"
   fi
   systemctl enable dovecot "$EXIM_SVC"
   systemctl restart dovecot "$EXIM_SVC"
@@ -509,7 +524,8 @@ cat > "$ETC/config.json" <<JSON
   "webmail": { "root": "$WM_ROOT", "data": "$WEBMAIL_DATA", "user": "$WEBMAIL_USER" },
   "antivirus": { "clamd": "$CLAMD_ADDR" },
   "postgres": { "dsn": "$PG_DSN" },
-  "dns": { "dir": "$DNS_DIR" }
+  "dns": { "dir": "$DNS_DIR" },
+  "shield": { "web_log": "$WEB_LOG_DIR/access.log", "exim_log": "$EXIM_LOG" }
 }
 JSON
 chown root:"$PANEL_USER" "$ETC/config.json"; chmod 0640 "$ETC/config.json"
@@ -546,12 +562,13 @@ case "$FIREWALL" in
 FW
     chown root:"$PANEL_USER" "$ETC/firewall.json"; chmod 0640 "$ETC/firewall.json"
     install -m 0644 "$REPO_DIR/install/systemd/hpanel-firewall.service" "$REPO_DIR/install/systemd/hpanel-firewall-apply.service" \
-      "$REPO_DIR/install/systemd/hpanel-firewall-apply.path" /etc/systemd/system/
+      "$REPO_DIR/install/systemd/hpanel-firewall-apply.path" "$REPO_DIR/install/systemd/hpanel-shield.service" /etc/systemd/system/
     touch "$DATA_DIR/run/firewall-apply"; chown "$PANEL_USER:$PANEL_USER" "$DATA_DIR/run/firewall-apply" ;;
   none)
     warn "firewall neconfigurat (--firewall none)"
     rm -f "$ETC/firewall.json"
-    systemctl disable --now hpanel-firewall-apply.path hpanel-firewall.service 2>/dev/null || true ;;
+    systemctl disable --now hpanel-firewall-apply.path hpanel-firewall.service hpanel-shield.service 2>/dev/null || true
+    nft delete table inet hpanel_shield 2>/dev/null || true ;;
   *) die "--firewall: auto|nftables|firewalld|none" ;;
 esac
 
@@ -685,6 +702,8 @@ if [[ -f "$ETC/firewall.json" ]]; then
   systemctl enable hpanel-firewall.service
   systemctl restart hpanel-firewall.service || warn "firewall: vezi journalctl -u hpanel-firewall"
   systemctl enable --now hpanel-firewall-apply.path
+  systemctl enable hpanel-shield.service
+  systemctl restart hpanel-shield.service || warn "protecție: vezi journalctl -u hpanel-shield"
   [[ -z "${SEED_IPS// /}" ]] && warn "nu am găsit IP-ul tău: SSH ($SSH_P) și SFTP ($SFTP_PORT) sunt închise pentru toți. Adaugă IP-ul din panel → Firewall."
 fi
 
@@ -710,6 +729,7 @@ cat <<DONE
  Parolă:     ${ADMIN_PASS:-<neschimbată>}
  PHP:        $PHP_VERSION (implicit pentru site-uri noi)
  Firewall:   $FIREWALL ($FW_PORTS)
+ Protecție:  $( [[ $FIREWALL != none ]] && echo "atacurile și scanările sunt blocate automat (panel → Protecție)" || echo "nu (cere firewall)" )
  SFTP:       port $SFTP_PORT (conturi create din panel, per site)
  Actualizare: $( [[ $AUTO_UPDATE == 1 ]] && echo "automată din main, la fiecare oră (log: /var/log/hpanel-update.log)" || echo "dezactivată (--no-auto-update)" )
  Antispam:   $( [[ $WITH_MAIL == 1 && ${ANTISPAM:-0} == 1 ]] && echo "rspamd (respinge la scor 15, marchează X-Spam-Flag de la 6)" || echo "nu" )

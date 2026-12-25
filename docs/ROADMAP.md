@@ -52,6 +52,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Captcha la login: Turnstile sau reCAPTCHA v2, chei din Setări sau din `/etc/hpanel/hpanel.env`, dezactivare din CLI (`hpanel captcha-off`)
 - [x] Actualizare automată din `main` (timer orar, rollback dacă panelul nu pornește, buton „Verifică acum”)
 - [x] Firewall închis implicit: public doar web și mail; SSH, SFTP și alte porturi doar pentru IP-urile permise din panel
+- [x] Protecție automată: atacuri, scanări de porturi și de site-uri, flood și parole ghicite, blocate în nftables pe trepte (30 min, 4 h, 24 h, permanent), cu listă albă, liste publice actualizate și gestionare din panel → Protecție
 - [x] Mai mulți utilizatori: administratori și clienți care văd doar site-urile atribuite
 - [x] Jurnal de acțiuni (cine, de pe ce IP, ce a modificat), fără valorile din formulare
 - [x] Contul MariaDB al panelului fără `FILE`, `SUPER`, `SHUTDOWN`, `PROCESS` și fără privilegiile administrative fine

@@ -28,9 +28,7 @@ func (s *Server) firewallPage(w http.ResponseWriter, r *http.Request) {
 	if berr != nil {
 		baseErr = berr.Error()
 	}
-	bans, _ := s.Store.IPBans(time.Now())
 	s.render(w, r, "firewall", "Firewall", map[string]any{
-		"Bans": bans,
 		"Base": base, "BaseErr": baseErr, "Rules": rules, "MyIP": clientIP(r),
 		"Status":    firewall.ReadStatus(s.FirewallStatus),
 		"PublicTCP": joinInts(base.PublicTCP), "PublicUDP": joinInts(base.PublicUDP),
@@ -121,21 +119,11 @@ func SyncFirewallRules(st *store.Store, path string) error {
 	if st.LocalDNSCount() > 0 {
 		rules = append(rules, firewall.Rule{Port: 53, Proto: "udp"}, firewall.Rule{Port: 53, Proto: "tcp"})
 	}
-	// Permanently banned addresses (brute force, see package guard).
-	bans, err := st.IPBans(time.Now())
-	if err != nil {
-		return err
-	}
-	for _, b := range bans {
-		if b.Permanent() {
-			rules = append(rules, firewall.Rule{Source: b.IP, Drop: true})
-		}
-	}
+	// Blocked addresses have their own table (package shield).
 	return firewall.WriteRules(path, rules)
 }
 
-// SyncFirewall writes the rules and asks root to apply them (also used by
-// the login guard after a permanent ban).
+// SyncFirewall writes the rules and asks root to apply them.
 func SyncFirewall(st *store.Store, rulesPath, trigger string) error {
 	if rulesPath == "" {
 		return nil
@@ -166,16 +154,4 @@ func FirewallAllows(st *store.Store, ip netip.Addr) bool {
 		}
 	}
 	return false
-}
-
-func (s *Server) unbanIP(w http.ResponseWriter, r *http.Request) {
-	ip := strings.TrimSpace(r.FormValue("ip"))
-	a, err := netip.ParseAddr(ip)
-	if err == nil {
-		err = s.Store.UnbanIP(a.String())
-	}
-	if err == nil && s.FirewallRules != "" {
-		err = s.syncFirewall()
-	}
-	back(w, r, "/firewall#bans", err, "IP deblocat: "+ip)
 }

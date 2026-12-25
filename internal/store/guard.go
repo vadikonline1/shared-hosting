@@ -7,12 +7,16 @@ import (
 )
 
 // IPBan blocks an address from logging in (panel, SFTP). Until zero means
-// permanent; permanent bans are also dropped by the firewall.
+// permanent. Firewall bans also drop all its traffic (package shield).
 type IPBan struct {
-	IP      string
-	Until   time.Time // zero = permanent
-	Reason  string
-	Created time.Time
+	IP       string    // address, "/64" for IPv6 attackers, or a network
+	Until    time.Time // zero = permanent
+	Reason   string
+	Created  time.Time
+	Firewall bool
+	Rule     string // what caught it (shield rule key, "login", "manual")
+	Level    int    // step of the ladder, 0 = none
+	Proxied  bool   // came through Cloudflare: refused by OpenLiteSpeed
 }
 
 func (b IPBan) Permanent() bool { return b.Until.IsZero() }
@@ -44,8 +48,9 @@ func (s *Store) BanIP(ip string, until time.Time, reason string) error {
 	if !until.IsZero() {
 		u = until.Unix()
 	}
-	_, err := s.db.Exec(`INSERT INTO ip_bans(ip, until, reason, created_at) VALUES(?,?,?,?)
+	_, err := s.db.Exec(`INSERT INTO ip_bans(ip, until, reason, created_at, rule, fw) VALUES(?1,?2,?3,?4,'login',?2 = 0)
 		ON CONFLICT(ip) DO UPDATE SET
+		  fw = MAX(ip_bans.fw, excluded.until = 0),
 		  until = CASE WHEN ip_bans.until = 0 THEN 0 WHEN excluded.until = 0 THEN 0 ELSE MAX(ip_bans.until, excluded.until) END,
 		  reason = CASE WHEN ip_bans.until = 0 THEN ip_bans.reason ELSE excluded.reason END`,
 		ip, u, reason, time.Now().Unix())
@@ -56,7 +61,8 @@ func (s *Store) BanIP(ip string, until time.Time, reason string) error {
 func (s *Store) IPBanOf(ip string) (*IPBan, error) {
 	var b IPBan
 	var until, created int64
-	err := s.db.QueryRow(`SELECT ip, until, reason, created_at FROM ip_bans WHERE ip=?`, ip).Scan(&b.IP, &until, &b.Reason, &created)
+	err := s.db.QueryRow(`SELECT ip, until, reason, created_at, fw, rule, level, proxied FROM ip_bans WHERE ip=?`, ip).
+		Scan(&b.IP, &until, &b.Reason, &created, &b.Firewall, &b.Rule, &b.Level, &b.Proxied)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -73,6 +79,9 @@ func (s *Store) IPBanOf(ip string) (*IPBan, error) {
 func (s *Store) UnbanIP(ip string) error {
 	_, err := s.db.Exec(`DELETE FROM ip_bans WHERE ip=?`, ip)
 	if err == nil {
+		_, err = s.db.Exec(`DELETE FROM ip_offenders WHERE ip=?`, ip)
+	}
+	if err == nil {
 		err = s.ClearAuthFailures(ip)
 	}
 	return err
@@ -83,7 +92,7 @@ func (s *Store) IPBans(now time.Time) ([]IPBan, error) {
 	if _, err := s.db.Exec(`DELETE FROM ip_bans WHERE until != 0 AND until < ?`, now.Unix()); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT ip, until, reason, created_at FROM ip_bans ORDER BY until = 0 DESC, created_at DESC`)
+	rows, err := s.db.Query(`SELECT ip, until, reason, created_at, fw, rule, level, proxied FROM ip_bans ORDER BY until = 0 DESC, created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +101,7 @@ func (s *Store) IPBans(now time.Time) ([]IPBan, error) {
 	for rows.Next() {
 		var b IPBan
 		var until, created int64
-		if err := rows.Scan(&b.IP, &until, &b.Reason, &created); err != nil {
+		if err := rows.Scan(&b.IP, &until, &b.Reason, &created, &b.Firewall, &b.Rule, &b.Level, &b.Proxied); err != nil {
 			return nil, err
 		}
 		if until != 0 {

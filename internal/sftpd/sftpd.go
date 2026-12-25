@@ -79,8 +79,11 @@ func HostKey(path string) (ssh.Signer, error) {
 	return ssh.NewSignerFromKey(priv)
 }
 
-func (s *Server) blocked(ip string) bool {
+func (s *Server) blocked(ip string, password bool) bool {
 	if s.Guard != nil {
+		if password {
+			return s.Guard.Attempt(ip, "sftp") != nil
+		}
 		return s.Guard.Check(ip) != nil
 	}
 	return s.limited(ip)
@@ -137,7 +140,7 @@ func (s *Server) config(signer ssh.Signer) *ssh.ServerConfig {
 		ServerVersion: "SSH-2.0-hpanel",
 		PasswordCallback: func(c ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
 			ip := ipOf(c.RemoteAddr())
-			if s.blocked(ip) {
+			if s.blocked(ip, true) {
 				return nil, errAuth
 			}
 			u, domain, err := s.Store.SFTPUserByName(c.User())
@@ -152,7 +155,7 @@ func (s *Server) config(signer ssh.Signer) *ssh.ServerConfig {
 		},
 		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			ip := ipOf(c.RemoteAddr())
-			if s.blocked(ip) {
+			if s.blocked(ip, false) {
 				return nil, errAuth
 			}
 			u, domain, err := s.Store.SFTPUserByName(c.User())

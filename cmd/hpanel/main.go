@@ -4,7 +4,8 @@
 //	hpanel serve              run the web panel
 //	hpanel admin <user>       create or reset an admin: password on stdin, 2FA off
 //	hpanel captcha-off        turn the login captcha off (if wrong keys lock you out)
-//	hpanel unban [<ip>]       remove a login ban (and its firewall drop); no ip: list bans
+//	hpanel unban [<ip>|all]   remove a ban; no ip: list bans
+//	hpanel allow <ip|cidr>    put an address on the allow list (never blocked)
 //	hpanel firewall-seed <ip>...  allow SSH/SFTP from these IPs (installer, once)
 //	hpanel apply              re-render the OLS config and request a reload
 //	hpanel reload             request a graceful OLS reload (used by acme.sh)
@@ -13,6 +14,8 @@
 //	                          installer only (root): prepare OLS's main config
 //	hpanel firewall-apply     root, from hpanel-firewall units only: load the
 //	                          nftables table (base + rules written by the panel)
+//	hpanel shield-daemon      root, from hpanel-shield.service only: keep the
+//	                          nftables table of blocked addresses up to date
 //	hpanel service-apply      root, from hpanel-services.service only: run the
 //	                          start/stop/restart requests of the panel (fixed allowlist)
 package main
@@ -57,6 +60,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/outmail"
 	"github.com/vadikonline1/shared-hosting/internal/sftpd"
+	"github.com/vadikonline1/shared-hosting/internal/shield"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
 	"github.com/vadikonline1/shared-hosting/internal/store"
@@ -79,6 +83,12 @@ func main() {
 		// nftables table from root's base file and the panel's rules file,
 		// validating every field again. It reads no other panel state.
 		firewallApply(flag.Args()[1:])
+		return
+	}
+	if flag.Arg(0) == "shield-daemon" {
+		// Root, from hpanel-shield.service only: loads the addresses the
+		// panel blocks into nftables; the file is data, checked again.
+		shieldDaemon()
 		return
 	}
 	if flag.Arg(0) == "service-apply" {
@@ -170,6 +180,8 @@ func main() {
 		firewallSeed(cfg, *cfgPath, flag.Args()[1:])
 	case "unban":
 		unbanCmd(cfg, flag.Arg(1))
+	case "allow":
+		allowCmd(cfg, flag.Arg(1))
 	case "captcha-off":
 		// Recovery when wrong captcha keys block the login page.
 		st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
@@ -229,6 +241,7 @@ func renderer(cfg *config.Config) *ols.Renderer {
 		ReloadTrigger: cfg.OLS.ReloadTrigger,
 		WebmailRoot:   cfg.Webmail.Root, WebmailData: cfg.Webmail.Data, WebmailUser: cfg.Webmail.User,
 		SuspendedDir: suspendedDir(cfg),
+		ShieldLog:    cfg.Shield.WebLog,
 	}
 }
 
@@ -239,6 +252,7 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 	must(err)
 	self, err := os.Executable()
 	must(err)
+	r.Shield = func() ols.ShieldRules { return ols.ShieldRules(shield.Web(st, shieldPaths(cfg))) }
 	m := &sites.Manager{
 		Store: st, OLS: r, DB: db, PHPVersion: cfg.PHP.Version, LSWSDir: lswsDir(cfg.PHP.Binary),
 		SSL: &ssl.AcmeSh{
@@ -425,19 +439,33 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		mon.Run(ctx)
 	}()
 	fwRules := filepath.Join(cfg.DataDir, "run", "firewall-rules.json")
-	fwTrigger := filepath.Join(cfg.DataDir, "run", "firewall-apply")
 	if _, err := os.Stat(filepath.Join(filepath.Dir(cfgPath), "firewall.json")); err != nil {
 		fwRules = ""
 	}
+	// Attack protection: needs the managed firewall to block anything.
+	var sh *shield.Engine
+	if fwRules != "" {
+		sh = &shield.Engine{
+			Store: m.Store, Paths: shieldPaths(cfg), WebLog: cfg.Shield.WebLog, EximLog: cfg.Shield.EximLog,
+			Journal: true, Notify: m.Notify, ApplyWeb: m.Apply,
+		}
+		go sh.Run(ctx)
+	}
 	gd := &guard.Guard{
-		Store:  m.Store,
-		Exempt: func(ip netip.Addr) bool { return web.FirewallAllows(m.Store, ip) },
-		OnBan: func(ip, reason string) {
-			if err := web.SyncFirewall(m.Store, fwRules, fwTrigger); err != nil {
-				log.Printf("firewall după blocare: %v", err)
-			}
-			go m.Notify("🚫 IP blocat permanent: "+ip, reason)
+		Store: m.Store,
+		Exempt: func(ip netip.Addr) bool {
+			return web.FirewallAllows(m.Store, ip) || sh != nil && sh.Allowed(ip)
 		},
+		OnBan: func(ip, reason string) { go m.Notify("🚫 IP blocat permanent: "+ip, reason) },
+	}
+	if sh != nil {
+		gd.Escalate = func(ip, reason string) (time.Time, bool) {
+			a, err := netip.ParseAddr(ip)
+			if err != nil {
+				return time.Time{}, false
+			}
+			return sh.Report(a, "login", reason)
+		}
 	}
 	if cfg.SFTP.Listen != "" {
 		ln, err := net.Listen("tcp", cfg.SFTP.Listen)
@@ -462,6 +490,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		FirewallRules:   filepath.Join(cfg.DataDir, "run", "firewall-rules.json"),
 		FirewallTrigger: filepath.Join(cfg.DataDir, "run", "firewall-apply"),
 		FirewallStatus:  filepath.Join(stateDir, "firewall-status"),
+		Shield:          sh,
 	}
 	go srv.ExpireLoop(ctx)
 	if _, err := os.Stat(srv.FirewallBase); err != nil {
@@ -561,6 +590,36 @@ func dnsApply() {
 	}
 }
 
+func shieldPaths(cfg *config.Config) shield.Paths { return shield.NewPaths(cfg.DataDir, stateDir) }
+
+// shieldDaemon is the root half of the attack protection.
+func shieldDaemon() {
+	if os.Geteuid() != 0 {
+		log.Fatal("shield-daemon rulează doar ca root (hpanel-shield.service)")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	k := &shield.Kernel{
+		Paths: shield.NewPaths("/var/lib/hpanel", stateDir), Gid: groupID("hpanel"),
+		BasePath: "/etc/hpanel/firewall.json", RulesPath: "/var/lib/hpanel/run/firewall-rules.json",
+	}
+	log.Print("shield: pornit")
+	k.Run(ctx)
+}
+
+// allowCmd puts an address on the allow list and lifts its ban.
+func allowCmd(cfg *config.Config, ip string) {
+	p, err := shield.ParsePrefix(ip)
+	if err != nil {
+		log.Fatal("folosire: hpanel allow <ip sau rețea>")
+	}
+	st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
+	must(err)
+	defer st.Close()
+	must((&shield.Engine{Store: st, Paths: shieldPaths(cfg)}).Allow(p, "din linia de comandă"))
+	fmt.Printf("%s nu mai poate fi blocat\n", p)
+}
+
 func termDaemon(args []string) {
 	fs := flag.NewFlagSet("term-daemon", flag.ExitOnError)
 	sock := fs.String("socket", "/run/hpanel-term/term.sock", "socket for the panel")
@@ -633,16 +692,17 @@ func unbanCmd(cfg *config.Config, ip string) {
 		}
 		return
 	}
-	a, err := netip.ParseAddr(strings.TrimSpace(ip))
-	if err != nil {
-		log.Fatal("folosire: hpanel unban [<ip>] (fără IP: lista blocărilor)")
+	e := &shield.Engine{Store: st, Paths: shieldPaths(cfg)}
+	if ip == "all" {
+		n, err := e.UnblockAll()
+		must(err)
+		fmt.Printf("%d blocări șterse\n", n)
+		return
 	}
-	must(st.UnbanIP(a.Unmap().String()))
-	rules := filepath.Join(cfg.DataDir, "run", "firewall-rules.json")
-	if _, err := os.Stat(rules); err == nil {
-		must(web.SyncFirewall(st, rules, filepath.Join(cfg.DataDir, "run", "firewall-apply")))
+	if err := e.Unblock(ip); err != nil {
+		log.Fatal("folosire: hpanel unban [<ip>|all] (fără IP: lista blocărilor)")
 	}
-	fmt.Printf("%s deblocat\n", a.Unmap())
+	fmt.Printf("%s deblocat\n", ip)
 }
 
 func firewallSeed(cfg *config.Config, cfgPath string, ips []string) {
