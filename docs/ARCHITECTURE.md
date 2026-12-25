@@ -110,6 +110,8 @@ Implicit, fiecare site folosește cel mai nou lsphp instalat de root. Alte versi
 
 Procesele lsphp detașate supraviețuiesc unui restart grațios al OLS. De aceea numele socket-ului LSAPI conține un hash al binarului și al setărilor: la o schimbare, OLS pornește un proces nou, iar cel vechi se oprește când e inactiv. Cron-ul site-ului primește în PATH directorul aceleiași versiuni. Daemonul cron acceptă doar `/usr/local/lsws/lsphpNN/bin`.
 
+Toate extprocessor-ele PHP (site-uri, webmail, phpMyAdmin) au `persistConn 0`. OLS are câte un worker pe CPU și fiecare își păstrează conexiunile inactive, iar o conexiune inactivă ocupă un proces PHP. Cu `persistConn 1` și 10 procese, o rafală de cereri le ocupa pe toate, iar cererile următoare rămâneau agățate.
+
 PHP rulează doar în site-urile PHP și CMS. În celelalte tipuri (HTML static, Python, proxy, Node.js, Docker) vhost-ul are `enableScript 0`: altfel un fișier `.php` ar fi executat de handlerul global OLS ca `hpsites`, utilizator care poate citi fișierele tuturor site-urilor. Un `.php` de acolo răspunde 403.
 
 ## Site-uri Python (Django, Flask, FastAPI)

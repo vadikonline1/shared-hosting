@@ -307,3 +307,27 @@ func TestScriptsOnlyInPHPSites(t *testing.T) {
 		}
 	}
 }
+
+// Every OLS worker (one per CPU) keeps its own idle connections to PHP, and an
+// idle connection holds a PHP child. With persistConn 1 and few children a
+// burst leaves none free, and the following requests hang.
+func TestPHPKeepsNoIdleConnections(t *testing.T) {
+	r := newRenderer(t)
+	r.WebmailRoot, r.WebmailData, r.WebmailUser = "/opt/hpanel/webmail", "/var/lib/hpwebmail", "hpwebmail"
+	r.PMARoot, r.PMAData, r.PMAUser, r.PMAListen = "/opt/hpanel/phpmyadmin", "/var/lib/hppma", "hppma", "127.0.0.1:887"
+	if err := r.RenderAll([]Site{{Domain: "a.ro", Slug: "a_ro", Kind: "php"}}); err != nil {
+		t.Fatal(err)
+	}
+	conf := read(t, filepath.Join(r.ConfDir, "main.conf")) + read(t, filepath.Join(r.ConfDir, "vhosts", "site_a_ro.conf"))
+	for _, name := range []string{"lsphp_a_ro", "hpanel_webmail_php", "hpanel_pma_php"} {
+		_, block, ok := strings.Cut(conf, "extprocessor "+name+" {")
+		if !ok {
+			t.Errorf("no extprocessor %s", name)
+			continue
+		}
+		block, _, _ = strings.Cut(block, "\n}")
+		if f := strings.Fields(block); !strings.Contains(strings.Join(f, " "), "persistConn 0") {
+			t.Errorf("%s keeps idle connections to PHP", name)
+		}
+	}
+}

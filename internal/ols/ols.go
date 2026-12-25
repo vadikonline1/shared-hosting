@@ -449,6 +449,8 @@ accessControl {
   deny                    {{join .Shield.Deny ", "}}
 }
 {{end}}{{if .R.WebmailOn}}
+# persistConn 0: every OLS worker keeps its own idle connections, and with few
+# PHP children those would leave none free for the next request.
 extprocessor hpanel_webmail_php {
   type                    lsapi
   address                 uds://tmp/lshttpd/hpanel_webmail_{{.R.WebmailKey}}.sock
@@ -457,7 +459,7 @@ extprocessor hpanel_webmail_php {
   env                     LSAPI_AVOID_FORK=200M
   initTimeout             60
   retryTimeout            0
-  persistConn             1
+  persistConn             0
   respBuffer              0
   autoStart               2
   path                    {{.R.PHPBinary}}
@@ -665,6 +667,8 @@ index {
 }
 {{end}}
 {{if eq .S.Kind "php"}}
+# persistConn 0: every OLS worker keeps its own idle connections, and with few
+# PHP children those would leave none free for the next request.
 extprocessor lsphp_{{.S.Slug}} {
   type                    lsapi
   address                 uds://tmp/lshttpd/lsphp_{{.S.Slug}}_{{.S.PHPKey}}.sock
@@ -673,7 +677,7 @@ extprocessor lsphp_{{.S.Slug}} {
   env                     LSAPI_AVOID_FORK=200M
   initTimeout             60
   retryTimeout            0
-  persistConn             1
+  persistConn             0
   respBuffer              0
   autoStart               2
   path                    {{if .S.PHPBinary}}{{.S.PHPBinary}}{{else}}{{.R.PHPBinary}}{{end}}
