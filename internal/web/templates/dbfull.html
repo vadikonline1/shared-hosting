@@ -1,0 +1,27 @@
+{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}#db">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Acces complet</span>{{end}}
+{{define "content"}}
+{{$d := .Data.DB}}
+<div class="page-head"><div class="title-row"><div><h1>Acces complet: {{$d.Name}}</h1><p>Backup, restore, import/export, maintenance și PSQL în pgAdmin, 10 minute</p></div></div></div>
+<section class="card">
+  {{if .Data.Lease}}
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#key"/></svg>Accesul e deschis</h2><span class="badge on">încă ~{{.Data.Left}} min</span></div>
+  <p>Se închide la {{.Data.Lease.Until.Format "15:04"}}. Prima deschidere durează câteva secunde.</p>
+  <div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Descarcă fișierele de backup înainte de expirare (Tools → Storage Manager). La final, fișierele și operațiile neterminate se pierd.</div></div>
+  <div class="form-actions"><a class="btn" href="/dbadmin/{{$d.ID}}-full/" target="_blank" rel="noopener"><svg><use href="/static/icons.svg#external"/></svg>Deschide pgAdmin</a></div>
+  {{else}}
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#key"/></svg>Confirmă că ești tu</h2></div>
+  {{if eq .Data.Method "email"}}
+  <form method="post" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="op" value="code">
+    <button class="ghost">Trimite codul pe {{.Data.Email}}</button>
+  </form>
+  {{end}}
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if eq .Data.Method "password"}}<label class="field">Parola contului tău din panel<input name="password" type="password" autocomplete="current-password" required></label>
+    {{else}}<label class="field">{{if eq .Data.Method "totp"}}Codul din aplicația de autentificare{{else}}Codul primit pe e-mail{{end}}<input name="code" class="mono" inputmode="numeric" autocomplete="one-time-code" required></label>{{end}}
+    <div class="form-actions"><button>Deschide accesul pentru 10 minute</button></div>
+  </form>
+  {{end}}
+</section>
+{{end}}

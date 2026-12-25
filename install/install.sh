@@ -514,10 +514,14 @@ if [[ $WITH_PMA == 1 ]]; then
   else warn "phpMyAdmin nu a putut fi instalat (vezi mesajele de mai sus)"; fi
 fi
 PGA_SOCK=""
+PGA_FULL=""
 if [[ $WITH_PGADMIN == 1 && -n "$PG_DSN" ]]; then
   log "pgAdmin 4 (doar prin panel; pornește la cerere)"
   if FAMILY="$FAMILY" REPO_DIR="$REPO_DIR" PGA_ROOT="$PGA_ROOT" PGA_DATA="$PGA_DATA" PGA_USER="$PGA_USER" \
-     bash "$REPO_DIR/install/pgadmin/setup-pgadmin.sh"; then PGA_SOCK=/run/hpanel-pgadmin/pgadmin.sock
+     bash "$REPO_DIR/install/pgadmin/setup-pgadmin.sh"; then
+    PGA_SOCK=/run/hpanel-pgadmin/pgadmin.sock
+    # Temporary instances with all tools (10 minutes, one database each).
+    PGA_FULL="$(printf ', "/run/hpanel-pgadmin/full-%s.sock"' 1 2 3 4)"; PGA_FULL="${PGA_FULL#, }"
   else warn "pgAdmin nu a putut fi instalat (vezi mesajele de mai sus)"; fi
 fi
 
@@ -578,7 +582,7 @@ cat > "$ETC/config.json" <<JSON
   "dns": { "dir": "$DNS_DIR" },
   "python": { "enabled": $PY_ON },
   "phpmyadmin": { "root": "$PMA_ON", "data": "$PMA_DATA", "user": "$PMA_USER", "listen": "$PMA_LISTEN", "secret": "$PMA_SECRET" },
-  "pgadmin": { "socket": "$PGA_SOCK" },
+  "pgadmin": { "socket": "$PGA_SOCK", "full_sockets": [$PGA_FULL] },
   "shield": { "web_log": "$WEB_LOG_DIR/access.log", "exim_log": "$EXIM_LOG" }
 }
 JSON
@@ -666,11 +670,12 @@ systemctl enable --now hpanel-services.path
 [[ $WITH_MAIL == 1 ]] && systemctl enable --now hpanel-mail-reload.path
 [[ -n $DNS_DIR ]] && systemctl enable --now hpanel-dns-apply.path
 if [[ -n $PGA_SOCK ]]; then
-  install -m 0644 "$REPO_DIR"/install/systemd/hpanel-pgadmin.socket "$REPO_DIR"/install/systemd/hpanel-pgadmin.service /etc/systemd/system/
+  install -m 0644 "$REPO_DIR"/install/systemd/hpanel-pgadmin.socket "$REPO_DIR"/install/systemd/hpanel-pgadmin.service \
+    "$REPO_DIR"/install/systemd/hpanel-pgadmin-full@.socket "$REPO_DIR"/install/systemd/hpanel-pgadmin-full@.service /etc/systemd/system/
   systemctl daemon-reload
-  systemctl enable --now hpanel-pgadmin.socket
+  systemctl enable --now hpanel-pgadmin.socket hpanel-pgadmin-full@{1,2,3,4}.socket
 elif [[ -f /etc/systemd/system/hpanel-pgadmin.socket ]]; then
-  systemctl disable --now hpanel-pgadmin.socket hpanel-pgadmin.service 2>/dev/null || true
+  systemctl disable --now hpanel-pgadmin.socket hpanel-pgadmin.service hpanel-pgadmin-full@{1,2,3,4}.{socket,service} 2>/dev/null || true
 fi
 if [[ $PY_ON == true ]]; then
   install -m 0644 "$REPO_DIR"/install/systemd/hpanel-python.service /etc/systemd/system/
@@ -780,6 +785,12 @@ if [[ -f "$ETC/firewall.json" ]]; then
 fi
 
 log "Pornire"
+# Stop OLS before its directory goes: the PID file is in there, and without it
+# an instance that was reloaded since its start would stay and hold the ports.
+systemctl stop lsws 2>/dev/null || true
+for _ in $(seq 1 10); do pgrep -x litespeed >/dev/null || break; sleep 1; done
+pkill -x litespeed 2>/dev/null && sleep 1 || true
+pkill -KILL -x litespeed 2>/dev/null || true
 rm -rf /tmp/lshttpd   # recreated by OLS for the new worker user
 systemctl enable lsws 2>/dev/null || systemctl enable lshttpd   # lsws is an alias, which some systemd versions refuse
 systemctl restart lsws

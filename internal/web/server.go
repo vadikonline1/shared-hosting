@@ -144,7 +144,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "shield"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "shield", "dbfull"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -179,6 +179,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/ssl", s.siteSSL)
 	authed.HandleFunc("POST /sites/{id}/db", s.createDB)
 	authed.HandleFunc("POST /sites/{id}/db/{db}/delete", s.deleteDB)
+	authed.HandleFunc("GET /sites/{id}/db/{db}/full", s.dbFull)
+	authed.HandleFunc("POST /sites/{id}/db/{db}/full", s.dbFull)
 	authed.HandleFunc("POST /sites/{id}/app", s.appUpdate)
 	authed.HandleFunc("POST /sites/{id}/app/{action}", s.appAction)
 	authed.HandleFunc("POST /sites/{id}/dns", adminOnly(s.siteDNS))
