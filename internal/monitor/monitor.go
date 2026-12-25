@@ -21,7 +21,7 @@ import (
 // watched. Reading their state needs no privileges.
 var DefaultServices = []string{
 	"lsws", "mariadb", "postgresql", "named", "exim4", "exim", "dovecot", "rspamd", "redis-server", "redis", "valkey",
-	"hpapps-docker", "hpanel-cron", "hpanel-python", "hpanel-ols-reload.path", "hpanel-firewall-apply.path", "hpanel-shield",
+	"hpapps-docker", "hpanel-cron", "hpanel-python", "hpanel-ols-reload.path", "hpanel-firewall-apply.path", "hpanel-shield", "hpanel-os-update.timer",
 	"clamav-daemon", "clamd@scan",
 }
 
@@ -34,6 +34,11 @@ type Monitor struct {
 	// restart an update causes).
 	Seen     func() string
 	MarkSeen func(string)
+	// System describes the last system update (key, subject, body); the
+	// key is kept like Seen.
+	System     func() (key, subject, body string)
+	SystemSeen func() string
+	SystemMark func(string)
 	// SummaryHour sends a daily summary at this local hour; <0 = off.
 	SummaryHour int
 	// DailyOn, when set, is asked before each daily summary (Settings).
@@ -154,6 +159,14 @@ func (m *Monitor) Check(ctx context.Context) {
 		}
 	}
 	m.checkUpdate()
+	if m.System != nil {
+		if key, subject, body := m.System(); key != "" && key != m.SystemSeen() {
+			m.SystemMark(key)
+			if subject != "" {
+				m.Notify(subject, body)
+			}
+		}
+	}
 	m.daily(info, ctx)
 }
 

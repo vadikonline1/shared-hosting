@@ -53,6 +53,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] 2FA (TOTP) cu cod QR și 8 coduri de rezervă, fără reutilizarea unui cod; resetare din linia de comandă (`hpanel admin`)
 - [x] Captcha la login: Turnstile sau reCAPTCHA v2, chei din Setări sau din `/etc/hpanel/hpanel.env`, dezactivare din CLI (`hpanel captcha-off`)
 - [x] Actualizare automată din `main` (timer orar, rollback dacă panelul nu pornește, buton „Verifică acum”)
+- [x] Actualizări de securitate automate ale sistemului, OpenLiteSpeed și PHP (noaptea, cu repornirea serviciilor afectate și revenire dacă OpenLiteSpeed nu mai pornește), din panel → Setări → Sistem
 - [x] Firewall închis implicit: public doar web și mail; SSH, SFTP și alte porturi doar pentru IP-urile permise din panel
 - [x] Protecție automată: atacuri, scanări de porturi și de site-uri, flood și parole ghicite, blocate în nftables pe trepte (30 min, 4 h, 24 h, permanent), cu listă albă, liste publice actualizate și gestionare din panel → Protecție
 - [x] Mai mulți utilizatori: administratori și clienți care văd doar site-urile atribuite

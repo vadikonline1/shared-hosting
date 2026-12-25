@@ -5,6 +5,7 @@
   <a href="#network"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>Rețea</a>
   <a href="#captcha"><svg class="i i-sm"><use href="/static/icons.svg#shield-check"/></svg>Captcha</a>
   {{if .Data.Updates}}<a href="#updates"><svg class="i i-sm"><use href="/static/icons.svg#refresh"/></svg>Actualizări</a>{{end}}
+  {{if .Data.SystemOn}}<a href="#system"><svg class="i i-sm"><use href="/static/icons.svg#server"/></svg>Sistem</a>{{end}}
   <a href="#notify"><svg class="i i-sm"><use href="/static/icons.svg#activity"/></svg>Notificări</a>
   <a href="#apps"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicații</a>
 </nav>
@@ -68,6 +69,31 @@
   </dl>{{end}}
   <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Log: <code>/var/log/hpanel-update.log</code>. Oprire: <code>systemctl disable --now hpanel-update.timer</code>.</span></p>
   <form method="post" action="/settings/update"><input type="hidden" name="csrf" value="{{.CSRF}}"><button><svg><use href="/static/icons.svg#refresh"/></svg>Verifică acum</button></form>
+</section>{{end}}
+{{if .Data.SystemOn}}{{$sys := .Data.System}}{{$last := $sys.Last}}<section class="card" id="system" data-tab>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#server"/></svg>Actualizările sistemului</h2><p>Actualizări de securitate pentru Linux (kernel, OpenSSH, MariaDB, e-mail) și versiunile noi de OpenLiteSpeed, PHP, rspamd și Docker.</p></div>
+    {{if $sys.Running}}<span class="badge info">rulează acum</span>{{else if $last.At.IsZero}}<span class="badge">în așteptare</span>{{else if $last.OK}}<span class="badge on">ok</span>{{else}}<span class="badge err">problemă</span>{{end}}</div>
+  {{if $sys.RebootNeed}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Serverul trebuie repornit ca ultimele actualizări să aibă efect. Site-urile sunt oprite 1–2 minute.</div></div>{{end}}
+  {{if and (not $last.At.IsZero) (not $last.OK)}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div class="wrap-any">{{$last.Message}}</div></div>{{end}}
+  <form method="post" action="/settings/system" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="check"><input type="checkbox" name="on" value="1" {{if .Data.SystemSet.On}}checked{{end}}> instalează automat, în fiecare noapte</label>
+    <label class="field">Ora de început <span class="hint">ora serverului; pornește în primele 30 de minute</span><select name="hour">{{range .Data.Hours}}<option value="{{.}}" {{if eq . $.Data.SystemSet.Hour}}selected{{end}}>{{printf "%02d:00" .}}</option>{{end}}</select></label>
+    <label class="check"><input type="checkbox" name="reboot" value="1" {{if .Data.SystemSet.Reboot}}checked{{end}}> repornește singur serverul după actualizare, când e nevoie</label>
+    <div class="form-actions"><button>Salvează</button></div>
+  </form>
+  <div class="row wrap sys-actions">
+    <form method="post" action="/settings/system/install" class="inline" data-confirm="Instalezi actualizările acum? Unele servicii repornesc, iar site-urile se pot întrerupe câteva secunde."><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost" {{if $sys.Running}}disabled{{end}}><svg><use href="/static/icons.svg#refresh"/></svg>Instalează acum</button></form>
+    <form method="post" action="/settings/system/reboot" class="inline" data-confirm="Repornești serverul? Toate site-urile și e-mailul sunt oprite 1–2 minute."><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="{{if $sys.RebootNeed}}danger{{else}}danger-ghost{{end}}" {{if $sys.Running}}disabled{{end}}>Repornește serverul</button></form>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Când</th><th>Rezultat</th></tr></thead>
+    <tbody>{{range $sys.Runs}}<tr>
+      <td class="nowrap mute">{{time .At}}<div class="cell-sub">{{if .Manual}}cerută din panel{{else}}automată{{end}}</div></td>
+      <td>{{if .Changes}}<details><summary>Pachete actualizate: {{len .Changes}}</summary>{{range .Changes}}<div class="cell-sub wrap-any"><code>{{.Name}}</code> {{if .Old}}{{.Old}} → {{end}}{{.New}}</div>{{end}}</details>{{else if .OK}}totul la zi{{end}}{{if not .OK}}<div class="cell-sub wrap-any">{{.Message}}</div>{{end}}</td></tr>
+    {{else}}<tr><td colspan="2" class="empty">Prima actualizare rulează la noapte.</td></tr>{{end}}</tbody>
+  </table></div>
+  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Log: <code>/var/log/hpanel-os-update.log</code>. Dacă o versiune nouă de OpenLiteSpeed nu pornește, se revine automat la cea veche.</span></p>
 </section>{{end}}
 <section class="card" id="notify" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Notificări</h2>

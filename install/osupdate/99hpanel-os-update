@@ -1,0 +1,16 @@
+// hpanel installs the security updates itself (hpanel-os-update.service,
+// panel → Setări → Sistem), so the distribution's own nightly run is off.
+APT::Periodic::Unattended-Upgrade "0";
+
+// unattended-upgrade, as hpanel runs it: only the security archives.
+#clear Unattended-Upgrade::Allowed-Origins;
+#clear Unattended-Upgrade::Origins-Pattern;
+Unattended-Upgrade::Origins-Pattern {
+  "origin=Ubuntu,archive=${distro_codename}-security";
+  "origin=UbuntuESM,archive=${distro_codename}-infra-security";
+  "origin=UbuntuESMApps,archive=${distro_codename}-apps-security";
+  "origin=Debian,codename=${distro_codename},label=Debian-Security";
+  "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+};
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Mail "";

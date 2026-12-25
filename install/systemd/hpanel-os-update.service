@@ -1,0 +1,17 @@
+# Security updates of the operating system, run by the distribution's own
+# tools. The panel only writes its settings (on/off, hour, restart) and the
+# request file; hpanel checks both again. No sandbox: it runs apt or dnf.
+[Unit]
+Description=hpanel security updates of the operating system
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/hpanel/bin/hpanel os-update
+TimeoutStartSec=3h
+# Let apt/dnf finish when the server is shut down in the middle of an update.
+KillMode=mixed
+TimeoutStopSec=15min
+Nice=10
+IOSchedulingClass=idle

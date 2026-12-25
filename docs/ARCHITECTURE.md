@@ -39,7 +39,7 @@ Ubuntu 22.04/24.04, Debian 12/13, Rocky Linux / AlmaLinux / RHEL 9 și 10. Difer
 
 | Utilizator | Ce rulează | Poate | Nu poate |
 |---|---|---|---|
-| `root` | `install.sh` (o dată); masterul OLS (ca să deschidă portul 443); unitățile fixe `hpanel-ols-reload.service`, `hpanel-firewall(-apply).service`, `hpanel-shield.service` și `hpanel-update.service` | tot | — |
+| `root` | `install.sh` (o dată); masterul OLS (ca să deschidă portul 443); unitățile fixe `hpanel-ols-reload.service`, `hpanel-firewall(-apply).service`, `hpanel-shield.service`, `hpanel-os-update.service` și `hpanel-update.service` | tot | — |
 | `hpanel` | procesul panelului, acme.sh, cron-ul de reînnoire SSL | să scrie în `/var/lib/hpanel` (inclusiv config OLS și certificate), `/home/hpsites`, `/srv/hpanel`; să creeze baze MariaDB; să comande daemonul Docker rootless | sudo, setuid, capabilități (`NoNewPrivileges`, `CapabilityBoundingSet=` gol), să scrie în restul sistemului (`ProtectSystem=strict`) |
 | `hpsites` | procesele PHP ale site-urilor (și workerii OLS pe versiunile vechi) | să citească/scrie fișierele site-urilor | să citească datele panelului (`/var/lib/hpanel` e 0700, `/etc/hpanel` e root:hpanel 0640) |
 | `lswrkr` | workerii OLS pe versiunile noi (`workerUser`) | să citească fișierele site-urilor (membru `hpsites`) | — |
@@ -228,6 +228,17 @@ Are două jumătăți:
 - Limită: cu `--shared-sites-user` PHP-ul site-urilor rulează ca utilizatorul workerilor OLS, deci un site compromis ar putea scrie în jurnalul comun. Cu utilizatori per site (implicit) nu poate.
 - Limită: un atac volumetric (DDoS) care umple banda serverului nu poate fi oprit pe server. Pentru acela trebuie proxy Cloudflare sau protecția furnizorului.
 
+## Actualizările de securitate ale sistemului
+
+Panel → Setări → Sistem (`internal/osupdate`). Sunt pornite implicit, noaptea la ora 04:00; ora se alege din panel. Panelul nu instalează nimic: scrie doar setările și o cerere în `run/`, iar root le validează din nou.
+
+- **`hpanel-os-update.service` (root, oneshot)** e pornit de un timer orar și de `hpanel-os-update.path` (butonul „Instalează acum”). Fără cerere, lucrează doar la ora aleasă sau dacă au trecut peste 48 de ore de la ultima rulare. Folosește același lock ca instalatorul și `update.sh`.
+- **Ce instalează:** pe Ubuntu/Debian doar sursele de securitate, prin `unattended-upgrades` (`/etc/apt/apt.conf.d/99hpanel-os-update`; rularea proprie a distribuției e oprită); pe Rocky/Alma/RHEL `dnf upgrade --security`. Repo-urile fără date de securitate (OpenLiteSpeed, `lsphp`, rspamd, Docker) se aduc la ultima versiune.
+- **După instalare** repornește serviciile care încă rulează cod înlocuit pe disc (citit din `/proc/*/maps`), mai puțin cele care nu se repornesc pe un server în funcțiune (dbus, `systemd-*`, NetworkManager). Un serviciu care rula și s-a oprit e repornit.
+- **Revenire:** dacă `lsws` nu pornește sau panelul nu mai răspunde pe 443 după o versiune nouă de OpenLiteSpeed, se revine la cea veche și actualizarea ei se reia doar la cerere. Repo-ul apt are doar ultima versiune, așa că pachetul în uz e păstrat în `/var/cache/hpanel`; pe Rocky ajunge `dnf downgrade`.
+- **Repornirea serverului** (kernel, glibc) e semnalată în panel și prin notificări. Se face din buton sau, dacă opțiunea e bifată (implicit nu), automat după rularea de noapte.
+- Starea și ultimele 15 rulări: `/var/lib/hpanel-state/os-update.json`. Jurnalul complet: `/var/log/hpanel-os-update.log`.
+
 ## Firewall
 
 Totul e închis implicit (tabel nftables propriu `inet hpanel`, politică `drop` pe input). Tabelul nu atinge `/etc/nftables.conf` și nici tabelele Docker.
@@ -362,6 +373,7 @@ internal/files         file manager prin os.Root (nu poate ieși din directorul 
 internal/notify        e-mail prin Exim local
 internal/mail          fișierele citite de Exim/Dovecot, DKIM, SHA512-CRYPT
 internal/outmail       limitele de trimitere ale site-urilor (outsites) și coada Exim pentru carantină
+internal/osupdate      actualizările de securitate ale sistemului (jumătatea root și fișierele comune)
 internal/web           handlere HTTP + șabloane
 internal/docker        client minimal pentru API-ul Docker (socket unix)
 internal/cloudflare    client DNS Cloudflare
@@ -404,5 +416,6 @@ deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 - protecția contra atacurilor, cu tabelul nftables real în containerul de test și `hpanel-shield.service` sub systemd: parole pe un sshd real (prin journald), scanare cu nmap, SQL injection, path traversal, scanare de 404-uri, flood de conexiuni, parole pe panel, SFTP și SMTP AUTH, relay, atacator și vizitator prin Cloudflare simulat, header `CF-Connecting-IP` falsificat, treptele până la permanent, deblocare, repornire (blocările rămân) și descărcarea tuturor listelor publice;
 
 - site-uri Python, cu instalatorul complet pe Ubuntu 24.04 și Rocky 9 (containere systemd): Flask, FastAPI și Django create din panel, administrarea Django prin HTTPS, fișiere statice, WebSocket, deploy din Git, comandă proprie, schimbarea versiunii, oprire, suspendare, ștergere, 1440 de cereri cu 36 de clienți simultani fără erori și izolarea între site-uri. **Neverificate:** limita de memorie prin cgroup v2 (mediul de test are cgroup v1) și SELinux.
+- instalatorul complet și actualizările de securitate reale, în containere systemd cu Ubuntu 24.04, Rocky 9 și Rocky 10 (fără SELinux): pachete vechi aduse la zi, OpenLiteSpeed 1.9.1 → 1.9.6 pe Rocky, revenirea la versiunea veche pe Ubuntu cu o versiune stricată intenționat, panelul și un site PHP funcționale după aceea
 
-**Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea efectivă pe Ubuntu și pe Rocky (repo-urile LiteSpeed/Rocky nu sunt accesibile din mediul de test), Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).
+**Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea pe un server Rocky cu SELinux activ, repornirea reală a serverului din panel, Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).

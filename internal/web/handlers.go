@@ -310,7 +310,9 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		masked = tok[:4] + strings.Repeat("•", 8) + tok[len(tok)-4:]
 	}
 	st := s.Store.Setting
+	system, systemOn := s.OS.ReadState()
 	s.render(w, r, "settings", "Setări", map[string]any{
+		"SystemOn": systemOn, "System": system, "SystemSet": s.OS.Load(), "Hours": hours,
 		"CFToken": masked, "PublicIP": s.Sites.PublicIP(), "AppsEnabled": s.Sites.Apps != nil,
 		"Captcha": s.captcha(), "CaptchaProvider": st("captcha_provider"),
 		"TSSite": st("turnstile_site_key"), "TSSecret": st("turnstile_secret") != "",
