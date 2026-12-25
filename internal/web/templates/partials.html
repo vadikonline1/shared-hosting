@@ -47,7 +47,7 @@
           <label><input type="radio" name="kind" value="php" checked><svg class="i"><use href="/static/icons.svg#code"/></svg>PHP<small>{{.Data.PHP}} · LSAPI</small></label>
           {{if .Data.PyVersions}}<label><input type="radio" name="kind" value="python"><svg class="i"><use href="/static/icons.svg#python"/></svg>Python<small>Django, Flask, FastAPI</small></label>{{end}}
           {{if .Data.CMSOn}}<label><input type="radio" name="kind" value="cms"><svg class="i"><use href="/static/icons.svg#cms"/></svg>CMS<small>WordPress gata instalat</small></label>{{end}}
-          <label><input type="radio" name="kind" value="static"><svg class="i"><use href="/static/icons.svg#file-text"/></svg>HTML<small>static</small></label>
+          <label><input type="radio" name="kind" value="static"><svg class="i"><use href="/static/icons.svg#file-text"/></svg>HTML<small>static, fără PHP</small></label>
           {{if .Apps}}<label><input type="radio" name="kind" value="node"><svg class="i"><use href="/static/icons.svg#box"/></svg>Node.js<small>container</small></label>
           <label><input type="radio" name="kind" value="docker"><svg class="i"><use href="/static/icons.svg#layers"/></svg>Docker<small>orice imagine</small></label>{{end}}
           <label><input type="radio" name="kind" value="proxy"><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Proxy<small>upstream</small></label>
