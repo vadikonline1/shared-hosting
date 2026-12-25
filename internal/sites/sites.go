@@ -119,6 +119,14 @@ type Manager struct {
 	LocalDNS   *dnszone.Writer
 	OnDNSPorts func()
 
+	// ACMEEmail is the contact given at install time, used for the accounts
+	// at the certificate authorities until one is saved in Settings.
+	ACMEEmail string
+	// Resolve looks up a host name's addresses; nil = the system resolver.
+	Resolve func(ctx context.Context, host string) ([]string, error)
+	sslMu   sync.Mutex // one certificate at a time
+	stateMu sync.Mutex // SettingSSLState
+
 	mu       sync.Mutex // serialises config rendering and port allocation
 	dnsMu    sync.Mutex
 	dnsZones int // zones written last time (-1 before the first write)
@@ -604,6 +612,12 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	}
 	cert, _ := m.OLS.CertPaths(site.Domain)
 	_ = os.RemoveAll(filepath.Dir(cert))
+	if m.SSL != nil {
+		if err := m.SSL.Forget(site.Domain); err != nil {
+			log.Printf("ssl %s: %v", site.Domain, err)
+		}
+		m.setSSLState(site.Domain, SSLState{})
+	}
 	if m.SiteUsers != nil {
 		return m.SiteUsers.Delete(site.Domain, site.Slug)
 	}
@@ -659,43 +673,6 @@ func (m *Manager) removeRoot(site *store.Site) {
 		return
 	}
 	_ = os.RemoveAll(m.OLS.SiteRoot(site.Domain))
-}
-
-func (m *Manager) sslOptions(site *store.Site) ssl.Options {
-	if site != nil && site.CFZone != "" {
-		return ssl.Options{CloudflareToken: m.Store.Setting(SettingCFToken)}
-	}
-	return ssl.Options{}
-}
-
-// IssueSSL gets a certificate covering the site's hostnames (and the panel
-// aliases when enabled), then switches the site to HTTPS.
-func (m *Manager) IssueSSL(ctx context.Context, id int64) error {
-	site, err := m.Store.Site(id)
-	if err != nil {
-		return err
-	}
-	o := m.toOLS(*site)
-	domains := ols.Hosts(o)
-	if site.PanelAlias {
-		domains = append(domains, m.aliasHosts(o)...)
-	}
-	opt := m.sslOptions(site)
-	if site.Wildcard {
-		// *.<domain> covers www, panel. and admin.; only DNS-01 can prove it.
-		if opt.CloudflareToken == "" {
-			return errors.New("certificatul wildcard cere DNS-ul site-ului în Cloudflare (Sincronizează DNS)")
-		}
-		domains = []string{site.Domain, "*." + site.Domain}
-	}
-	cert, key := m.OLS.CertPaths(site.Domain)
-	if err := m.SSL.Issue(ctx, domains, cert, key, opt); err != nil {
-		return err
-	}
-	if err := m.Store.SetSiteSSL(id, true); err != nil {
-		return err
-	}
-	return m.Apply()
 }
 
 // SetWildcard turns *.<domain> on or off for a site. Turning it on needs the
@@ -810,28 +787,8 @@ func (m *Manager) SetWildcard(ctx context.Context, id int64, on bool) error {
 		}
 	}
 	if on && site.SSL {
-		return m.IssueSSL(ctx, id)
-	}
-	return m.Apply()
-}
-
-// IssuePanelSSL gets a certificate for the main panel hostname.
-func (m *Manager) IssuePanelSSL(ctx context.Context) error {
-	cert, key := m.OLS.CertPaths(m.OLS.PanelHost)
-	if err := m.SSL.Issue(ctx, []string{m.OLS.PanelHost}, cert, key, ssl.Options{}); err != nil {
+		_, err := m.IssueSSL(ctx, id)
 		return err
-	}
-	if err := m.SyncMailTLS(); err != nil {
-		log.Printf("certificat e-mail: %v", err)
-	}
-	if m.OLS.WebmailOn() {
-		// Separate certificate: webmail.<panel host> may have no DNS record
-		// yet, and that must not block the panel's own certificate.
-		wh := ols.WebmailHost(m.OLS.PanelHost)
-		wc, wk := m.OLS.CertPaths(wh)
-		if err := m.SSL.Issue(ctx, []string{wh}, wc, wk, ssl.Options{}); err != nil {
-			log.Printf("certificat webmail %s: %v", wh, err)
-		}
 	}
 	return m.Apply()
 }

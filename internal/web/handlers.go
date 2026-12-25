@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"io"
@@ -226,6 +227,8 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 		"State": state, "StateErr": stateErr, "CFReady": s.Store.Setting(sites.SettingCFToken) != "",
 		"PHPVersions": s.Sites.PHPVersions(), "DisableHardened": sites.DisableFunctionsHardened,
 	}
+	data["Cert"] = s.Sites.SiteCert(site)
+	data["SSLAuto"] = s.Sites.SSLAuto()
 	s.pythonData(site, data)
 	s.mailData(site, data)
 	s.outmailData(site, data)
@@ -321,6 +324,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		"Updates": s.UpdateTrigger != "", "Update": s.updateStatus(),
 		"TGOn": st(SettingTGToken) != "" && st(SettingTGChat) != "", "TGToken": mask(st(SettingTGToken)), "TGChat": st(SettingTGChat),
 		"Daily": st(SettingNotifyDaily) != "off",
+		"SSLCA": s.Sites.SSLOrder(), "SSLEmail": s.Sites.SSLEmail(), "SSLAuto": s.Sites.SSLAuto(), "Certs": s.Sites.Certs(),
 		"DNSOn": s.Sites.LocalDNSOn(), "Nameservers": strings.Join(s.Sites.Nameservers(), ", "),
 	}, "", "")
 }
@@ -358,6 +362,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			err = s.Sites.SyncLocalDNS()
 		}
+	case "ssl":
+		err = s.Sites.SaveSSLSettings(r.FormValue("ssl_ca"), r.FormValue("ssl_email"), r.FormValue("ssl_auto") == "1")
 	case "nameservers":
 		err = s.Sites.SetNameservers(r.FormValue("nameservers"))
 	case "captcha":
@@ -371,7 +377,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	default:
 		err = fmt.Errorf("secțiune necunoscută")
 	}
-	tab := map[string]string{"cloudflare": "#cloudflare", "ip": "#network", "nameservers": "#network", "captcha": "#captcha", "telegram": "#notify"}[r.FormValue("section")]
+	tab := map[string]string{"cloudflare": "#cloudflare", "ip": "#network", "nameservers": "#network", "ssl": "#ssl", "captcha": "#captcha", "telegram": "#notify"}[r.FormValue("section")]
 	back(w, r, "/settings"+tab, err, "Setări salvate")
 }
 
@@ -397,13 +403,29 @@ func (s *Server) siteSSL(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := s.Sites.IssueSSL(r.Context(), site.ID)
-	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Certificat SSL emis și instalat")
+	skipped, err := s.Sites.IssueSSL(issueCtx(r), site.ID)
+	msg := "Certificat SSL emis și instalat"
+	if len(skipped) > 0 {
+		msg += ". Fără " + strings.Join(skipped, ", ") + ": DNS-ul lor nu duce spre acest server"
+	}
+	back(w, r, s.sslReturn(r, fmt.Sprintf("/sites/%d", site.ID)), err, msg)
+}
+
+// issueCtx survives a closed browser tab: an order cut half way still counts
+// against the authority's limits.
+func issueCtx(r *http.Request) context.Context { return context.WithoutCancel(r.Context()) }
+
+// sslReturn goes back to the certificate list when the button was there.
+func (s *Server) sslReturn(r *http.Request, def string) string {
+	if r.FormValue("from") == "settings" && user(r).IsAdmin() {
+		return "/settings#ssl"
+	}
+	return def
 }
 
 func (s *Server) panelSSL(w http.ResponseWriter, r *http.Request) {
-	err := s.Sites.IssuePanelSSL(r.Context())
-	back(w, r, "/", err, "Certificat emis pentru "+s.PanelHost)
+	err := s.Sites.IssuePanelSSL(issueCtx(r))
+	back(w, r, s.sslReturn(r, "/"), err, "Certificat emis pentru "+s.PanelHost)
 }
 
 // --- databases ---

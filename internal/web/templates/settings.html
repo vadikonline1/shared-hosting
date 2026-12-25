@@ -3,6 +3,7 @@
 <nav class="tabs" aria-label="Secțiuni setări">
   <a href="#cloudflare"><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg>Cloudflare</a>
   <a href="#network"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>Rețea</a>
+  <a href="#ssl"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg>SSL</a>
   <a href="#captcha"><svg class="i i-sm"><use href="/static/icons.svg#shield-check"/></svg>Captcha</a>
   {{if .Data.Updates}}<a href="#updates"><svg class="i i-sm"><use href="/static/icons.svg#refresh"/></svg>Actualizări</a>{{end}}
   {{if .Data.SystemOn}}<a href="#system"><svg class="i i-sm"><use href="/static/icons.svg#server"/></svg>Sistem</a>{{end}}
@@ -36,6 +37,34 @@
     <button>Salvează</button>
   </form>
   {{end}}
+</section>
+<section class="card" id="ssl" data-tab>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#lock"/></svg>Certificate SSL</h2><p>Certificate gratuite pentru site-uri și panel, reînnoite automat.</p></div></div>
+  <form method="post" action="/settings" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="ssl">
+    <div class="form-grid">
+      <label class="field">Autoritate
+        <select name="ssl_ca">
+          <option value="letsencrypt+" {{if eq .Data.SSLCA "letsencrypt+"}}selected{{end}}>Let's Encrypt, cu ZeroSSL de rezervă (recomandat)</option>
+          <option value="zerossl+" {{if eq .Data.SSLCA "zerossl+"}}selected{{end}}>ZeroSSL, cu Let's Encrypt de rezervă</option>
+          <option value="letsencrypt" {{if eq .Data.SSLCA "letsencrypt"}}selected{{end}}>doar Let's Encrypt</option>
+          <option value="zerossl" {{if eq .Data.SSLCA "zerossl"}}selected{{end}}>doar ZeroSSL</option>
+        </select></label>
+      <label class="field">E-mail de contact <span class="hint">obligatoriu pentru ZeroSSL</span><input name="ssl_email" type="email" value="{{.Data.SSLEmail}}" placeholder="admin@exemplu.ro" autocomplete="off"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="ssl_auto" value="1" {{if .Data.SSLAuto}}checked{{end}}> emite automat certificat pentru domeniile al căror DNS duce direct la acest server</label>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>După emitere, site-ul trece pe HTTPS. Domeniile aflate în spatele unui proxy (norul portocaliu Cloudflare) primesc certificat doar la apăsarea butonului. DNS-ul se compară cu IP-ul public din Rețea{{with .Data.PublicIP}} (<code>{{.}}</code>){{end}}.</span></p>
+    <div class="form-actions"><button>Salvează</button></div>
+  </form>
+  <div class="card-head"><div><h2>Certificate pe domenii</h2></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Domeniu</th><th>Certificat</th><th>Expiră</th><th></th></tr></thead>
+    <tbody>{{range .Data.Certs}}<tr>
+      <td>{{if .SiteID}}<a href="/sites/{{.SiteID}}">{{.Name}}</a>{{else}}{{.Name}}<div class="cell-sub">panel</div>{{end}}</td>
+      <td>{{if .Info}}{{.Info.Issuer}}{{if .Missing}}<div class="cell-sub wrap-any">fără {{range $i, $h := .Missing}}{{if $i}}, {{end}}{{$h}}{{end}}</div>{{end}}{{else}}<span class="badge warn">lipsă</span>{{end}}{{if .State.Error}}<div class="cell-sub wrap-any">Ultima încercare a eșuat: {{.State.Error}}</div>{{end}}</td>
+      <td class="nowrap">{{if .Info}}{{.Info.NotAfter.Format "2006-01-02"}}<div class="cell-sub">{{if .Low}}<span class="badge err">{{.Days}} zile</span>{{else}}{{.Days}} zile{{end}}</div>{{end}}</td>
+      <td><form method="post" action="{{if .SiteID}}/sites/{{.SiteID}}/ssl{{else}}/panel/ssl{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="from" value="settings"><button class="ghost sm">{{if .Info}}Reemite{{else}}Emite{{end}}</button></form></td></tr>{{end}}</tbody>
+  </table></div>
 </section>
 <section class="card" id="captcha" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Captcha la autentificare</h2><p>Cloudflare Turnstile sau Google reCAPTCHA v2 (căsuța „Nu sunt robot”).</p></div>

@@ -15,7 +15,7 @@ Panel de hosting propriu (în stilul cPanel / CyberPanel / FastPanel), construit
 | Web server | OpenLiteSpeed | Cerut; LSAPI rapid pentru PHP, `.htaccess` compatibil |
 | PHP | `lsphpXX` cel mai nou din repo-ul LiteSpeed | Detectat automat la instalare, nu e scris în cod |
 | Baze de date | MariaDB | Standard în hosting |
-| SSL | acme.sh + Let's Encrypt (HTTP-01; DNS-01 Cloudflare în etapa 2) | Rulează ca utilizatorul panelului, inclusiv reînnoirea din crontab-ul lui |
+| SSL | acme.sh + Let's Encrypt, cu ZeroSSL de rezervă (HTTP-01; DNS-01 prin Cloudflare) | Rulează ca utilizatorul panelului, inclusiv reînnoirea din crontab-ul lui |
 | E-mail | Exim local (`127.0.0.1:25`) | Notificări panel și `mail()` din PHP; căsuțe poștale în etapa 4 |
 | Aplicații Node.js / Docker | Docker **rootless**, daemon al utilizatorului `hpapps` | Un container compromis ajunge cel mult `hpapps`, nu root |
 | DNS | Cloudflare API (token cu `Zone:Read` + `DNS:Edit`) | Înregistrări create automat; SSL prin DNS-01 |
@@ -271,6 +271,10 @@ Internet ──:80/:443──► OpenLiteSpeed (master root, workeri hpsites)
 - acme.sh e instalat în `/var/lib/hpanel/acme` și rulează ca `hpanel`.
 - Provocarea HTTP-01 e servită din `/srv/hpanel/acme/.well-known/acme-challenge/`, mapat pe **toate** vhost-urile, deci funcționează și pentru `panel.<domeniu>`.
 - Un certificat per site acoperă `domeniu`, `www`, plus `panel` și `admin` dacă aliasul e activ.
+- Autoritatea se alege în Setări → SSL. Dacă prima refuză (limite, întreruperi), se încearcă a doua. ZeroSSL deschide contul singur, cu adresa de e-mail de acolo.
+- La HTTP-01, un nume fără DNS spre server ar bloca tot certificatul, așa că `www`, `panel` etc. care nu duc aici sunt lăsate deoparte și adăugate automat când DNS-ul lor e corect.
+- La fiecare oră panelul (`Manager.CheckSSL`) emite certificatele lipsă pentru domeniile al căror DNS duce direct la IP-ul public al serverului. Cele din spatele unui proxy nu se emit automat: dacă proxy-ul vorbește HTTP cu serverul, redirecționarea spre HTTPS ar face buclă. Eșecurile se reiau după 1, 2, 4… până la 24 de ore (autoritățile limitează validările eșuate).
+- Tot atunci reînnoiește certificatele cărora le-a rămas mai puțin de o treime din durată (cron-ul acme.sh nu a reușit) și anunță administratorul dacă nu merge. Pragul e o fracțiune, nu un număr de zile: Let's Encrypt trece de la 90 la 64 de zile (februarie 2027), apoi la 45 (2028).
 - Reînnoirea: cron-ul lui `hpanel` (pus de acme.sh). După reînnoire acme.sh rulează `hpanel reload`, care declanșează unitatea de reload.
 
 ## Baze de date

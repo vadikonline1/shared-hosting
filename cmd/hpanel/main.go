@@ -310,6 +310,7 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		Host:     cfg.Hostname,
 	}
 	m.Notify = hub.Notify
+	m.ACMEEmail = cfg.ACME.Email
 	m.WordPress = &cms.WordPress{URL: cfg.CMS.WordPressURL, CacheDir: filepath.Join(cfg.DataDir, "cms-cache")}
 	if u := os.Getenv("HPANEL_WORDPRESS_URL"); u != "" {
 		m.WordPress.URL = u
@@ -452,6 +453,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	m.EnsureLayout()
 	go m.CleanTmpLoop(ctx)
 	go m.SecretsLoop(ctx, 10*time.Minute)
+	go m.SSLLoop(ctx, time.Hour)
 	if spool := filepath.Join(cfg.DataDir, "run", "services"); dirExists(spool) {
 		m.Services = &services.Controller{
 			Spool: spool, ResultPath: filepath.Join(stateDir, "services.json"),
