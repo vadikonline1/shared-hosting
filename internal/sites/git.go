@@ -195,7 +195,9 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 		return "", "", err
 	}
 	for _, e := range cur {
-		if !keep[e.Name()] {
+		// The link of a secret moved to private_html stays too: the
+		// repository rarely has that file, and the site needs it.
+		if !keep[e.Name()] && !(g.Target == files.PublicDir && fm.MovedLink(e.Name())) {
 			if err := os.RemoveAll(filepath.Join(target, e.Name())); err != nil {
 				return "", "", err
 			}
@@ -214,6 +216,9 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 		if err := fm.Rename(stage+"/"+e.Name(), g.Target+"/"+e.Name()); err != nil {
 			return "", "", err
 		}
+	}
+	if g.Target == files.PublicDir {
+		m.SweepSecretsLogged(site.ID) // the repository may hold a .env
 	}
 	// New code: a new build for Docker sites from Git, fresh PHP processes
 	// (opcache) or a restarted container otherwise.

@@ -231,6 +231,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	s.outmailData(site, data)
 	s.gitData(r, site, data)
 	s.dnsData(site, data)
+	s.secretsData(site, data)
 	data["PGOn"] = s.Sites.PG != nil
 	data["DBAdmin"] = s.DBAdmin
 	s.render(w, r, "site", site.Domain, data, "", "")
@@ -482,7 +483,8 @@ func (s *Server) files(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "files", site.Domain+" · fișiere", map[string]any{
 		"Site": site, "Dir": dir, "Entries": entries,
 		"UploadOK": files.UploadAllowed(dir), "InWeb": dir == "public_html" || strings.HasPrefix(dir, "public_html/"),
-		"AV": s.Sites.AV.On(),
+		"InPrivate": dir == files.PrivateDir || strings.HasPrefix(dir, files.PrivateDir+"/"),
+		"AV":        s.Sites.AV.On(),
 	}, "", "")
 }
 
@@ -569,6 +571,14 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 		return
+	}
+	switch r.PathValue("op") {
+	case "upload", "rename", "save", "newfile":
+		// A secret that just landed in public_html does not wait for the
+		// next round.
+		if n := len(s.Sites.SweepSecretsLogged(site.ID)); n > 0 && err == nil {
+			msg += fmt.Sprintf("; %d fișier(e) secrete au fost mutate în private_html/ (vezi Secrete)", n)
+		}
 	}
 	back(w, r, to, err, msg)
 }

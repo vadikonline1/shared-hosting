@@ -140,7 +140,15 @@ func (m *Manager) upstream(s *store.Site) string {
 
 func (m *Manager) toOLS(s store.Site) ols.Site {
 	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard,
-		Suspended: s.Suspended, Restart: s.RestartGen, User: m.siteUser(&s)}
+		Suspended: s.Suspended, Restart: s.RestartGen, User: m.siteUser(&s), Secrets: !s.SecretsManual}
+	if o.User == "" && o.Secrets {
+		list, _ := m.Store.SiteSecrets(s.ID)
+		for _, x := range list {
+			if !x.Public {
+				o.DenyPaths = append(o.DenyPaths, x.Path)
+			}
+		}
+	}
 	if s.Kind == "php" {
 		o.PHPBinary = m.phpBinary(s.PHPVersion)
 		if disableOK(s.DisableFunctions) {
@@ -481,6 +489,11 @@ func (m *Manager) makeDirs(site *store.Site) error {
 		if err := os.Chmod(dir, 0o775|os.ModeSetgid); err != nil {
 			return err
 		}
+	}
+	if err := m.preparePrivate(site); err != nil {
+		// Outside public_html it is not served anyway; SecretsLoop closes it
+		// again and moves nothing there until that works.
+		log.Printf("%s: private_html: %v", site.Domain, err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "public_html", "index.html"), []byte(fmt.Sprintf(welcome, site.Domain, site.Domain)), 0o664); err != nil {
 		return err
@@ -898,7 +911,8 @@ func (m *Manager) DeleteDatabase(ctx context.Context, siteID, dbID int64) error 
 	return m.Store.DeleteDatabase(dbID)
 }
 
-// EnsureLayout adds the directories newer versions expect (backup/) to
+// EnsureLayout adds the directories newer versions expect (backup/,
+// private_html/) to
 // existing sites. Run at start-up.
 func (m *Manager) EnsureLayout() {
 	list, err := m.Store.Sites()
@@ -915,6 +929,9 @@ func (m *Manager) EnsureLayout() {
 			if err := os.Mkdir(p, 0o775); err == nil {
 				_ = os.Chmod(p, 0o775|os.ModeSetgid)
 			}
+		}
+		if err := m.preparePrivate(&s); err != nil {
+			log.Printf("%s: private_html: %v", s.Domain, err)
 		}
 	}
 }

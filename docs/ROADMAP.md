@@ -56,6 +56,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Actualizări de securitate automate ale sistemului, OpenLiteSpeed și PHP (noaptea, cu repornirea serviciilor afectate și revenire dacă OpenLiteSpeed nu mai pornește), din panel → Setări → Sistem
 - [x] Firewall închis implicit: public doar web și mail; SSH, SFTP și alte porturi doar pentru IP-urile permise din panel
 - [x] Protecție automată: atacuri, scanări de porturi și de site-uri, flood și parole ghicite, blocate în nftables pe trepte (30 min, 4 h, 24 h, permanent), cu listă albă, liste publice actualizate și gestionare din panel → Protecție
+- [x] `private_html/` per site pentru fișiere secrete, nevăzut de serverul web; `.env`, cheile și copiile de baze de date ajunse în `public_html/` se mută automat acolo
 - [x] Mai mulți utilizatori: administratori și clienți care văd doar site-urile atribuite
 - [x] Jurnal de acțiuni (cine, de pe ce IP, ce a modificat), fără valorile din formulare
 - [x] Contul MariaDB al panelului fără `FILE`, `SUPER`, `SHUTDOWN`, `PROCESS` și fără privilegiile administrative fine

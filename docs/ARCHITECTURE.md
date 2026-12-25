@@ -351,11 +351,45 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 
 ## Încărcări și antivirus
 
-- Directoarele unui site: `public_html/`, `tmp/`, `logs/`, `backup/` (plus `app/`, `data/` la aplicații). În rădăcina site-ului nu se pot încărca sau crea fișiere (nici din panel, nici prin SFTP).
-- Încărcarea din panel e permisă doar în `tmp/`, `public_html/`, `app/` și `data/`. O arhivă (zip, tar, tar.gz) urcată în `public_html/` se poate dezarhiva automat; arhiva rămâne în `tmp/`. Dezarhivarea refuză căile care ies din director (zip-slip) și link-urile simbolice și are limite (10 GiB, 200000 fișiere).
+- Directoarele unui site: `public_html/`, `private_html/`, `tmp/`, `logs/`, `backup/` (plus `app/`, `data/` la aplicații). În rădăcina site-ului nu se pot încărca sau crea fișiere (nici din panel, nici prin SFTP).
+- Încărcarea din panel e permisă doar în `tmp/`, `public_html/`, `private_html/`, `app/` și `data/`. O arhivă (zip, tar, tar.gz) urcată în `public_html/` se poate dezarhiva automat; arhiva rămâne în `tmp/`. Dezarhivarea refuză căile care ies din director (zip-slip) și link-urile simbolice (în afară de cele lăsate de fișierele secrete mutate) și are limite (10 GiB, 200000 fișiere).
 - `tmp/` se golește automat: fișierele mai vechi de 72 de ore se șterg din oră în oră.
 - Antivirus: ClamAV (open source), daemonul `clamd` doar pe 127.0.0.1:3310, cu prioritate minimă (Nice 19, IO idle, CPUWeight 10) și 2 fire. Fiecare fișier urcat din panel e scanat înainte să ajungă la destinație; dacă clamd nu răspunde, încărcarea e refuzată. Fișierele urcate prin SFTP sunt scanate la închidere, iar cele infectate se șterg. Orice detecție trimite notificare (e-mail/Telegram).
 - Se instalează doar pe servere cu cel puțin ~2 GB RAM (semnăturile ocupă ~1 GB); `--no-antivirus` îl sare.
+
+## Fișiere secrete: `private_html/`
+
+Fiecare site are, lângă `public_html/`, directorul `private_html/`, care nu e servit niciodată pe web. Site-urile existente îl primesc la pornirea panelului.
+
+**Cum se citesc.** Fișierele se citesc direct de pe disc, nu prin web:
+
+- PHP: `dirname($_SERVER['DOCUMENT_ROOT']) . '/private_html/…'`. E în `open_basedir`-ul site-ului.
+- Python, cron și terminal: `/home/<domeniu>/private_html/…`, ca utilizatorul site-ului.
+- Node.js și Docker: `/private_html/`, montat doar pentru citire. Containerele existente îl primesc la următoarea reinstalare. Proiectele compose își montează singure directoarele.
+
+**Cine are acces.** ACL-ul directorului cuprinde doar utilizatorul site-ului, panelul și, la aplicațiile în container, `hpapps`. Workerii OpenLiteSpeed (`lswrkr`, `hpsites`) nu îl pot citi, spre deosebire de restul site-ului. Panelul pune ACL-ul la fiecare căutare, prin descriptorul directorului deschis, ca un link pus în locul lui să nu ducă la directorul altui site. Dacă directorul a fost făcut de site (din terminal), conținutul trece într-unul al panelului.
+
+**Mutarea automată** (`internal/files/private.go`, site-uri PHP, CMS și statice). Un secret găsit în `public_html/<cale>` se mută în `private_html/din_public/<cale>` și în locul lui rămâne un link simbolic relativ:
+
+- aplicația citește și scrie pe calea veche (Laravel găsește `.env`), fără nicio modificare;
+- OpenLiteSpeed urmează link-ul, dar nu are drept de citire: răspunde 403;
+- înlocuirea e atomică (al doilea nume, apoi link-ul peste primul). Când nucleul refuză al doilea nume (fișier al altui utilizator, fără drept de scriere pentru panel), sunt două redenumiri succesive.
+
+Se mută: `.env` și variantele lui (nu `.env.example`), cheile private (după conținut la `.pem`, `.key`, `.crt`, `.ovpn`, `id_*`; după nume la `.p12`, `.pfx`, `.jks`, `.ppk`, `.kdbx`), conturile de serviciu JSON cu cheie privată, `auth.json` și `.npmrc` cu tokenuri, `.pgpass`, `.my.cnf`, copiile configurațiilor PHP (`wp-config.php.bak`) și copiile de baze de date (`.sql`, `.sql.gz`, recunoscute după antet).
+
+Nu se mută:
+
+- fișierele `.php` active, inclusiv `wp-config.php`: serverul le execută, nu le arată, iar mutarea le-ar schimba `__DIR__`;
+- `.htpasswd`: îl citește serverul web, care îl refuză vizitatorilor;
+- `vendor/`, `node_modules/`, `wp-admin/`, `wp-includes/` și `.git/`: nu sunt căutate.
+
+Căutarea pornește imediat după încărcare, salvare sau redenumire din panel, SFTP și deploy din Git, și la 10 minute pentru fișierele scrise de PHP sau din terminal. Până atunci, numele cunoscute (`.env`, `id_rsa`, `.p12`, `*.php.bak`) sunt refuzate prin rewrite. Un secret recunoscut doar după conținut (de exemplu un JSON) poate fi descărcat până la căutare.
+
+Dacă apare din nou un fișier peste link, cel nou devine cel curent, iar cel vechi rămâne în `private_html/inlocuite/<data>/`. Un deploy din Git păstrează link-urile. Arhivele de backup din site le includ.
+
+Fila „Secrete” arată ce s-a mutat și de ce. De acolo se poate muta un fișier înapoi (rămâne public până la „Protejează din nou”), reface link-ul sau opri mutarea automată pentru un site. Fiecare mutare trimite o notificare, cu sfatul de a schimba parolele care au putut fi descărcate.
+
+Cu `--shared-sites-user`, serverul web are același grup ca site-urile și ACL-ul nu poate face diferența: căile mutate sunt refuzate una câte una prin rewrite.
 
 ## Structura codului
 
@@ -416,6 +450,7 @@ deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 - protecția contra atacurilor, cu tabelul nftables real în containerul de test și `hpanel-shield.service` sub systemd: parole pe un sshd real (prin journald), scanare cu nmap, SQL injection, path traversal, scanare de 404-uri, flood de conexiuni, parole pe panel, SFTP și SMTP AUTH, relay, atacator și vizitator prin Cloudflare simulat, header `CF-Connecting-IP` falsificat, treptele până la permanent, deblocare, repornire (blocările rămân) și descărcarea tuturor listelor publice;
 
 - site-uri Python, cu instalatorul complet pe Ubuntu 24.04 și Rocky 9 (containere systemd): Flask, FastAPI și Django create din panel, administrarea Django prin HTTPS, fișiere statice, WebSocket, deploy din Git, comandă proprie, schimbarea versiunii, oprire, suspendare, ștergere, 1440 de cereri cu 36 de clienți simultani fără erori și izolarea între site-uri. **Neverificate:** limita de memorie prin cgroup v2 (mediul de test are cgroup v1) și SELinux.
+- `private_html` și mutarea automată, în stiva de dezvoltare, cu un utilizator per site și cu utilizatorul comun: 403 din browser și conținutul corect din PHP pe calea veche, scriere prin link, `private_html` făcut de site, link spre alt site pus în locul lui. **Neverificate:** montarea în containere rootless și SELinux.
 - instalatorul complet și actualizările de securitate reale, în containere systemd cu Ubuntu 24.04, Rocky 9 și Rocky 10 (fără SELinux): pachete vechi aduse la zi, OpenLiteSpeed 1.9.1 → 1.9.6 pe Rocky, revenirea la versiunea veche pe Ubuntu cu o versiune stricată intenționat, panelul și un site PHP funcționale după aceea
 
 **Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea pe un server Rocky cu SELinux activ, repornirea reală a serverului din panel, Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).

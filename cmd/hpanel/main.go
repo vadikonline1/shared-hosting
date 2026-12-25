@@ -451,6 +451,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	}
 	m.EnsureLayout()
 	go m.CleanTmpLoop(ctx)
+	go m.SecretsLoop(ctx, 10*time.Minute)
 	if spool := filepath.Join(cfg.DataDir, "run", "services"); dirExists(spool) {
 		m.Services = &services.Controller{
 			Spool: spool, ResultPath: filepath.Join(stateDir, "services.json"),
@@ -520,7 +521,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		ln, err := net.Listen("tcp", cfg.SFTP.Listen)
 		must(err)
 		sd := &sftpd.Server{Store: m.Store, SitesRoot: cfg.SitesRoot, HostKeyPath: filepath.Join(cfg.DataDir, "sftp_host_ed25519"), Guard: gd,
-			AV: m.AV, Notify: m.Notify}
+			AV: m.AV, Notify: m.Notify, Secret: m.SweepDomain}
 		go func() {
 			log.Printf("SFTP ascultă pe %s", cfg.SFTP.Listen)
 			if err := sd.Serve(ctx, ln); err != nil {

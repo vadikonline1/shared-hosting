@@ -15,10 +15,10 @@ import (
 
 // Upload areas. Nothing may be uploaded into the site root itself: files
 // go to tmp/ (kept 72 hours), public_html/ (archives can be unpacked on
-// upload), or the app's own app/ and data/ directories.
-var uploadDirs = []string{"tmp", "public_html", "app", "data"}
+// upload), private_html/ (secrets, never served), or the app's own app/ and data/ directories.
+var uploadDirs = []string{"tmp", PublicDir, PrivateDir, "app", "data"}
 
-var ErrUploadDir = errors.New("încărcarea e permisă doar în tmp/ (păstrat 72 de ore) sau în public_html/")
+var ErrUploadDir = errors.New("încărcarea e permisă doar în tmp/ (păstrat 72 de ore) în public_html/ sau în private_html/")
 
 // UploadAllowed reports whether files may be uploaded into dir.
 func UploadAllowed(dir string) bool {
@@ -86,7 +86,8 @@ const (
 
 // Extract unpacks the archive at src (inside the site) into dir. Entries
 // are written through the site's os.Root: absolute paths and ".." are
-// cleaned to stay under dir, links and devices are skipped.
+// cleaned to stay under dir, links and devices are skipped, except the links
+// of moved secrets (IsMovedLink).
 func (f *FM) Extract(src, dir string) (int, error) {
 	dir = Clean(dir)
 	in, err := f.root.Open(Clean(src))
@@ -222,6 +223,19 @@ func (f *FM) extractTar(tr *tar.Reader, dir string) (int, error) {
 				return n, err
 			}
 			n++
+		case tar.TypeSymlink:
+			if !IsMovedLink(p, h.Linkname) {
+				continue
+			}
+			if err := b.take(0); err != nil {
+				return n, err
+			}
+			if err := f.root.MkdirAll(path.Dir(p), 0o775); err != nil {
+				return n, err
+			}
+			if err := f.root.Symlink(h.Linkname, p); err != nil && !errors.Is(err, os.ErrExist) {
+				return n, err
+			}
 		}
 	}
 }

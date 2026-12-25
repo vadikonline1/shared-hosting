@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vadikonline1/shared-hosting/internal/files"
 )
 
 // Schedules a target can run on. Every schedule runs at the daily hour set
@@ -74,7 +76,8 @@ func ArchiveName(domain string, t time.Time) string {
 
 // WriteArchive packs the site files (under files/, without the top-level
 // entries in exclude) and the database dumps (under databases/) into dst.
-// Symlinks are skipped. The archive is written to a temporary name and
+// Symlinks are skipped, except those left in public_html by moved secrets:
+// without them a restored site would not find its .env. The archive is written to a temporary name and
 // renamed only when complete.
 func WriteArchive(dst, siteDir string, exclude []string, dumpDir string) (err error) {
 	tmp := filepath.Join(filepath.Dir(dst), ".partial-"+filepath.Base(dst))
@@ -112,7 +115,28 @@ func WriteArchive(dst, siteDir string, exclude []string, dumpDir string) (err er
 					return nil
 				}
 			}
-			if d.Type()&fs.ModeSymlink != 0 || !(d.IsDir() || d.Type().IsRegular()) {
+			if d.Type()&fs.ModeSymlink != 0 {
+				// base is the site, or its public_html (backup before a deploy).
+				in := filepath.ToSlash(rel)
+				if filepath.Base(base) == files.PublicDir {
+					in = files.PublicDir + "/" + in
+				}
+				to, err := os.Readlink(p)
+				if err != nil || !files.IsMovedLink(in, to) {
+					return nil
+				}
+				info, err := d.Info()
+				if err != nil {
+					return err
+				}
+				hdr, err := tar.FileInfoHeader(info, to)
+				if err != nil {
+					return err
+				}
+				hdr.Name, hdr.Uname, hdr.Gname = prefix+filepath.ToSlash(rel), "", ""
+				return tw.WriteHeader(hdr)
+			}
+			if !(d.IsDir() || d.Type().IsRegular()) {
 				return nil
 			}
 			info, err := d.Info()

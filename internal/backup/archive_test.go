@@ -9,6 +9,8 @@ import (
 	"sort"
 	"testing"
 	"time"
+
+	"github.com/vadikonline1/shared-hosting/internal/files"
 )
 
 func TestDue(t *testing.T) {
@@ -92,5 +94,37 @@ func TestArchive(t *testing.T) {
 	}
 	if !DiskLow(d, 1<<62) {
 		t.Fatal("expected low with huge minimum")
+	}
+}
+
+// A moved secret's link survives backup and restore; other links do not.
+func TestArchiveKeepsSecretLinks(t *testing.T) {
+	site := t.TempDir()
+	for _, d := range []string{"public_html/a", "private_html/din_public/a", "restore"} {
+		os.MkdirAll(filepath.Join(site, d), 0o755)
+	}
+	os.WriteFile(filepath.Join(site, "private_html/din_public/a/.env"), []byte("K=1"), 0o600)
+	os.Symlink(files.LinkTarget("a/.env"), filepath.Join(site, "public_html/a/.env"))
+	os.Symlink("/etc/passwd", filepath.Join(site, "public_html/pw"))
+	if err := WriteArchive(filepath.Join(site, "x.tar.gz"), site, []string{"restore", "*.gz", ".partial-*"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	fm, err := files.Open(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fm.Close()
+	if _, err := fm.Extract("x.tar.gz", "restore"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(site, "restore/files/public_html/a/.env")); err != nil || string(b) != "K=1" {
+		t.Fatal("link not restored", err)
+	}
+	if _, err := os.Lstat(filepath.Join(site, "restore/files/public_html/pw")); err == nil {
+		t.Fatal("foreign link restored")
+	}
+	// Backup of public_html alone (before a Git deploy).
+	if err := WriteArchive(filepath.Join(site, "y.tar.gz"), filepath.Join(site, "public_html"), nil, ""); err != nil {
+		t.Fatal(err)
 	}
 }
