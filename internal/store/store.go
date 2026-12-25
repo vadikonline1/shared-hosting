@@ -45,7 +45,8 @@ type Site struct {
 	SSL        bool
 	CreatedAt  time.Time
 
-	// Apps (kind "node", "docker") and reverse proxies (kind "proxy").
+	// Apps (kind "node", "docker", "python") and reverse proxies (kind
+	// "proxy"). Python settings are in SitePython.
 	Upstream      string // proxy: host:port to forward to
 	Image         string // node/docker: container image
 	Cmd           string // node/docker: command (empty = image default)
@@ -62,8 +63,12 @@ type Site struct {
 // IsApp reports whether the site is served by a container.
 func (s *Site) IsApp() bool { return s.Kind == "node" || s.Kind == "docker" }
 
+// IsPython reports whether the site is a Python application run natively
+// (package pyapp).
+func (s *Site) IsPython() bool { return s.Kind == "python" }
+
 // IsProxied reports whether OLS forwards the site to an upstream.
-func (s *Site) IsProxied() bool { return s.IsApp() || s.Kind == "proxy" }
+func (s *Site) IsProxied() bool { return s.IsApp() || s.IsPython() || s.Kind == "proxy" }
 
 type Database struct {
 	ID     int64
@@ -127,6 +132,18 @@ CREATE TABLE IF NOT EXISTS site_git (
   last_at INTEGER NOT NULL DEFAULT 0,
   last_status TEXT NOT NULL DEFAULT '',
   checked_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS site_python (
+  site_id INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
+  version TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT '',
+  workers INTEGER NOT NULL,
+  post_install TEXT NOT NULL DEFAULT '',
+  static_dir TEXT NOT NULL DEFAULT '',
+  media_dir TEXT NOT NULL DEFAULT '',
+  stopped INTEGER NOT NULL DEFAULT 0,
+  setup INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS site_dns (
   site_id INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,

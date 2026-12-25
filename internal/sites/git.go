@@ -33,9 +33,13 @@ const GitKeepBackups = 5
 
 var gitLocks sync.Map // site id -> *sync.Mutex
 
+// PythonGitKeep is what a deploy leaves in place in a Python site's app/
+// unless the user changes it.
+const PythonGitKeep = ".env media staticfiles db.sqlite3"
+
 // GitTargets are the directories a site kind can deploy into.
 func GitTargets(site *store.Site) []string {
-	if site.IsApp() {
+	if site.IsApp() || site.IsPython() {
 		return []string{"app"}
 	}
 	return []string{"public_html"}
@@ -216,6 +220,14 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 	if site.Kind == "docker" && site.AppSource == "git" {
 		if err := m.Deploy(ctx, site.ID); err != nil {
 			return "", "", fmt.Errorf("fișierele sunt aduse, dar build-ul a eșuat: %w", err)
+		}
+	} else if site.IsPython() {
+		// New requirements too, then a restart.
+		if err := m.Store.BumpPythonSetup(site.ID); err != nil {
+			return "", "", err
+		}
+		if err := m.Apply(); err != nil {
+			return "", "", err
 		}
 	} else if site.Kind == "php" || site.IsApp() {
 		if err := m.Restart(ctx, site.ID); err != nil {

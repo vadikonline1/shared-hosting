@@ -17,6 +17,8 @@
 #        [--no-antivirus]        (ClamAV for uploads; skipped anyway below 2 GB RAM)
 #        [--no-postgres]         (PostgreSQL databases for sites, besides MariaDB)
 #        [--no-phpmyadmin] [--no-pgadmin]  (database tools, opened from the panel)
+#        [--python 3.14,3.13]    (Python versions for sites, the newest is the default;
+#                                 without it: the two newest) [--no-python]
 #        [--no-dns]              (BIND: local DNS for domains without Cloudflare)
 #        [--shared-sites-user]   (all sites run as hpanel's shared "hpsites" user, in
 #                                 /home/hpsites; default: one Linux user per site,
@@ -49,6 +51,8 @@ WITH_PG=1
 WITH_DNS=1
 WITH_PMA=1
 WITH_PGADMIN=1
+WITH_PYTHON=1
+PY_VERSIONS=""
 SITE_USERS=1
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SELF_PULL=1
@@ -75,6 +79,8 @@ while [[ $# -gt 0 ]]; do
     --no-dns) WITH_DNS=0; shift ;;
     --no-phpmyadmin) WITH_PMA=0; shift ;;
     --no-pgadmin) WITH_PGADMIN=0; shift ;;
+    --python) PY_VERSIONS="$2"; shift 2 ;;
+    --no-python) WITH_PYTHON=0; shift ;;
     --shared-sites-user) SITE_USERS=0; shift ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
@@ -110,6 +116,7 @@ fi
 [[ "$HOSTNAME_PANEL" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "hostname invalid"
 [[ -z "$OPEN_PORTS" || "$OPEN_PORTS" =~ ^[0-9]+(,[0-9]+)*$ ]] || die "--open-ports: listă de porturi separate prin virgulă"
 [[ -z "$PHP_EXTRA" || "$PHP_EXTRA" =~ ^[0-9]\.[0-9]+(,[0-9]\.[0-9]+)*$ ]] || die "--php-extra: versiuni separate prin virgulă, ex. 8.3,8.4"
+[[ -z "$PY_VERSIONS" || "$PY_VERSIONS" =~ ^3\.[0-9]+(,3\.[0-9]+)*$ ]] || die "--python: versiuni separate prin virgulă, ex. 3.14,3.13"
 [[ "$SFTP_PORT" =~ ^[0-9]+$ && "$SFTP_PORT" -ge 1024 ]] || die "--sftp-port: un port >= 1024 (panelul nu are voie să deschidă porturi privilegiate)"
 
 . /etc/os-release
@@ -151,6 +158,8 @@ PMA_LISTEN=127.0.0.1:887
 PGA_ROOT=/opt/hpanel/pgadmin
 PGA_DATA=/var/lib/hppgadmin
 PGA_USER=hppgadmin
+PY_ROOT=/opt/hpanel/python
+PY_USER=hppython
 MAIL_DIR=/var/lib/hpanel-mail
 VMAIL_DIR=/var/vmail
 
@@ -516,6 +525,16 @@ if [[ $WITH_PGADMIN == 1 && -n "$PG_DSN" ]]; then
   else warn "pgAdmin nu a putut fi instalat (vezi mesajele de mai sus)"; fi
 fi
 
+# ----------------------------------------------------------- Python sites
+PY_ON=false
+if [[ $WITH_PYTHON == 1 && $SITE_USERS == 1 ]]; then
+  log "Python pentru site-uri (Django, Flask, FastAPI)"
+  if FAMILY="$FAMILY" PY_ROOT="$PY_ROOT" PY_USER="$PY_USER" PY_VERSIONS="$PY_VERSIONS" bash "$REPO_DIR/install/python/setup-python.sh"; then PY_ON=true
+  else warn "Python nu a putut fi instalat: site-urile Python nu sunt disponibile (vezi mesajele de mai sus)"; fi
+elif [[ $WITH_PYTHON == 1 ]]; then
+  warn "site-urile Python cer câte un utilizator Linux pe site: indisponibile cu --shared-sites-user"
+fi
+
 # ---------------------------------------------------------------- local DNS
 DNS_DIR=""
 if [[ $WITH_DNS == 1 ]]; then
@@ -561,6 +580,7 @@ cat > "$ETC/config.json" <<JSON
   "antivirus": { "clamd": "$CLAMD_ADDR" },
   "postgres": { "dsn": "$PG_DSN" },
   "dns": { "dir": "$DNS_DIR" },
+  "python": { "enabled": $PY_ON },
   "phpmyadmin": { "root": "$PMA_ON", "data": "$PMA_DATA", "user": "$PMA_USER", "listen": "$PMA_LISTEN", "secret": "$PMA_SECRET" },
   "pgadmin": { "socket": "$PGA_SOCK", "full_sockets": [$PGA_FULL] },
   "shield": { "web_log": "$WEB_LOG_DIR/access.log", "exim_log": "$EXIM_LOG" }
@@ -628,8 +648,9 @@ if [[ $SITE_USERS == 1 ]]; then
   install -d /etc/systemd/system/hpanel-cron.service.d
   cat >"$CRON_DROPIN" <<'UNIT'
 [Service]
-User=root
-Group=root
+# Empty = root; a literal User=root makes systemd 255 (Ubuntu 24.04) drop CAP_SETUID.
+User=
+Group=
 ExecStart=
 ExecStart=/opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json -root /home
 CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL CAP_DAC_READ_SEARCH
@@ -655,6 +676,12 @@ if [[ -n $PGA_SOCK ]]; then
   systemctl enable --now hpanel-pgadmin.socket hpanel-pgadmin-full@{1,2,3,4}.socket
 elif [[ -f /etc/systemd/system/hpanel-pgadmin.socket ]]; then
   systemctl disable --now hpanel-pgadmin.socket hpanel-pgadmin.service hpanel-pgadmin-full@{1,2,3,4}.{socket,service} 2>/dev/null || true
+fi
+if [[ $PY_ON == true ]]; then
+  install -m 0644 "$REPO_DIR"/install/systemd/hpanel-python.service /etc/systemd/system/
+  systemctl daemon-reload
+elif [[ -f /etc/systemd/system/hpanel-python.service ]]; then
+  systemctl disable --now hpanel-python.service 2>/dev/null || true
 fi
 if [[ $SITE_USERS == 1 ]]; then
   systemctl enable --now hpanel-siteusers.path
@@ -686,6 +713,8 @@ UPD_ARGS=(--hostname "$HOSTNAME_PANEL" --email "$EMAIL" --sftp-port "$SFTP_PORT"
 [[ $WITH_DNS == 0 ]] && UPD_ARGS+=(--no-dns)
 [[ $WITH_PMA == 0 ]] && UPD_ARGS+=(--no-phpmyadmin)
 [[ $WITH_PGADMIN == 0 ]] && UPD_ARGS+=(--no-pgadmin)
+[[ $WITH_PYTHON == 0 ]] && UPD_ARGS+=(--no-python)
+[[ -n "$PY_VERSIONS" ]] && UPD_ARGS+=(--python "$PY_VERSIONS")
 [[ $SITE_USERS == 0 ]] && UPD_ARGS+=(--shared-sites-user)
 ( umask 077; printf 'ARGS=(%s)\n' "$(printf '%q ' "${UPD_ARGS[@]}")" > "$ETC/install.args" )
 chown root:root "$ETC/install.args"; chmod 0600 "$ETC/install.args"
@@ -769,6 +798,10 @@ systemctl enable hpanel
 systemctl restart hpanel   # also picks up a new binary when the installer is re-run to update
 systemctl enable hpanel-cron
 systemctl restart hpanel-cron
+if [[ $PY_ON == true ]]; then
+  systemctl enable hpanel-python
+  systemctl restart hpanel-python   # new binary on update; the sites restart with it
+fi
 sleep 2
 # The panel wrote the OLS config at start. Its own reload request is lost when
 # a daemon-reload (systemctl enable above) runs at the same moment.
@@ -792,6 +825,7 @@ cat <<DONE
  Antispam:   $( [[ $WITH_MAIL == 1 && ${ANTISPAM:-0} == 1 ]] && echo "rspamd (respinge la scor 15, marchează X-Spam-Flag de la 6)" || echo "nu" )
  Site-uri:   $( [[ $SITE_USERS == 1 ]] && echo "/home/<domeniu>, câte un utilizator Linux hp_<slug> pe site" || echo "$SITES_ROOT/<domeniu>, utilizator comun $SITES_USER" )
  DNS local:  $( [[ -n "$DNS_DIR" ]] && echo "BIND (pornește la prima zonă; port 53 deschis doar atunci)" || echo "nu" )
+ Python:     $( [[ $PY_ON == true ]] && echo "da (site nou → Python; versiuni: $(ls "$PY_ROOT" | grep -E '^3\.[0-9]+$' | sort -Vr | paste -sd, -) și cea a distribuției)" || echo "nu" )
  PostgreSQL: $( [[ -n "$PG_DSN" ]] && echo "da (127.0.0.1:5432, baze per site din panel)" || echo "nu" )
  phpMyAdmin: $( [[ -n "$PMA_ON" ]] && echo "da (site → Baze de date → phpMyAdmin)" || echo "nu" )
  pgAdmin:    $( [[ -n "$PGA_SOCK" ]] && echo "da (site → Baze de date → pgAdmin; pornește la cerere)" || echo "nu" )

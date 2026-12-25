@@ -49,6 +49,7 @@ var Known = []Service{
 	{Unit: "clamav-freshclam", Name: "ClamAV freshclam", Desc: "actualizarea semnăturilor antivirus"},
 	{Unit: "hpapps-docker", Name: "Docker (rootless)", Desc: "containerele site-urilor Node.js și Docker", Need: "apps"},
 	{Unit: "hpanel-cron", Name: "Cron", Desc: "sarcinile programate ale site-urilor"},
+	{Unit: "hpanel-python", Name: "Python", Desc: "aplicațiile site-urilor Python"},
 }
 
 // Lookup finds a unit in the allowlist.

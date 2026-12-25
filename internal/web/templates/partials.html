@@ -1,8 +1,8 @@
 {{/* Shared pieces used by several pages. */}}
 
-{{define "kind"}}{{if eq .CMS "wordpress"}}WordPress · PHP {{.PHPVersion}}{{else if eq .Kind "php"}}PHP {{.PHPVersion}}{{else if eq .Kind "node"}}Node.js{{else if eq .Kind "docker"}}Docker{{else if eq .Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}{{end}}
+{{define "kind"}}{{if eq .CMS "wordpress"}}WordPress · PHP {{.PHPVersion}}{{else if eq .Kind "php"}}PHP {{.PHPVersion}}{{else if eq .Kind "node"}}Node.js{{else if eq .Kind "python"}}Python{{else if eq .Kind "docker"}}Docker{{else if eq .Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}{{end}}
 
-{{define "kindicon"}}{{if .CMS}}cms{{else if eq .Kind "php"}}code{{else if eq .Kind "node"}}box{{else if eq .Kind "docker"}}layers{{else if eq .Kind "proxy"}}link-2{{else}}file-text{{end}}{{end}}
+{{define "kindicon"}}{{if .CMS}}cms{{else if eq .Kind "php"}}code{{else if eq .Kind "node"}}box{{else if eq .Kind "python"}}python{{else if eq .Kind "docker"}}layers{{else if eq .Kind "proxy"}}link-2{{else}}file-text{{end}}{{end}}
 
 {{define "sitesTable"}}
 <div class="table-wrap">
@@ -23,7 +23,7 @@
     {{if .Data.Sites}}Niciun site nu se potrivește căutării.{{else}}
     <div class="empty-state"><span class="stat-icon green"><svg class="i i-lg"><use href="/static/icons.svg#globe"/></svg></span>
       <h3>{{if .Admin}}Niciun site încă{{else}}Niciun site atribuit contului tău{{end}}</h3>
-      {{if .Admin}}<p>Creează primul site: PHP, HTML static, Node.js, Docker sau reverse proxy.</p>
+      {{if .Admin}}<p>Creează primul site: PHP, Python, HTML static, Node.js, Docker sau reverse proxy.</p>
       <button type="button" data-open="new-site"><svg><use href="/static/icons.svg#plus"/></svg>Site nou</button>{{end}}
     </div>{{end}}
   </td></tr>
@@ -45,6 +45,7 @@
       <div class="field"><span>Tip</span>
         <div class="kinds" role="radiogroup" aria-label="Tipul site-ului">
           <label><input type="radio" name="kind" value="php" checked><svg class="i"><use href="/static/icons.svg#code"/></svg>PHP<small>{{.Data.PHP}} · LSAPI</small></label>
+          {{if .Data.PyVersions}}<label><input type="radio" name="kind" value="python"><svg class="i"><use href="/static/icons.svg#python"/></svg>Python<small>Django, Flask, FastAPI</small></label>{{end}}
           {{if .Data.CMSOn}}<label><input type="radio" name="kind" value="cms"><svg class="i"><use href="/static/icons.svg#cms"/></svg>CMS<small>WordPress gata instalat</small></label>{{end}}
           <label><input type="radio" name="kind" value="static"><svg class="i"><use href="/static/icons.svg#file-text"/></svg>HTML<small>static</small></label>
           {{if .Apps}}<label><input type="radio" name="kind" value="node"><svg class="i"><use href="/static/icons.svg#box"/></svg>Node.js<small>container</small></label>
@@ -60,6 +61,11 @@
         <label class="field span-all">Parolă administrator <input name="wp_password" type="password" autocomplete="new-password" minlength="10"><span class="hint">Cel puțin 10 caractere. Nu se salvează în panel.</span></label>
         <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Se creează baza de date, se descarcă WordPress, se scrie <code>wp-config.php</code> și se face instalarea. Durează în jur de un minut; starea apare pe pagina site-ului.</span></p>
       </div>{{end}}
+      {{if .Data.PyVersions}}<div class="form-grid" data-kinds="python">
+        <label class="field">Versiune Python <select name="py_version">{{range .Data.PyVersions}}<option value="{{.}}">Python {{.}}</option>{{end}}</select></label>
+        <label class="field">Pornește de la <select name="py_sample">{{range .Data.PySamples}}<option value="{{.Key}}">{{.Name}}</option>{{end}}</select></label>
+        <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Rulează direct pe server, ca utilizatorul site-ului, la fel ca PHP. Codul stă în <code>app/</code>, pachetele se instalează din <code>requirements.txt</code>, iar aplicația e găsită automat. Se poate schimba oricând din tab-ul Aplicație.</span></p>
+      </div>{{end}}
       <div class="form-grid" data-kinds="node">
         <label class="field">Versiune Node.js <select name="node_version">{{range .Data.NodeVersions}}<option>{{.}}</option>{{end}}</select></label>
         <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Fișierele aplicației merg în <code>app/</code>; aplicația ascultă pe <code>$PORT</code>.</span></p>
@@ -68,15 +74,17 @@
         <label class="field span-all">Imagine <span class="hint">sau lasă gol și completează repository-ul Git de mai jos</span><input name="image" placeholder="ghcr.io/org/app:1.0"></label>
         <label class="field">Port în container <span class="hint">la Git: opțional (din compose / EXPOSE)</span><input name="container_port" placeholder="8080" inputmode="numeric"></label>
         <label class="field">Montează data/ în <input name="mount_path" placeholder="/data"></label>
-        <p class="section-title span-all">Din Git (compose.yaml / docker-compose.yml sau Dockerfile, detectat automat)</p>
+        <label class="field">Serviciu web <span class="hint">compose din Git, opțional</span><input name="web_service" placeholder="web" spellcheck="false"></label>
+      </div>
+      <div class="form-grid" data-kinds="docker python">
+        <p class="section-title span-all">Din Git <span class="hint">opțional; la Docker se detectează compose.yaml / docker-compose.yml sau Dockerfile</span></p>
         <label class="field span-all">Repository HTTPS <input name="git_url" placeholder="https://github.com/firma/app.git" spellcheck="false"></label>
         <label class="field">Branch <input name="git_branch" value="main" spellcheck="false"></label>
         <label class="field">Token <span class="hint">repository privat</span><input name="git_token" type="password" autocomplete="off"></label>
-        <label class="field">Serviciu web <span class="hint">compose, opțional</span><input name="web_service" placeholder="web" spellcheck="false"></label>
-        <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Domeniul e servit automat prin reverse proxy către aplicație, cu SSL. La compose se publică doar serviciul web, pe 127.0.0.1.</span></p>
+        <p class="note span-all" data-kinds="docker"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Domeniul e servit automat prin reverse proxy către aplicație, cu SSL. La compose se publică doar serviciul web, pe 127.0.0.1.</span></p>
       </div>
-      <div class="stack" data-kinds="node docker">
-        <label class="field">Comandă <span class="hint">opțional</span><input name="cmd" placeholder="npm start"></label>
+      <div class="stack" data-kinds="node docker python">
+        <label class="field" data-kinds="node docker">Comandă <span class="hint">opțional</span><input name="cmd" placeholder="npm start"></label>
         <label class="field">Variabile de mediu <textarea name="env" class="small code" placeholder="CHEIE=valoare (câte una pe linie)"></textarea></label>
       </div>
       <div data-kinds="proxy">
@@ -108,7 +116,7 @@
     </div>
   </div>
   <div class="actions">
-    {{if not $s.Suspended}}<form method="post" action="/sites/{{$s.ID}}/restart" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost" title="Pornește din nou procesele site-ului (PHP / container)"><svg><use href="/static/icons.svg#refresh"/></svg>Repornește</button></form>{{end}}
+    {{if not $s.Suspended}}<form method="post" action="/sites/{{$s.ID}}/restart" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost" title="Pornește din nou procesele site-ului (PHP, Python sau container)"><svg><use href="/static/icons.svg#refresh"/></svg>Repornește</button></form>{{end}}
     <form method="post" action="/sites/{{$s.ID}}/suspend" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="{{if $s.Suspended}}0{{else}}1{{end}}">
       {{if $s.Suspended}}<button><svg><use href="/static/icons.svg#play"/></svg>Pornește site-ul</button>{{else}}<button class="ghost" title="Vizitatorii văd pagina „suspendat temporar”"><svg><use href="/static/icons.svg#stop"/></svg>Oprește</button>{{end}}</form>
     <a class="btn ghost" href="https://{{$s.Domain}}" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#external"/></svg>Deschide site-ul</a>
@@ -120,7 +128,7 @@
 {{$id := .Data.Site.ID}}
 <nav class="tabs" aria-label="Secțiuni site">
   <a href="/sites/{{$id}}#overview"><svg class="i i-sm"><use href="/static/icons.svg#dashboard"/></svg>Prezentare</a>
-  {{if or .Data.Site.IsApp (eq .Data.Site.Kind "proxy")}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
+  {{if .Data.Site.IsProxied}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
   <a href="/sites/{{$id}}/files"{{if hasPrefix .Path (printf "/sites/%d/files" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
   <a href="/sites/{{$id}}#db"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg>Baze de date</a>
   <a href="/sites/{{$id}}#mail"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg>E-mail</a>

@@ -10,6 +10,8 @@
 //	hpanel apply              re-render the OLS config and request a reload
 //	hpanel reload             request a graceful OLS reload (used by acme.sh)
 //	hpanel cron-daemon -jobs <file>  run site cron jobs (as the sites user)
+//	hpanel python-daemon      root, from hpanel-python.service only: keep the
+//	                          Python sites running, each as its site's user
 //	hpanel ols-prepare <httpd_config.conf> <sites user> <include path>
 //	                          installer only (root): prepare OLS's main config
 //	hpanel firewall-apply     root, from hpanel-firewall units only: load the
@@ -59,6 +61,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/notify"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/outmail"
+	"github.com/vadikonline1/shared-hosting/internal/pyapp"
 	"github.com/vadikonline1/shared-hosting/internal/sftpd"
 	"github.com/vadikonline1/shared-hosting/internal/shield"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
@@ -124,6 +127,20 @@ func main() {
 		// Started only by term-daemon, in new namespaces (PID 1 there).
 		if err := term.ChildMain("/home", flag.Arg(1), flag.Arg(2)); err != nil {
 			fmt.Fprintln(os.Stderr, "terminal:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if flag.Arg(0) == "python-daemon" {
+		// Root, from hpanel-python.service: starts each Python site as its
+		// own user (py-exec); the list of sites is data, checked again.
+		pythonDaemon()
+		return
+	}
+	if flag.Arg(0) == "py-exec" {
+		// One Python site, started by python-daemon with the site user's
+		// identity; refuses root.
+		if err := pyapp.ExecMain(); err != nil {
 			os.Exit(1)
 		}
 		return
@@ -294,6 +311,12 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		m.SiteUsers = &siteusers.Client{
 			Spool: filepath.Join(cfg.DataDir, "run", "siteusers"), Result: filepath.Join(stateDir, "siteusers.json"),
 			Root: cfg.SitesRoot,
+		}
+	}
+	if cfg.Python.Enabled && cfg.SiteUsers {
+		m.Python = &sites.Python{
+			File: filepath.Join(cfg.DataDir, "run", "pyapps.json"), Status: filepath.Join(stateDir, "pyapps.json"),
+			LogDir: pythonLogs, Versions: pyapp.Versions,
 		}
 	}
 	if cfg.DNS.Dir != "" {
@@ -660,6 +683,25 @@ func siteUsersApply() {
 	if err := a.Apply(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// pythonLogs holds the output of the Python sites, written by the daemon.
+const pythonLogs = "/var/log/hpanel-python"
+
+// pythonDaemon keeps the Python sites running (root).
+func pythonDaemon() {
+	if os.Geteuid() != 0 {
+		log.Fatal("python-daemon rulează doar ca root (hpanel-python.service)")
+	}
+	syscall.Umask(0o027)
+	self, err := os.Executable()
+	must(err)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	d := &pyapp.Daemon{File: "/var/lib/hpanel/run/pyapps.json", Status: filepath.Join(stateDir, "pyapps.json"),
+		LogDir: pythonLogs, Root: "/home", Self: self}
+	log.Print("python: pornit")
+	d.Run(ctx)
 }
 
 func dirExists(p string) bool {

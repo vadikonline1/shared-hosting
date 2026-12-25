@@ -3,6 +3,8 @@ Description=Graceful OpenLiteSpeed restart requested by hpanel
 StartLimitIntervalSec=60
 StartLimitBurst=20
 
+# A restart takes about 3 seconds, and systemd does not see a request made
+# meanwhile: check the file's time again before ending.
 [Service]
 Type=oneshot
-ExecStart=/usr/local/lsws/bin/lswsctrl restart
+ExecStart=/bin/sh -c 'f=/var/lib/hpanel/run/ols-reload; while :; do t=$$(stat -c %%y "$$f"); /usr/local/lsws/bin/lswsctrl restart || exit 1; [ "$$t" = "$$(stat -c %%y "$$f")" ] && exit 0; done'

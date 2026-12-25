@@ -108,9 +108,9 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 // --- sites ---
 
-// appSource: a Docker site with a repository URL is built from Git.
+// appSource: a Docker or Python site with a repository URL comes from Git.
 func appSource(r *http.Request) string {
-	if r.FormValue("kind") == "docker" && strings.TrimSpace(r.FormValue("git_url")) != "" {
+	if k := r.FormValue("kind"); (k == "docker" || k == "python") && strings.TrimSpace(r.FormValue("git_url")) != "" {
 		return "git"
 	}
 	return ""
@@ -124,6 +124,16 @@ func cmsField(r *http.Request) string {
 	return r.FormValue("cms")
 }
 
+func pythonOpts(r *http.Request) sites.PythonOpts {
+	workers, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("py_workers")))
+	return sites.PythonOpts{
+		Version: r.FormValue("py_version"), Mode: r.FormValue("py_mode"), Target: r.FormValue("py_target"),
+		Command: r.FormValue("cmd"), Env: r.FormValue("env"), PostInstall: r.FormValue("py_post"),
+		StaticDir: r.FormValue("py_static"), MediaDir: r.FormValue("py_media"), Workers: workers,
+		Sample: r.FormValue("py_sample"),
+	}
+}
+
 func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	port, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("container_port")))
 	site, err := s.Sites.Create(r.Context(), sites.CreateOpts{
@@ -133,7 +143,8 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 		Cloudflare: r.FormValue("cloudflare") == "1", CFProxied: r.FormValue("cf_proxied") == "1",
 		AppSource: appSource(r), GitURL: r.FormValue("git_url"), GitBranch: r.FormValue("git_branch"),
 		GitToken: r.FormValue("git_token"), WebService: r.FormValue("web_service"),
-		CMS: cmsField(r), CMSAdmin: cms.Admin{Title: r.FormValue("wp_title"), User: r.FormValue("wp_user"),
+		Python: pythonOpts(r),
+		CMS:    cmsField(r), CMSAdmin: cms.Admin{Title: r.FormValue("wp_title"), User: r.FormValue("wp_user"),
 			Password: r.FormValue("wp_password"), Email: r.FormValue("wp_email")},
 	})
 	if err != nil && site == nil {
@@ -215,6 +226,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 		"State": state, "StateErr": stateErr, "CFReady": s.Store.Setting(sites.SettingCFToken) != "",
 		"PHPVersions": s.Sites.PHPVersions(), "DisableHardened": sites.DisableFunctionsHardened,
 	}
+	s.pythonData(site, data)
 	s.mailData(site, data)
 	s.outmailData(site, data)
 	s.gitData(r, site, data)
@@ -230,6 +242,11 @@ func (s *Server) appAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := r.PathValue("action")
+	if site.IsPython() {
+		err := s.Sites.PythonAction(site.ID, action)
+		back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, pythonDone[action])
+		return
+	}
 	err := s.Sites.AppAction(r.Context(), site.ID, action)
 	back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, "Aplicație: "+action+" efectuat")
 }
@@ -237,6 +254,11 @@ func (s *Server) appAction(w http.ResponseWriter, r *http.Request) {
 func (s *Server) appUpdate(w http.ResponseWriter, r *http.Request) {
 	site, ok := s.siteFromPath(w, r)
 	if !ok {
+		return
+	}
+	if site.IsPython() {
+		err := s.Sites.UpdatePython(site.ID, pythonOpts(r))
+		back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, "Setări salvate: aplicația repornește cu ele")
 		return
 	}
 	port, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("container_port")))
@@ -274,6 +296,9 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 			out = "eroare: " + err.Error()
 		}
 		data["App"] = out
+	}
+	if p := s.Sites.PythonLogPath(site); p != "" {
+		data["App"] = tailFile(p, 300)
 	}
 	s.render(w, r, "logs", site.Domain+" · loguri", data, "", "")
 }

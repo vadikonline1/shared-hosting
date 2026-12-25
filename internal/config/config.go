@@ -70,6 +70,11 @@ type Config struct {
 	// SitesRoot/<domain> (SitesRoot = /home); root creates them through
 	// hpanel-siteusers.path.
 	SiteUsers bool `json:"site_users"`
+	// Python sites, run by hpanel-python.service (root daemon that starts
+	// each application as its site's user). They need SiteUsers.
+	Python struct {
+		Enabled bool `json:"enabled"`
+	} `json:"python"`
 	// CMS: where WordPress is downloaded from (default wordpress.org).
 	CMS struct {
 		WordPressURL string `json:"wordpress_url"`

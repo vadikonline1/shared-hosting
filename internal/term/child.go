@@ -102,6 +102,11 @@ func ChildMain(root, domain, name string) error {
 	if php := newestPHP(); php != "" {
 		path = php + ":" + path
 	}
+	// A Python site's own environment first, so "python" and "pip" are its.
+	venv := filepath.Join(home, "venv")
+	if fi, err := os.Stat(filepath.Join(venv, "bin", "python")); err == nil && fi.Mode().IsRegular() {
+		path = filepath.Join(venv, "bin") + ":" + path
+	}
 	env := []string{"HOME=" + home, "USER=" + name, "LOGNAME=" + name, "SHELL=" + shell, "PATH=" + path,
 		"TERM=xterm-256color", "LANG=C.UTF-8", "TMPDIR=" + filepath.Join(home, "tmp"),
 		"PS1=" + name + "@" + domain + ":\\w\\$ "}

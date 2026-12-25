@@ -69,6 +69,7 @@ cat > /etc/hpanel/config.json <<JSON
   "sites_root": "$( [ "${HPANEL_SITE_USERS:-}" = 1 ] && echo /home || echo /home/hpsites )",
   "site_users": $( [ "${HPANEL_SITE_USERS:-}" = 1 ] && echo true || echo false ),
   "sites_group": "hpsites",
+  "python": { "enabled": $( [ "${HPANEL_SITE_USERS:-}" = 1 ] && echo true || echo false ) },
   "ols": {
     "conf_dir": "$OLS_CONF",
     "reload_trigger": "$DATA/run/ols-reload",
@@ -156,6 +157,10 @@ if [ "${HPANEL_SITE_USERS:-}" = 1 ]; then
       [ -n "$(ls -A $DATA/run/siteusers 2>/dev/null)" ] && /opt/hpanel/bin/hpanel siteusers-apply
     done ) &
   /opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json -root /home &
+  # Stand-in for hpanel-python.service (Python sites).
+  install -d -o root -g hpanel -m 2750 /var/log/hpanel-python
+  chgrp hpanel /var/lib/hpanel-state && chmod g+s /var/lib/hpanel-state
+  ( while :; do /opt/hpanel/bin/hpanel python-daemon; sleep 3; done ) &
   # Stand-in for hpanel-term.service (needs CAP_SYS_ADMIN: compose cap_add).
   /opt/hpanel/bin/hpanel term-daemon -socket /run/hpanel-term/term.sock &
 else

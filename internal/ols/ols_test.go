@@ -266,3 +266,25 @@ func TestRenderPhpMyAdmin(t *testing.T) {
 		t.Error("phpMyAdmin mapped on a public listener")
 	}
 }
+
+func TestRenderPython(t *testing.T) {
+	r := newRenderer(t)
+	if err := r.RenderAll([]Site{
+		{Domain: "py.ro", Slug: "py_ro", Kind: "python", Upstream: "127.0.0.1:20001", StaticDir: "staticfiles", MediaDir: "web/media"},
+		{Domain: "a.ro", Slug: "a_ro", Kind: "php"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	vh := read(t, filepath.Join(r.ConfDir, "vhosts", "site_py_ro.conf"))
+	for _, want := range []string{"context /static/ {\n  location                $VH_ROOT/app/staticfiles/", "context /media/ {\n  location                $VH_ROOT/app/web/media/", "address                 127.0.0.1:20001"} {
+		if !strings.Contains(vh, want) {
+			t.Errorf("vhost lacks %q", want)
+		}
+	}
+	// An uploaded .php file must not run through the server-wide handler.
+	_, main, _ := strings.Cut(read(t, filepath.Join(r.ConfDir, "main.conf")), "virtualhost site_py_ro {")
+	py, rest, _ := strings.Cut(main, "}")
+	if !strings.Contains(py, "enableScript            0") || !strings.Contains(rest, "enableScript            1") {
+		t.Errorf("scripts: %s", main)
+	}
+}

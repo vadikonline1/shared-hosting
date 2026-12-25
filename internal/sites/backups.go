@@ -154,9 +154,10 @@ func (m *Manager) backupSite(ctx context.Context, tgt *store.BackupTarget, site 
 	}
 	m.freeSpace(ctx, tgt, t, []string{site.Domain})
 	paths := []string{m.OLS.SiteRoot(site.Domain), dumpDir}
-	snap, err := b.Runner.Backup(ctx, t, site.Domain, paths, backupExcludes)
+	excludes := m.backupExcludesFor(site, filepath.Join(m.OLS.SiteRoot(site.Domain), "venv"))
+	snap, err := b.Runner.Backup(ctx, t, site.Domain, paths, excludes)
 	if err != nil && strings.Contains(err.Error(), "no space left") && m.reclaimAll(ctx, tgt, t) {
-		snap, err = b.Runner.Backup(ctx, t, site.Domain, paths, backupExcludes)
+		snap, err = b.Runner.Backup(ctx, t, site.Domain, paths, excludes)
 	}
 	if err != nil {
 		return "", err
@@ -190,11 +191,11 @@ func (m *Manager) archiveSite(t *backup.Target, site *store.Site, dumpDir string
 		pruned += n
 	}
 	name := backup.ArchiveName(site.Domain, time.Now())
-	err := backup.WriteArchive(filepath.Join(dir, name), m.OLS.SiteRoot(site.Domain), backupExcludes, dumpDir)
+	err := backup.WriteArchive(filepath.Join(dir, name), m.OLS.SiteRoot(site.Domain), m.backupExcludesFor(site, "venv"), dumpDir)
 	if err != nil && strings.Contains(err.Error(), "no space left") {
 		n, _ := backup.PruneArchives(dir, 1)
 		pruned += n
-		err = backup.WriteArchive(filepath.Join(dir, name), m.OLS.SiteRoot(site.Domain), backupExcludes, dumpDir)
+		err = backup.WriteArchive(filepath.Join(dir, name), m.OLS.SiteRoot(site.Domain), m.backupExcludesFor(site, "venv"), dumpDir)
 	}
 	if pruned > 0 {
 		m.backupNotify("Backup: spațiu puțin pe disc", fmt.Sprintf("Au fost șterse %d arhive vechi din %s ca să încapă backup-ul nou.", pruned, dir))
