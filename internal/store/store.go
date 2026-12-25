@@ -44,6 +44,9 @@ type Site struct {
 	PanelAlias bool // serve the panel at panel.<domain> and admin.<domain>
 	SSL        bool
 	CreatedAt  time.Time
+	// SecretsManual: secrets found in public_html are not moved to
+	// private_html automatically.
+	SecretsManual bool
 
 	// Apps (kind "node", "docker", "python") and reverse proxies (kind
 	// "proxy"). Python settings are in SitePython.
@@ -144,6 +147,14 @@ CREATE TABLE IF NOT EXISTS site_python (
   media_dir TEXT NOT NULL DEFAULT '',
   stopped INTEGER NOT NULL DEFAULT 0,
   setup INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS site_secrets (
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,                     -- relative to public_html
+  reason TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  public INTEGER NOT NULL DEFAULT 0,      -- put back by the user: leave it there
+  PRIMARY KEY (site_id, path)
 );
 CREATE TABLE IF NOT EXISTS site_dns (
   site_id INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
@@ -329,6 +340,7 @@ func migrate(db *sql.DB) error {
 		"app_source":        "TEXT NOT NULL DEFAULT ''",
 		"build_kind":        "TEXT NOT NULL DEFAULT ''",
 		"web_service":       "TEXT NOT NULL DEFAULT ''",
+		"secrets_manual":    "INTEGER NOT NULL DEFAULT 0",
 	}); err != nil {
 		return err
 	}
@@ -461,7 +473,7 @@ func (s *Store) DeleteSession(tokenHash string) error {
 
 // --- sites ---
 
-const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service`
+const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service, secrets_manual`
 
 type scanner interface{ Scan(...any) error }
 
@@ -469,7 +481,7 @@ func scanSite(r scanner) (*Site, error) {
 	var st Site
 	var created int64
 	err := r.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created,
-		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService)
+		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService, &st.SecretsManual)
 	if err != nil {
 		return nil, err
 	}

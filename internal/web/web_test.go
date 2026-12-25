@@ -451,7 +451,7 @@ func TestNodeAppProxyAndCloudflare(t *testing.T) {
 		t.Fatal("bad upstream accepted")
 	}
 	e.post("/sites", url.Values{"domain": {"web.ro"}, "kind": {"docker"}, "image": {"nginx:alpine"}, "container_port": {"80"}, "mount_path": {"/usr/share/nginx/html"}})
-	if s := e.apps.specs["hpapp-web_ro"]; s.HostPort != 20001 || s.ContainerPort != 80 || len(s.Binds) != 1 {
+	if s := e.apps.specs["hpapp-web_ro"]; s.HostPort != 20001 || s.ContainerPort != 80 || len(s.Binds) != 2 {
 		t.Fatalf("docker spec = %+v", s)
 	}
 

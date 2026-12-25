@@ -46,6 +46,9 @@ type Server struct {
 	// infected file is deleted and reported through Notify.
 	AV     *av.Scanner
 	Notify func(subject, body string)
+	// Secret, when set, runs after a secret (files.SecretReason) was put in
+	// the public_html of a site.
+	Secret func(domain string)
 
 	mu       sync.Mutex
 	failures map[string][]time.Time
@@ -302,7 +305,7 @@ type handler struct {
 }
 
 // errRoot: nothing new may be created directly in the site directory.
-var errRoot = errors.New("în directorul principal al site-ului nu se pot crea fișiere: folosește public_html/ sau tmp/")
+var errRoot = errors.New("în directorul principal al site-ului nu se pot crea fișiere: folosește public_html/, private_html/ sau tmp/")
 
 func atRoot(p string) bool { return !strings.Contains(files.Clean(p), "/") }
 
@@ -318,23 +321,45 @@ func (h *handler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 		}
 	}
 	f, err := h.fs.OpenFile(r.Filepath, flags, 0o664)
-	if err != nil || !h.srv.AV.On() {
-		return f, err
+	if err != nil {
+		return nil, err
 	}
-	return &scannedFile{File: f, h: h, path: files.Clean(r.Filepath)}, nil
+	return &writtenFile{File: f, h: h, path: files.Clean(r.Filepath)}, nil
 }
 
-// scannedFile scans the file once the client closes it.
-type scannedFile struct {
+// writtenFile is checked once the client closes it.
+type writtenFile struct {
 	*os.File
 	h    *handler
 	path string
 }
 
-func (f *scannedFile) Close() error {
+func (f *writtenFile) Close() error {
 	err := f.File.Close()
-	go f.h.scan(f.path)
+	if !f.h.srv.AV.On() {
+		f.h.checkSecret(f.path)
+		return err
+	}
+	go func() {
+		f.h.scan(f.path)
+		f.h.checkSecret(f.path)
+	}()
 	return err
+}
+
+// checkSecret has a secret that arrived in public_html moved at once.
+func (h *handler) checkSecret(p string) {
+	if h.srv.Secret == nil {
+		return
+	}
+	fm, err := files.Open(filepath.Join(h.srv.SitesRoot, h.site))
+	if err != nil {
+		return
+	}
+	defer fm.Close()
+	if fm.HasSecret(p) {
+		h.srv.Secret(h.site)
+	}
 }
 
 func (h *handler) scan(p string) {
@@ -392,7 +417,11 @@ func (h *handler) Filecmd(r *sftp.Request) error {
 				return errRoot
 			}
 		}
-		return h.fs.Rename(r.Filepath, r.Target)
+		err := h.fs.Rename(r.Filepath, r.Target)
+		if err == nil {
+			h.checkSecret(r.Target) // many clients upload under a temporary name
+		}
+		return err
 	case "Rmdir", "Remove":
 		return h.fs.RemoveOne(r.Filepath)
 	case "Mkdir":

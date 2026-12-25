@@ -130,6 +130,7 @@
   <a href="/sites/{{$id}}#overview"><svg class="i i-sm"><use href="/static/icons.svg#dashboard"/></svg>Prezentare</a>
   {{if .Data.Site.IsProxied}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
   <a href="/sites/{{$id}}/files"{{if hasPrefix .Path (printf "/sites/%d/files" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
+  <a href="/sites/{{$id}}#secrets"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg>Secrete</a>
   <a href="/sites/{{$id}}#db"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg>Baze de date</a>
   <a href="/sites/{{$id}}#mail"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg>E-mail</a>
   <a href="/sites/{{$id}}#cron"><svg class="i i-sm"><use href="/static/icons.svg#clock"/></svg>Cron</a>

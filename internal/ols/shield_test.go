@@ -54,3 +54,9 @@ func TestPrepareDropsStockACL(t *testing.T) {
 		t.Fatalf("got:\n%s", out)
 	}
 }
+
+func TestPathRe(t *testing.T) {
+	if got := pathRe("a b/x{}\n].json"); got != "/+a.b/+x.....json" {
+		t.Fatal(got)
+	}
+}

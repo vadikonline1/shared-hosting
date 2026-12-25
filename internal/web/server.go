@@ -235,6 +235,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /users", adminOnly(s.usersPage))
 	authed.HandleFunc("POST /users", adminOnly(s.userAdd))
 	authed.HandleFunc("POST /users/{uid}/{op}", adminOnly(s.userOp))
+	authed.HandleFunc("POST /sites/{id}/secrets/{op}", s.secretsOp)
 	authed.HandleFunc("GET /sites/{id}/files", s.files)
 	authed.HandleFunc("GET /sites/{id}/files/edit", s.editFile)
 	authed.HandleFunc("GET /sites/{id}/files/download", s.download)

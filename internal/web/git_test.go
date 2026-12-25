@@ -98,6 +98,39 @@ func TestGitDeploy(t *testing.T) {
 	}
 }
 
+// A deploy leaves moved secrets in place, even without a "keep" entry, and
+// moves the ones that come with the repository.
+func TestGitDeploySecrets(t *testing.T) {
+	gitsync.AllowFile = true
+	defer func() { gitsync.AllowFile = false }()
+	e := newEnv(t)
+	e.login()
+	e.srv.Sites.Git = &gitsync.Git{Home: t.TempDir()}
+	e.srv.Sites.GitWork = t.TempDir()
+	e.post("/sites", url.Values{"domain": {"blog.ro"}, "kind": {"php"}})
+	pub := filepath.Join(e.root, "blog.ro", "public_html")
+	e.post("/sites/1/files/save", url.Values{"path": {"public_html/.env"}, "content": {"LIVE=1"}})
+	repo := t.TempDir()
+	os.WriteFile(filepath.Join(repo, "index.php"), []byte("v1"), 0o644)
+	os.WriteFile(filepath.Join(repo, "prod.env"), []byte("REPO=1"), 0o644)
+	gitRun(t, repo, "init", "-q", "-b", "main")
+	gitRun(t, repo, "add", "-A")
+	gitRun(t, repo, "commit", "-q", "-m", "1")
+	e.post("/sites/1/git", url.Values{"url": {"file://" + repo}, "mode": {"branch"}, "branch": {"main"}, "target": {"public_html"}, "keep": {""}, "interval": {"0"}})
+	for i := 0; i < 2; i++ {
+		if _, err := e.srv.Sites.DeployGit(t.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]string{".env": "LIVE=1", "prod.env": "REPO=1"} {
+			b, _ := os.ReadFile(filepath.Join(pub, name))
+			fi, err := os.Lstat(filepath.Join(pub, name))
+			if err != nil || fi.Mode()&os.ModeSymlink == 0 || string(b) != want {
+				t.Fatalf("deploy %d: %s: %q %v", i, name, b, err)
+			}
+		}
+	}
+}
+
 // http2 posts without the session cookie (like GitHub calling the hook).
 type http2 struct{ e *env }
 

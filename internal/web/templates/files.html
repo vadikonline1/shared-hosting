@@ -11,9 +11,10 @@
       <button type="button" class="ghost sm" data-open="fm-mkdir"><svg><use href="/static/icons.svg#folder"/></svg>Director nou</button>
       <button type="button" class="ghost sm" data-open="fm-newfile"><svg><use href="/static/icons.svg#file"/></svg>Fișier nou</button>
       {{if .Data.UploadOK}}<button type="button" class="sm" data-open="fm-upload"><svg><use href="/static/icons.svg#upload"/></svg>Încarcă</button>
-      {{else}}<span class="hint" title="Încărcarea e permisă doar în tmp/ (păstrat 72 de ore) sau public_html/">încărcare: în <a href="/sites/{{$s.ID}}/files?p=public_html">public_html</a> sau <a href="/sites/{{$s.ID}}/files?p=tmp">tmp</a></span>{{end}}
+      {{else}}<span class="hint" title="Încărcarea e permisă doar în tmp/ (păstrat 72 de ore), public_html/ sau private_html/ (fișiere secrete)">încărcare: în <a href="/sites/{{$s.ID}}/files?p=public_html">public_html</a>, <a href="/sites/{{$s.ID}}/files?p=private_html">private_html</a> sau <a href="/sites/{{$s.ID}}/files?p=tmp">tmp</a></span>{{end}}
     </div>
   </div>
+  {{if .Data.InPrivate}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg><span>Fișierele de aici nu pot fi deschise din browser, doar citite de aplicația site-ului. <a href="/sites/{{$s.ID}}#secrets">Cum le citește</a></span></p>{{end}}
   <div class="table-wrap"><table>
     <thead><tr><th>Nume</th><th>Mărime</th><th>Permisiuni</th><th class="hide-sm">Modificat</th><th></th></tr></thead>
     <tbody>

@@ -191,6 +191,7 @@ func (m *Manager) spec(site *store.Site) (docker.Spec, error) {
 		s.Env = append(s.Env, "PORT="+strconv.Itoa(site.ContainerPort), "HOST=0.0.0.0", "NODE_ENV=production")
 		s.WorkingDir = "/app"
 		s.Binds = []string{filepath.Join(root, "app") + ":/app"}
+		s.Binds = append(s.Binds, m.privateBind(site, root)...)
 		s.Cmd = []string{"sh", "-c", site.Cmd}
 	case "docker":
 		if site.Cmd != "" {
@@ -199,6 +200,7 @@ func (m *Manager) spec(site *store.Site) (docker.Spec, error) {
 		if site.MountPath != "" {
 			s.Binds = []string{filepath.Join(root, "data") + ":" + site.MountPath}
 		}
+		s.Binds = append(s.Binds, m.privateBind(site, root)...)
 	}
 	return s, nil
 }

@@ -228,6 +228,50 @@
   </div>
 </section>
 
+<section id="secrets" data-tab>
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#lock"/></svg>Fișiere secrete</h2>
+      <p>Directorul <a href="/sites/{{$s.ID}}/files?p={{.Data.PrivateDir}}">{{.Data.PrivateDir}}/</a> nu e servit niciodată pe web. Pune aici parole, chei și copii de baze de date: le citește doar aplicația site-ului.</p></div></div>
+    <dl class="kv">
+      <dt>Cale</dt><dd><code class="wrap">{{.Data.Root}}/{{.Data.PrivateDir}}/</code></dd>
+      {{if eq $s.Kind "php"}}<dt>Citire din PHP</dt><dd><code class="wrap">$cfg = require dirname($_SERVER['DOCUMENT_ROOT']) . '/{{.Data.PrivateDir}}/config.php';</code></dd>
+      {{else if $s.IsPython}}<dt>Citire din Python</dt><dd><code class="wrap">open("{{.Data.Root}}/{{.Data.PrivateDir}}/config.json")</code></dd>
+      {{else if $s.IsApp}}<dt>În container</dt><dd>{{if eq $s.BuildKind "compose"}}<span class="mute">Un proiect compose își montează singur directoarele.</span>{{else}}<code>{{.Data.PrivateMount}}/</code>, doar citire<div class="mute small">Aplicațiile create mai demult îl primesc la următoarea reinstalare.</div>{{end}}</dd>{{end}}
+    </dl>
+  </div>
+  {{if .Data.SecretsPublic}}
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Protecție automată</h2>
+      <p>Fișierele critice ajunse în <code>public_html/</code> (.env, chei private, copii de baze de date, copii de configurații PHP) se mută în <code>{{.Data.MovedDir}}/</code>. În locul lor rămâne o legătură, așa că site-ul le citește pe aceeași cale, dar browserul nu.</p></div>
+      {{if $s.SecretsManual}}<span class="badge warn">oprită</span>{{else}}<span class="badge on">pornită</span>{{end}}</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Fișier în public_html</th><th>Motiv</th><th class="hide-sm">Data</th><th>Stare</th><th></th></tr></thead>
+      <tbody>
+      {{range .Data.Secrets}}
+      <tr><td><code class="wrap">{{.Path}}</code></td><td>{{.Reason}}</td><td class="mute nowrap hide-sm">{{time .At}}</td>
+        <td>{{if .Public}}<span class="badge warn">lăsat public</span>{{else if .Gone}}<span class="badge">șters</span>{{else if .NoLink}}<span class="badge warn">fără legătură</span>{{else}}<span class="badge on">protejat</span>{{end}}</td>
+        <td class="actions">
+          {{if and (not .Public) (not .Gone)}}
+          <a class="btn ghost sm" href="/sites/{{$s.ID}}/files/edit?p={{.Private}}"><svg><use href="/static/icons.svg#pencil"/></svg>Editează</a>
+          {{if .NoLink}}<form method="post" action="/sites/{{$s.ID}}/secrets/relink" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Path}}"><button class="ghost sm">Refă legătura</button></form>{{end}}
+          <form method="post" action="/sites/{{$s.ID}}/secrets/unmove" class="inline" data-confirm="Muți {{.Path}} înapoi în public_html? Ar putea fi descărcat de oricine."><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Path}}"><button class="ghost sm">Mută înapoi</button></form>
+          {{else if .Public}}
+          <form method="post" action="/sites/{{$s.ID}}/secrets/protect" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Path}}"><button class="ghost sm">Protejează din nou</button></form>
+          {{else}}
+          <form method="post" action="/sites/{{$s.ID}}/secrets/forget" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Path}}"><button class="ghost sm">Scoate din listă</button></form>
+          {{end}}
+        </td></tr>
+      {{else}}<tr><td colspan="5" class="empty">Niciun fișier secret găsit în public_html.</td></tr>{{end}}
+      </tbody>
+    </table></div>
+    <div class="card-foot row">
+      {{if not $s.SecretsManual}}<form method="post" action="/sites/{{$s.ID}}/secrets/scan" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Caută acum</button></form>{{end}}
+      <form method="post" action="/sites/{{$s.ID}}/secrets/auto" class="inline"{{if not $s.SecretsManual}} data-confirm="Oprești mutarea automată? Fișierele secrete ajunse în public_html vor rămâne acolo."{{end}}><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="{{if $s.SecretsManual}}1{{else}}0{{end}}"><button class="ghost sm">{{if $s.SecretsManual}}<svg><use href="/static/icons.svg#play"/></svg>Pornește{{else}}<svg><use href="/static/icons.svg#stop"/></svg>Oprește{{end}}</button></form>
+    </div>
+  </div>
+  {{end}}
+</section>
+
 <section id="git" data-tab>
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#git"/></svg>Deploy din Git</h2>
