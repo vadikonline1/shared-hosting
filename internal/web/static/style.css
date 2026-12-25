@@ -398,6 +398,7 @@ pre.log{background:var(--log-bg);color:var(--log-text);padding:var(--sp-4) var(-
   .auth-art{display:none}
   .auth-mobile-brand{display:flex}
 }
+.show-sm{display:none}
 @media (max-width:560px){
   .stats{grid-template-columns:minmax(0,1fr)}
   h1{font-size:1.3rem}
@@ -406,7 +407,8 @@ pre.log{background:var(--log-bg);color:var(--log-text);padding:var(--sp-4) var(-
   th:first-child,td:first-child{padding-left:var(--sp-4)}
   .kv{grid-template-columns:minmax(0,1fr);gap:2px}
   .kv dd{margin-bottom:10px}
-  .hide-sm{display:none}
+  .hide-sm{display:none!important}
+  .show-sm{display:block}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
@@ -446,3 +448,7 @@ button.ghost.busy::after,button.danger-ghost.busy::after{border-color:var(--text
 /* web terminal */
 .term{height:min(70vh,640px);background:#0b1220;border-radius:var(--radius,8px);padding:8px;overflow:hidden}
 .term .xterm{height:100%}
+
+/* Protecție */
+input.num{width:7.5rem}
+.wrap-any{overflow-wrap:anywhere;max-width:60ch}

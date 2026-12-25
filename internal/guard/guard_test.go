@@ -83,3 +83,50 @@ func TestGuard(t *testing.T) {
 		t.Fatal("success did not reset failures")
 	}
 }
+
+func TestEscalate(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "p.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now()
+	until, blocks, calls := now.Add(30*time.Minute), true, 0
+	g := &Guard{Store: st, Now: func() time.Time { return now },
+		Escalate: func(ip, reason string) (time.Time, bool) { calls++; return until, blocks },
+		OnBan:    func(string, string) { t.Error("OnBan called: the shield announces its own bans") }}
+	fail := func(ip string, n int) (last error) {
+		for i := 0; i < n; i++ {
+			last = g.Fail(ip, "panel")
+		}
+		return last
+	}
+	b, ok := fail("203.0.113.5", LongMax).(*Blocked)
+	if !ok || !b.Until.Equal(until) || calls != 1 {
+		t.Fatalf("%+v, %d calls", b, calls)
+	}
+	if n, _ := st.CountAuthFailures("203.0.113.5", now.Add(-time.Hour)); n != 0 {
+		t.Fatalf("%d failures left: the next one would climb a step", n)
+	}
+	// Not blocked (allow list, monitor mode): the short lock still holds.
+	blocks = false
+	b, ok = fail("203.0.113.6", LongMax).(*Blocked)
+	if !ok || b.Until.IsZero() || b.Until.After(now.Add(LockFor)) {
+		t.Fatalf("%+v", b)
+	}
+	// Trying on while locked counts too: 3 failures lock, 7 more block.
+	blocks, calls = true, 0
+	fail("203.0.113.7", ShortMax)
+	for i := ShortMax; i < LongMax-1; i++ {
+		g.Attempt("203.0.113.7", "panel")
+	}
+	if calls != 0 {
+		t.Fatal("blocked too early")
+	}
+	if b, ok = g.Attempt("203.0.113.7", "panel").(*Blocked); !ok || calls != 1 || !b.Until.Equal(until) {
+		t.Fatalf("%+v, %d calls", b, calls)
+	}
+	if g.Attempt("203.0.113.8", "panel") != nil {
+		t.Fatal("an address without failures is refused")
+	}
+}

@@ -279,7 +279,7 @@ func (a *Auth) LoginWithLink(ip, token string) (string, string, error) {
 
 func (a *Auth) check(ip string) error {
 	if a.Guard != nil {
-		return a.Guard.Check(ip)
+		return a.Guard.Attempt(ip, "panel")
 	}
 	if a.limited(ip) {
 		return ErrRateLimited

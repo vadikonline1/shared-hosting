@@ -39,7 +39,7 @@ Ubuntu 22.04/24.04, Debian 12/13, Rocky Linux / AlmaLinux / RHEL 9 și 10. Difer
 
 | Utilizator | Ce rulează | Poate | Nu poate |
 |---|---|---|---|
-| `root` | `install.sh` (o dată); masterul OLS (ca să deschidă portul 443); unitățile fixe `hpanel-ols-reload.service`, `hpanel-firewall(-apply).service` și `hpanel-update.service` | tot | — |
+| `root` | `install.sh` (o dată); masterul OLS (ca să deschidă portul 443); unitățile fixe `hpanel-ols-reload.service`, `hpanel-firewall(-apply).service`, `hpanel-shield.service` și `hpanel-update.service` | tot | — |
 | `hpanel` | procesul panelului, acme.sh, cron-ul de reînnoire SSL | să scrie în `/var/lib/hpanel` (inclusiv config OLS și certificate), `/home/hpsites`, `/srv/hpanel`; să creeze baze MariaDB; să comande daemonul Docker rootless | sudo, setuid, capabilități (`NoNewPrivileges`, `CapabilityBoundingSet=` gol), să scrie în restul sistemului (`ProtectSystem=strict`) |
 | `hpsites` | procesele PHP ale site-urilor (și workerii OLS pe versiunile vechi) | să citească/scrie fișierele site-urilor | să citească datele panelului (`/var/lib/hpanel` e 0700, `/etc/hpanel` e root:hpanel 0640) |
 | `lswrkr` | workerii OLS pe versiunile noi (`workerUser`) | să citească fișierele site-urilor (membru `hpsites`) | — |
@@ -164,9 +164,36 @@ Fiecare utilizator poate avea un e-mail (panel → Utilizatori). Pe pagina de lo
 Login-ul în panel (parolă și cod 2FA) și SFTP numără încercările greșite per IP în baza panelului, deci un restart nu le resetează (`internal/guard`):
 
 - 3 greșeli în 10 minute: IP-ul e blocat 10 minute.
-- 10 greșeli într-o oră: IP-ul e blocat permanent. Login-ul e refuzat, iar firewall-ul îi oprește tot traficul (`ip saddr … drop` în tabelul `inet hpanel`).
-- Un login reușit șterge numărătoarea. IP-urile din regulile firewall cu sursă (adresele administratorilor) și loopback pot fi blocate doar 10 minute, niciodată permanent.
-- Deblocare: panel → Firewall → IP-uri blocate, sau `sudo -u hpanel hpanel unban <ip>` (fără IP afișează lista).
+- 10 greșeli într-o oră (se numără și încercările făcute cât login-ul e blocat): IP-ul intră în firewall, pe treptele din [Protecție](#protecție-atacuri-și-scanări): 30 min, 4 ore, 24 de ore, permanent. Fără firewall gestionat de panel (`--firewall none`) e refuzat permanent doar la login.
+- Un login reușit șterge numărătoarea. IP-urile de pe lista albă, cele din regulile firewall cu sursă (adresele administratorilor) și loopback pot fi blocate doar 10 minute, niciodată permanent.
+- Deblocare: panel → Protecție → Blocate, sau `sudo -u hpanel hpanel unban <ip>` (fără IP afișează lista).
+
+## Protecție: atacuri și scanări
+
+Panel → Protecție (`internal/shield`). Vede atacurile pe site-uri, panel, e-mail, SSH și SFTP și blochează IP-ul în nftables. Nu folosește CrowdSec sau fail2ban: motorul e în binarul panelului.
+
+Are două jumătăți:
+
+- **Panelul (fără root)** citește jurnalele, numără abaterile per IP, decide blocările și le scrie în `/var/lib/hpanel/run/shield.json` (listele publice în `shield-lists.txt`).
+- **`hpanel-shield.service` (root, doar `CAP_NET_ADMIN`, `CAP_DAC_READ_SEARCH`, `CAP_CHOWN`)** verifică fișierele de 3 ori pe secundă, validează din nou fiecare adresă și actualizează tabelul propriu `inet hpanel_shield` (prioritate -10, înaintea celorlalte tabele). Nu ascultă pe niciun port și nu primește comenzi. Dacă se oprește, tabelul rămâne încărcat; dacă tabelul dispare (`nft flush ruleset`), îl încarcă la loc.
+
+| Ce vede | De unde |
+|---|---|
+| Scanări de porturi (nmap, masscan), pachete TCP malformate, flood de conexiuni pe 80/443 | direct în kernel, seturi dinamice nftables |
+| SQL injection, path traversal, execuție de cod, căutare de `.env`/`.git`/copii de bază de date, scanare de site (404), unelte de atac, flood de cereri, parole pe WordPress și webmail | jurnalul comun OLS `/var/log/hpanel-web/access.log`, scris de workeri și citit doar de panel |
+| Parole ghicite pe SMTP, relay, adrese inexistente | jurnalul Exim (ACL pentru `hpanel`) |
+| Parole ghicite pe SSH, IMAP și POP3 | `journalctl -f`, doar mesajele unităților sshd și dovecot (`_SYSTEMD_UNIT`, pe care un alt proces nu îl poate falsifica) |
+| Parole ghicite în panel și SFTP | `internal/guard` |
+
+- **Trepte:** 30 min, 4 ore, 24 de ore, apoi permanent. Permanent devine și un IP care trimite 30 de pachete cât e blocat pe treapta a treia (primele 10 minute nu se numără). După 30 de zile fără atacuri IP-ul e uitat. Toate valorile se schimbă din tab-ul „Reguli”.
+- **Lista albă** nu e blocată niciodată, nici de listele publice: loopback, adresele serverului, ce adaugă administratorul, sursele regulilor permanente din Firewall, rețelele Cloudflare și, automat pentru 7 zile, IP-ul de pe care un administrator folosește panelul. IPv6 se blochează pe /64.
+- **Cloudflare:** firewall-ul vede doar IP-urile Cloudflare, deci atacatorul din spatele lor e refuzat (403) de OpenLiteSpeed prin `accessControl`. OLS ia IP-ul din `CF-Connecting-IP` doar când conexiunea vine din rețelele Cloudflare, așa că un header falsificat nu poate bloca pe altcineva. Schimbările produc cel mult un reload OLS la 30 de secunde (deblocarea manuală se aplică imediat); încap cele mai noi 500 de adrese.
+- **Liste publice**, descărcate direct de la sursă de 1–4 ori pe zi: [Spamhaus DROP](https://www.spamhaus.org/drop/), [CINS Army](https://cinsscore.com/), [Emerging Threats](https://rules.emergingthreats.net/) (pornite), [blocklist.de](https://www.blocklist.de/), [FireHOL Level 1](https://iplists.firehol.org/), ieșirile Tor (oprite) și până la 5 liste proprii. O descărcare eșuată păstrează lista veche. Adresele private și rețelele prea mari sunt ignorate.
+- **Scurgeri de date:** site-urile refuză `.env`, `.git`, `.sql`, `.bak` și altele asemănătoare. Dacă totuși un astfel de fișier răspunde cu 200, panelul îl verifică și anunță administratorul.
+- **Motoare de căutare:** Googlebot, Bingbot și altele, confirmate prin DNS invers și direct, nu sunt blocate pentru 404-uri. Un User-Agent fals nu ajută.
+- **Deblocare:** pe rând sau toate odată din panel. Din consolă: `sudo -u hpanel /opt/hpanel/bin/hpanel unban <ip>|all` și `hpanel allow <ip|cidr>`.
+- Limită: cu `--shared-sites-user` PHP-ul site-urilor rulează ca utilizatorul workerilor OLS, deci un site compromis ar putea scrie în jurnalul comun. Cu utilizatori per site (implicit) nu poate.
+- Limită: un atac volumetric (DDoS) care umple banda serverului nu poate fi oprit pe server. Pentru acela trebuie proxy Cloudflare sau protecția furnizorului.
 
 ## Firewall
 
@@ -340,4 +367,6 @@ deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 - cron rulat ca `hpsites` cu PHP-ul serverului; SFTP cu cheie (exec și ieșirea din director refuzate, fișierul urcat servit de OLS); backup restic local, restaurare și import SQL;
 - fără erori sau avertismente OLS pentru directivele generate (inclusiv `websocket`, `umask`).
 
-**Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea efectivă pe Ubuntu și pe Rocky (repo-urile LiteSpeed/Rocky nu sunt accesibile din mediul de test), Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky.
+- protecția contra atacurilor, cu tabelul nftables real în containerul de test și `hpanel-shield.service` sub systemd: parole pe un sshd real (prin journald), scanare cu nmap, SQL injection, path traversal, scanare de 404-uri, flood de conexiuni, parole pe panel, SFTP și SMTP AUTH, relay, atacator și vizitator prin Cloudflare simulat, header `CF-Connecting-IP` falsificat, treptele până la permanent, deblocare, repornire (blocările rămân) și descărcarea tuturor listelor publice;
+
+**Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea efectivă pe Ubuntu și pe Rocky (repo-urile LiteSpeed/Rocky nu sunt accesibile din mediul de test), Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).

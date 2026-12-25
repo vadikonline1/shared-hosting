@@ -4,9 +4,10 @@
 // does not reset them:
 //
 //   - 3 failures within 10 minutes lock the IP out for 10 minutes;
-//   - 10 failures within an hour ban it permanently: logins are refused and
-//     the firewall drops all its traffic (until an admin removes the ban in
-//     panel → Firewall, or with "hpanel unban <ip>").
+//   - 10 failures within an hour block all its traffic in the firewall, on
+//     the ladder of package shield (30 minutes, 4 hours, 24 hours, permanent;
+//     Escalate). Without a managed firewall the login ban is permanent. An
+//     admin lifts it in panel → Protecție, or with "hpanel unban <ip>".
 //
 // Exempt addresses (loopback and the IPs allowed in the firewall, i.e. the
 // admins' own) are only ever locked for 10 minutes, never banned, so an
@@ -34,6 +35,10 @@ type Guard struct {
 	Store *store.Store
 	// Exempt reports addresses that may be locked but never banned.
 	Exempt func(ip netip.Addr) bool
+	// Escalate hands an address over the long limit to the attack
+	// protection; it returns the end of the ban (zero = permanent) and
+	// whether it was blocked. Nil: ban permanently here.
+	Escalate func(ip, reason string) (until time.Time, blocked bool)
 	// OnBan runs after a permanent ban (rewrite the firewall rules, notify).
 	OnBan func(ip, reason string)
 	Now   func() time.Time
@@ -78,6 +83,36 @@ func (g *Guard) Check(ip string) error {
 	return nil
 }
 
+// Attempt is Check for a password that is about to be tried. Trying on
+// while locked counts as a failure, so an attacker who does not stop reaches
+// the firewall instead of waiting out one lock after another.
+func (g *Guard) Attempt(ip, service string) error {
+	err := g.Check(ip)
+	if err == nil || g.Escalate == nil || err.(*Blocked).Until.IsZero() {
+		return err
+	}
+	now := g.now()
+	if g.Store.AddAuthFailure(ip, service, now) != nil {
+		return err
+	}
+	if hour, _ := g.Store.CountAuthFailures(ip, now.Add(-LongWindow)); hour >= LongMax && !g.exempt(ip) {
+		if until, blocked := g.escalate(ip, service, hour); blocked {
+			return &Blocked{Until: until}
+		}
+	}
+	return err
+}
+
+// escalate hands ip to the attack protection. The next step of its ladder
+// needs new failures.
+func (g *Guard) escalate(ip, service string, n int) (time.Time, bool) {
+	until, blocked := g.Escalate(ip, fmt.Sprintf("%d încercări greșite într-o oră (%s)", n, service))
+	if blocked {
+		_ = g.Store.ClearAuthFailures(ip)
+	}
+	return until, blocked
+}
+
 // Fail records a failed login and locks or bans the IP when it crossed a
 // limit. It returns the resulting block, if any.
 func (g *Guard) Fail(ip, service string) error {
@@ -89,6 +124,12 @@ func (g *Guard) Fail(ip, service string) error {
 	_ = g.Store.PruneAuthFailures(now.Add(-2 * LongWindow))
 	hour, _ := g.Store.CountAuthFailures(ip, now.Add(-LongWindow))
 	if hour >= LongMax && !g.exempt(ip) {
+		if g.Escalate != nil {
+			if until, blocked := g.escalate(ip, service, hour); blocked {
+				return &Blocked{Until: until}
+			}
+			return g.lock(ip, service, now)
+		}
 		reason := fmt.Sprintf("%d încercări greșite într-o oră (%s)", hour, service)
 		if err := g.Store.BanIP(ip, time.Time{}, reason); err != nil {
 			log.Printf("guard: %v", err)
@@ -100,6 +141,11 @@ func (g *Guard) Fail(ip, service string) error {
 		}
 		return &Blocked{}
 	}
+	return g.lock(ip, service, now)
+}
+
+// lock refuses logins for a few minutes after too many failures.
+func (g *Guard) lock(ip, service string, now time.Time) error {
 	short, _ := g.Store.CountAuthFailures(ip, now.Add(-ShortWindow))
 	if short >= ShortMax {
 		until := now.Add(LockFor)

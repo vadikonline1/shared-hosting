@@ -7,6 +7,7 @@ import (
 
 var (
 	blockStart  = regexp.MustCompile(`^\s*(listener|vhTemplate|virtualHost|virtualhost)\s+([^\s{]+)\s*\{\s*$`)
+	aclStart    = regexp.MustCompile(`^\s*accessControl\s*\{\s*$`)
 	addrLine    = regexp.MustCompile(`^\s*address\s+\S*:(80|443)\s*$`)
 	listenersRe = regexp.MustCompile(`^\s*listeners\s+(.*)$`)
 	userLine    = regexp.MustCompile(`^(\s*)(user|group)(\s+)\S*\s*$`)
@@ -26,6 +27,8 @@ type block struct {
 //     them, because hpanel's own listeners take those ports;
 //   - the server user and group become sitesUser, so workers and PHP never
 //     run as nobody or as the panel user;
+//   - the stock accessControl block is removed: OLS uses the first one, and
+//     hpanel's (in main.conf) trusts Cloudflare and refuses blocked visitors;
 //   - one include line for the panel-owned main.conf is added.
 //
 // Running it again on its own output changes nothing.
@@ -40,6 +43,11 @@ func PrepareServerConfig(conf, sitesUser, includePath string) string {
 		if cur == nil {
 			if m := blockStart.FindStringSubmatch(l); m != nil {
 				cur = &block{kind: m[1], name: m[2], lines: []string{l}}
+				depth = 1
+				continue
+			}
+			if aclStart.MatchString(l) {
+				cur = &block{kind: "accessControl", lines: []string{l}}
 				depth = 1
 				continue
 			}
@@ -84,6 +92,9 @@ func PrepareServerConfig(conf, sitesUser, includePath string) string {
 			}
 			out = append(out, v)
 		case *block:
+			if v.kind == "accessControl" {
+				continue
+			}
 			if v.kind == "listener" && dropped[v.name] {
 				continue
 			}

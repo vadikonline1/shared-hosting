@@ -19,13 +19,14 @@ var (
 	blockHeader  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\s+[^\s{}]+)?\s*\{$`)
 	directive    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\s+[^{}]*)?$`)
 	siteUserRe   = regexp.MustCompile(`^hp_[a-z0-9_]{1,29}$`)
+	aclRe        = regexp.MustCompile(`^(ALL|[0-9a-fA-F:.]+(/[0-9]{1,3})?T?)$`)
 	hostRe       = regexp.MustCompile(`^(\*|(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$`)
 )
 
 // Block kinds the panel generates; anything else means an interpolated value
 // broke out of its directive. Blocks are never nested.
 var (
-	mainBlocks  = map[string]bool{"virtualhost": true, "listener": true, "extprocessor": true}
+	mainBlocks  = map[string]bool{"virtualhost": true, "listener": true, "extprocessor": true, "accessControl": true}
 	vhostBlocks = map[string]bool{"extprocessor": true, "context": true, "websocket": true, "index": true,
 		"scripthandler": true, "phpIniOverride": true, "rewrite": true, "vhssl": true, "errorlog": true, "accesslog": true}
 )
@@ -96,7 +97,7 @@ func lintStructure(name, text string) (*parsed, error) {
 			}
 			p.blocks = append(p.blocks, b)
 			stack = append(stack, len(p.blocks)-1)
-		case directive.MatchString(l):
+		case directive.MatchString(l), strings.Join(strings.Fields(l), " ") == `logFormat "`+ShieldLogFormat+`"`:
 			if len(stack) == 0 {
 				top.lines = append(top.lines, l)
 			} else {
@@ -136,6 +137,15 @@ func Validate(mainConf string, vhosts map[string]string, vhostDir string) error 
 	for _, b := range mp.blocks {
 		kind, name := field(b.head)
 		switch kind {
+		case "accessControl":
+			for _, l := range b.lines {
+				_, v := field(l)
+				for _, a := range strings.Split(v, ",") {
+					if a = strings.TrimSpace(a); a != "" && !aclRe.MatchString(a) {
+						return fmt.Errorf("main.conf: adresă invalidă în accessControl: %q", a)
+					}
+				}
+			}
 		case "extprocessor":
 			serverProcs[name] = true
 		case "virtualhost":

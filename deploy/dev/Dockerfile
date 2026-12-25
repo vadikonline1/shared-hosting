@@ -22,8 +22,8 @@ FROM ${BIN_STAGE} AS bin
 FROM ${OLS_IMAGE}
 # Backup tools (restic, rclone for Google Drive), the MariaDB client for
 # dumps, and the mail server (Exim + Dovecot), as install.sh installs them.
-RUN (command -v restic >/dev/null && command -v dovecot >/dev/null) || (apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends restic rclone mariadb-client acl \
+RUN (command -v restic >/dev/null && command -v dovecot >/dev/null && command -v nft >/dev/null) || (apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends restic rclone mariadb-client acl nftables \
       exim4-daemon-heavy dovecot-imapd dovecot-pop3d dovecot-lmtpd && \
     rm -rf /var/lib/apt/lists/*)
 COPY install/mail /opt/hpanel/install/mail

@@ -43,6 +43,7 @@ install -d -o hpanel -g hpanel -m 0700 $DATA $DATA/run
 install -d -o hpanel -g hpsites -m 2750 /home/hpsites /srv/hpanel /srv/hpanel/acme /srv/hpanel/acme/.well-known /srv/hpanel/acme/.well-known/acme-challenge /srv/hpanel/cron
 install -d -o hpanel -g hpanel -m 0700 /var/backups/hpanel
 install -d -o hpanel -g hpanel -m 0700 $OLS_CONF $OLS_CONF/vhosts $SSL
+install -d -o "${WORKER_USER:-hpsites}" -g hpanel -m 2750 /var/log/hpanel-web
 touch $DATA/run/ols-reload && chown hpanel:hpanel $DATA/run/ols-reload
 
 if [ ! -f $SSL/default.crt ]; then
@@ -88,7 +89,8 @@ cat > /etc/hpanel/config.json <<JSON
   "sftp": { "listen": ":2222" },
   "cron": { "jobs_file": "/srv/hpanel/cron/jobs.json", "path_extra": "$(dirname "$PHP_BIN")" },
   "mail": { "dir": "/var/lib/hpanel-mail", "vmail_dir": "/var/vmail", "reload_trigger": "$DATA/run/mail-reload" },
-  "webmail": { "root": "$WM_ROOT", "data": "/var/lib/hpwebmail", "user": "hpwebmail" }
+  "webmail": { "root": "$WM_ROOT", "data": "/var/lib/hpwebmail", "user": "hpwebmail" },
+  "shield": { "web_log": "/var/log/hpanel-web/access.log", "exim_log": "/var/log/exim4/mainlog" }
 }
 JSON
 chown root:hpanel /etc/hpanel/config.json && chmod 0640 /etc/hpanel/config.json
@@ -104,6 +106,15 @@ fi
 HOSTNAME_PANEL="$HOST" ADMIN_EMAIL="${HPANEL_ADMIN_EMAIL:-admin@example.com}" PANEL_USER=hpanel FAMILY=debian \
   TLS_CERT=$SSL/default.crt TLS_KEY=$SSL/default.key bash /opt/hpanel/install/mail/setup-mail.sh
 touch $DATA/run/mail-reload && chown hpanel:hpanel $DATA/run/mail-reload
+setfacl -R -m u:hpanel:rX -m d:u:hpanel:rX /var/log/exim4 || true
+# Attack protection on the container's own network (needs NET_ADMIN and nft):
+# HPANEL_SHIELD=1. Stand-in for hpanel-shield.service.
+if [ "${HPANEL_SHIELD:-}" = 1 ]; then
+  echo '{"backend":"nftables","public_tcp":[80,443,25,465,587,993,995],"public_udp":[443],"ssh_port":22,"sftp_port":2222}' > /etc/hpanel/firewall.json
+  chown root:hpanel /etc/hpanel/firewall.json && chmod 0640 /etc/hpanel/firewall.json
+  install -d -o root -g hpanel -m 0750 /var/lib/hpanel-state
+  ( while :; do /opt/hpanel/bin/hpanel shield-daemon; sleep 3; done ) &
+fi
 dovecot
 exim -bd -q30m &   # parent is PID 1, so Exim stays in the foreground
 

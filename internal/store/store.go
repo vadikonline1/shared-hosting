@@ -249,7 +249,29 @@ CREATE TABLE IF NOT EXISTS ip_bans (
   until INTEGER NOT NULL,      -- unix time; 0 = permanent
   reason TEXT NOT NULL,
   created_at INTEGER NOT NULL
-);`
+);
+CREATE TABLE IF NOT EXISTS ip_allow (
+  cidr TEXT PRIMARY KEY,
+  note TEXT NOT NULL DEFAULT '',
+  auto INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS ip_offenders (
+  ip TEXT PRIMARY KEY,
+  level INTEGER NOT NULL,
+  last_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shield_events (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  ip TEXT NOT NULL,
+  rule TEXT NOT NULL,
+  action TEXT NOT NULL,
+  until INTEGER NOT NULL DEFAULT 0,
+  detail TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS shield_events_at ON shield_events(at);`
 
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
@@ -302,6 +324,24 @@ func migrate(db *sql.DB) error {
 	if err := addColumns(db, "databases", map[string]string{"engine": "TEXT NOT NULL DEFAULT 'mariadb'"}); err != nil {
 		return err
 	}
+	hadFW, err := hasColumn(db, "ip_bans", "fw")
+	if err != nil {
+		return err
+	}
+	if err := addColumns(db, "ip_bans", map[string]string{
+		"fw":      "INTEGER NOT NULL DEFAULT 0",
+		"rule":    "TEXT NOT NULL DEFAULT 'login'",
+		"level":   "INTEGER NOT NULL DEFAULT 0",
+		"proxied": "INTEGER NOT NULL DEFAULT 0",
+	}); err != nil {
+		return err
+	}
+	if !hadFW {
+		// Permanent bans were always dropped by the firewall.
+		if _, err := db.Exec(`UPDATE ip_bans SET fw=1 WHERE until=0`); err != nil {
+			return err
+		}
+	}
 	// Older targets ran every day: they stay "daily" with their old policy.
 	if err := addColumns(db, "backup_targets", map[string]string{
 		"schedule":  "TEXT NOT NULL DEFAULT 'daily'",
@@ -317,6 +357,12 @@ func migrate(db *sql.DB) error {
 		"recovery":     "TEXT NOT NULL DEFAULT ''",
 		"email":        "TEXT NOT NULL DEFAULT ''",
 	})
+}
+
+func hasColumn(db *sql.DB, table, col string) (bool, error) {
+	var n int
+	err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, table, col).Scan(&n)
+	return n > 0, err
 }
 
 func addColumns(db *sql.DB, table string, cols map[string]string) error {

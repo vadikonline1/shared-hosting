@@ -50,6 +50,13 @@ type Config struct {
 	DNS struct {
 		Dir string `json:"dir"`
 	} `json:"dns"`
+	// Shield: attack detection. WebLog is the web log of all sites, written
+	// by OLS where only the panel can read it; EximLog Exim's main log.
+	// Empty = that source is not followed.
+	Shield struct {
+		WebLog  string `json:"web_log"`
+		EximLog string `json:"exim_log"`
+	} `json:"shield"`
 	// SiteUsers: every site has its own Linux user (hp_<slug>) and lives in
 	// SitesRoot/<domain> (SitesRoot = /home); root creates them through
 	// hpanel-siteusers.path.

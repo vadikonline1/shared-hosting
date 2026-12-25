@@ -1,0 +1,31 @@
+# Attack protection, root half: keeps the nftables table inet hpanel_shield
+# in line with the addresses the panel blocks (/var/lib/hpanel/run/shield.json,
+# only data, checked again here) and reports scans and floods the kernel saw.
+# It listens on nothing. When it stops, the table stays loaded.
+[Unit]
+Description=hpanel attack protection (nftables table inet hpanel_shield)
+After=local-fs.target hpanel-firewall.service nftables.service firewalld.service
+Before=lsws.service
+
+[Service]
+ExecStart=/opt/hpanel/bin/hpanel shield-daemon
+Restart=always
+RestartSec=3
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH CAP_CHOWN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hpanel-state
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

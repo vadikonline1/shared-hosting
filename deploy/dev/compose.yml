@@ -33,11 +33,13 @@ services:
       HPANEL_WEBMAIL_ROOT: ${HPANEL_WEBMAIL_ROOT:-}
       HPANEL_WORDPRESS_URL: ${HPANEL_WORDPRESS_URL:-}
       HPANEL_SITE_USERS: ${HPANEL_SITE_USERS:-}
+      HPANEL_SHIELD: ${HPANEL_SHIELD:-}
       HPANEL_APPS_NETWORK: container:hpanel-dev-panel
       HPANEL_HOST_SITES_ROOT: ${PWD}/.hpanel-dev/sites
     # The web terminal makes mount/PID namespaces (dev only; on a server it
     # is the root service hpanel-term).
-    cap_add: [SYS_ADMIN]
+    # NET_ADMIN: nftables of the attack protection (HPANEL_SHIELD=1).
+    cap_add: [SYS_ADMIN, NET_ADMIN]
     security_opt: ["apparmor=unconfined"]
     depends_on:
       mariadb:

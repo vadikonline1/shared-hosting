@@ -19,6 +19,8 @@ Opțiuni: `--ssh-port 22`, `--sftp-port 2222`, `--open-ports 8080`, `--no-mail`,
 
 Firewall: public sunt doar 80/443 și porturile de e-mail. SSH și SFTP sunt permise doar pentru IP-ul de pe care instalezi. Alte IP-uri se adaugă din panel → Firewall.
 
+Protecție: atacurile, scanările și parolele ghicite sunt blocate automat, pe trepte (30 min, 4 h, 24 h, permanent). Lista albă, regulile, deblocarea și jurnalul sunt în panel → Protecție.
+
 DNS-ul pentru `panel.exemplu.ro` trebuie să indice serverul înainte de emiterea certificatului. Instalatorul afișează parola contului `admin` la final.
 
 ## Rulare locală (Docker)

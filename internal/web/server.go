@@ -22,6 +22,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/captcha"
 	"github.com/vadikonline1/shared-hosting/internal/notify"
+	"github.com/vadikonline1/shared-hosting/internal/shield"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/sysinfo"
@@ -53,6 +54,8 @@ type Server struct {
 	// writes and Trigger the one hpanel-firewall-apply.path watches; Status
 	// root's result. Empty FirewallRules: the firewall page is hidden.
 	FirewallBase, FirewallRules, FirewallTrigger, FirewallStatus string
+	// Shield is the attack protection (nil: no managed firewall).
+	Shield *shield.Engine
 	// DNSStatus is root's result of loading the local DNS zones.
 	DNSStatus string
 	// TermSocket is hpanel-term's socket ("" = no web terminal).
@@ -108,6 +111,7 @@ var funcs = template.FuncMap{
 	"mode":      func(m fs.FileMode) string { return fmt.Sprintf("%04o", uint32(m.Perm())) },
 	"time":      func(t time.Time) string { return t.Format("2006-01-02 15:04") },
 	"schedName": backup.ScheduleName,
+	"ruleName":  shield.RuleName,
 	"list":      func(v ...string) []string { return v },
 	"hasPrefix": strings.HasPrefix,
 	"uptime":    sysinfo.Uptime,
@@ -138,7 +142,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "shield"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -212,7 +216,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /services/auto", adminOnly(s.servicesAuto))
 	authed.HandleFunc("POST /services/{unit}/{action}", adminOnly(s.serviceOp))
 	authed.HandleFunc("POST /firewall", adminOnly(s.firewallAdd))
-	authed.HandleFunc("POST /firewall/unban", adminOnly(s.unbanIP))
+	authed.HandleFunc("GET /shield", adminOnly(s.shieldPage))
+	authed.HandleFunc("POST /shield/{op}", adminOnly(s.shieldOp))
 	authed.HandleFunc("POST /firewall/{id}/delete", adminOnly(s.firewallDelete))
 	authed.HandleFunc("GET /account", s.accountPage)
 	authed.HandleFunc("GET /account/totp.png", s.totpQR)
@@ -266,6 +271,9 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 				http.Error(w, "token CSRF invalid, reîncarcă pagina", http.StatusForbidden)
 				return
 			}
+		}
+		if s.Shield != nil && u.IsAdmin() {
+			s.Shield.SeenAdmin(u.Name, clientIP(r))
 		}
 		ctx := context.WithValue(r.Context(), csrfKey, csrf)
 		ctx = context.WithValue(ctx, userKey, u)

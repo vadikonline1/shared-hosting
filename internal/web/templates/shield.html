@@ -1,0 +1,151 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div><h1>Protecție</h1><p>Vede atacurile și scanările pe site-uri, e-mail, SSH, SFTP și panel, apoi blochează IP-urile în firewall.</p></div>
+  <div class="actions">
+    <form method="post" action="/shield/mode" class="row"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <select name="mode" aria-label="Mod de lucru"><option value="block" {{if eq .Set.Mode "block"}}selected{{end}}>Blochează atacurile</option><option value="monitor" {{if eq .Set.Mode "monitor"}}selected{{end}}>Doar înregistrează</option><option value="off" {{if eq .Set.Mode "off"}}selected{{end}}>Oprită</option></select>
+      <button class="ghost">Aplică</button></form>
+    <button type="button" data-open="sh-block"><svg><use href="/static/icons.svg#ban"/></svg>Blochează un IP</button>
+  </div>
+</div>
+{{if eq .Set.Mode "off"}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Protecția e oprită: niciun atac nu e detectat sau blocat.</div></div>
+{{else if eq .Set.Mode "monitor"}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Protecția doar înregistrează atacurile în jurnal. Nimeni nu e blocat, nici din liste.</div></div>
+{{else if not .Alive}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Serviciul <code>hpanel-shield</code> nu răspunde, deci blocările noi nu ajung în firewall. Verifică pe server cu <code>systemctl status hpanel-shield</code>.</div></div>{{end}}
+{{if .State.Error}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Firewall-ul nu a putut fi actualizat: {{.State.Error}}</div></div>{{end}}
+
+<div class="stats">
+  <div class="stat"><span class="stat-icon amber"><svg class="i"><use href="/static/icons.svg#ban"/></svg></span><div><div class="stat-label">IP-uri blocate acum</div><div class="stat-value">{{.Total}}</div><div class="stat-meta">{{.Permanent}} permanent</div></div></div>
+  <div class="stat"><span class="stat-icon blue"><svg class="i"><use href="/static/icons.svg#activity"/></svg></span><div><div class="stat-label">Atacuri în 24 de ore</div><div class="stat-value">{{.Day}}</div><div class="stat-meta">{{range $i, $o := .Top}}{{if eq $i 0}}cel mai activ: {{$o.IP}} ({{$o.N}}){{end}}{{else}}niciunul până acum{{end}}</div></div></div>
+  <div class="stat"><span class="stat-icon green"><svg class="i"><use href="/static/icons.svg#shield-check"/></svg></span><div><div class="stat-label">Pachete oprite</div><div class="stat-value">{{.Dropped}}</div><div class="stat-meta">{{if not .State.Since.IsZero}}din {{time .State.Since}}{{else}}—{{end}}</div></div></div>
+  <div class="stat"><span class="stat-icon"><svg class="i"><use href="/static/icons.svg#layers"/></svg></span><div><div class="stat-label">Rețele din liste publice</div><div class="stat-value">{{.State.Lists}}</div><div class="stat-meta">blocate preventiv</div></div></div>
+</div>
+
+<nav class="tabs" aria-label="Secțiuni">
+  <a href="#bans"><svg class="i i-sm"><use href="/static/icons.svg#ban"/></svg>Blocate <span class="count">{{.Total}}</span></a>
+  <a href="#allow"><svg class="i i-sm"><use href="/static/icons.svg#check-circle"/></svg>Lista albă</a>
+  <a href="#rules"><svg class="i i-sm"><use href="/static/icons.svg#settings"/></svg>Reguli</a>
+  <a href="#lists"><svg class="i i-sm"><use href="/static/icons.svg#layers"/></svg>Liste publice</a>
+  <a href="#log"><svg class="i i-sm"><use href="/static/icons.svg#history"/></svg>Jurnal</a>
+</nav>
+
+<section class="card" id="bans" data-tab>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#ban"/></svg>IP-uri blocate</h2>
+    <p>Trepte: {{range $i, $s := .Steps}}{{if $i}} → {{end}}<b>{{$s}}</b>{{end}}. Deblocarea șterge și istoricul IP-ului, care pornește din nou de la prima treaptă.</p></div>
+    {{if .Bans}}<form method="post" action="/shield/unblock-all" class="inline" data-confirm="Deblochezi toate cele {{.Total}} IP-uri?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Deblochează tot</button></form>{{end}}</div>
+  {{if .Bans}}<p><input type="search" data-filter="#ban-table" placeholder="caută IP sau motiv" aria-label="Caută în IP-urile blocate"></p>{{end}}
+  <div class="table-wrap"><table id="ban-table">
+    <thead><tr><th>IP și motiv</th><th class="hide-sm">Blocat</th><th></th></tr></thead>
+    <tbody>
+    {{range .Bans}}<tr data-row>
+      <td><a href="/shield?ip={{.IP}}#log"><code>{{.IP}}</code></a><div class="cell-sub wrap-any">{{.Reason}}</div><div class="cell-sub show-sm">{{if .Permanent}}<span class="badge err">permanent</span>{{else}}până la {{time .Until}}{{end}}</div></td>
+      <td class="nowrap hide-sm">{{if .Permanent}}<span class="badge err">permanent</span>{{else}}până la {{time .Until}}{{end}}<div class="cell-sub">{{if .Firewall}}din {{time .Created}}{{if .Level}} · treapta {{.Level}}{{end}}{{if .Hits}} · {{.Hits}} pachete oprite{{end}}{{else}}doar login-ul{{end}}</div>{{if .Proxied}}<div class="cell-sub">și prin Cloudflare</div>{{end}}</td>
+      <td class="actions">
+        <form method="post" action="/shield/unblock" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="sm">Deblochează</button></form>
+        <form method="post" action="/shield/allow" class="inline hide-sm" data-confirm="Pui {{.IP}} pe lista albă? Nu va mai fi blocat niciodată."><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><button class="ghost sm">Listă albă</button></form>
+        {{if not .Permanent}}<form method="post" action="/shield/block" class="inline hide-sm" data-confirm="Blochezi {{.IP}} permanent?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}"><input type="hidden" name="minutes" value="0"><button class="ghost sm">Permanent</button></form>{{end}}</td>
+    </tr>{{else}}<tr><td colspan="3" class="empty">Niciun IP blocat.</td></tr>{{end}}
+    {{if .Bans}}<tr data-none hidden><td colspan="3" class="empty">Nimic găsit.</td></tr>{{end}}
+    </tbody>
+  </table></div>
+  {{if .More}}<div class="card-foot"><p class="note"><span>Încă {{.More}} nu sunt afișate.</span></p></div>{{end}}
+</section>
+
+<section class="card" id="allow" data-tab>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#check-circle"/></svg>Lista albă</h2>
+    <p>Adresele de aici nu sunt blocate niciodată, orice ar face.</p></div></div>
+  <form method="post" action="/shield/allow" class="row wrap">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label class="field">IP sau rețea<input name="ip" required placeholder="203.0.113.7 sau 203.0.113.0/24" value="{{.MyIP}}" class="mono"></label>
+    <label class="field grow">Notă <input name="note" placeholder="birou, monitorizare, plăți" maxlength="100"></label>
+    <button><svg><use href="/static/icons.svg#plus"/></svg>Adaugă</button>
+  </form>
+  <div class="table-wrap"><table>
+    <thead><tr><th>IP sau rețea</th><th>Notă</th><th>Valabil</th><th></th></tr></thead>
+    <tbody>
+    {{range .Allows}}<tr><td><code>{{.CIDR}}</code></td><td class="small">{{or .Note "—"}}</td><td class="nowrap">{{if .Expires.IsZero}}mereu{{else}}până la {{time .Expires}}{{end}}</td>
+      <td class="actions"><form method="post" action="/shield/disallow" class="inline" data-confirm="Scoți {{.CIDR}} de pe lista albă?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.CIDR}}"><button class="danger-ghost sm"><svg><use href="/static/icons.svg#trash"/></svg>Scoate</button></form></td></tr>{{end}}
+    {{range .FWAllow}}<tr><td><code>{{.Source}}</code></td><td class="small">acces în firewall{{if .Note}}: {{.Note}}{{end}}</td><td>cât există regula</td><td class="actions"><a class="btn ghost sm" href="/firewall">Firewall</a></td></tr>{{end}}
+    <tr><td>Cloudflare</td><td class="small">vizitatorii site-urilor cu proxy Cloudflare trec prin aceste rețele; atacatorii dintre ei sunt opriți de serverul web</td><td>mereu</td><td></td></tr>
+    </tbody>
+  </table></div>
+  <div class="card-foot"><p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>IP-ul de pe care un administrator folosește panelul intră automat aici pentru 7 zile, ca să nu te poți bloca singur. Dacă totuși ai rămas blocat, pe server rulezi <code>sudo -u hpanel /opt/hpanel/bin/hpanel allow IP</code>.</span></p></div>
+</section>
+
+<section class="card" id="rules" data-tab>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Reguli</h2>
+    <p>Un IP e blocat când atinge limita în intervalul dat. Valorile mai mici sunt mai stricte.</p></div>
+    <form method="post" action="/shield/rules-reset" class="inline" data-confirm="Revii la valorile inițiale?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm">Valori inițiale</button></form></div>
+  <form method="post" action="/shield/rules" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <p class="section-title">Trepte de blocare</p>
+    <div class="form-grid">
+      {{range $i, $m := .Set.Steps}}<label class="field">Treapta {{if eq $i 0}}1{{else if eq $i 1}}2{{else}}3{{end}}<span class="hint">minute</span><input name="step{{$i}}" type="number" min="1" value="{{$m}}" required></label>{{end}}
+      <label class="field">Permanent după<span class="hint">încercări cât e blocat pe treapta 3; 0 = nu</span><input name="retry" type="number" min="0" value="{{.Set.Retry}}" required></label>
+      <label class="field">Uită IP-ul după<span class="hint">zile fără atacuri</span><input name="forget" type="number" min="1" value="{{.Set.Forget}}" required></label>
+    </div>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Un nou atac după treapta 3 blochează IP-ul permanent.</span></p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Regulă</th><th>Limită</th><th>Interval (secunde)</th><th class="hide-sm">Blocări 24h</th></tr></thead>
+      <tbody>{{range .Rules}}<tr>
+        <td><label class="check"><input type="checkbox" name="on_{{.Key}}" value="1" {{if .Set.On}}checked{{end}}> <b>{{.Name}}</b></label><div class="cell-sub">{{.Desc}}</div></td>
+        <td><input class="num" name="max_{{.Key}}" type="number" min="1" value="{{.Set.Max}}" aria-label="Limită: {{.Name}}" required><div class="cell-sub">{{.Unit}}</div></td>
+        <td>{{if .Kernel}}<span class="mute small">direct în kernel</span>{{else}}<input class="num" name="win_{{.Key}}" type="number" min="10" value="{{.Set.Window}}" aria-label="Interval: {{.Name}}" required>{{end}}</td>
+        <td class="mute hide-sm">{{.Count}}</td></tr>{{end}}</tbody>
+    </table></div>
+    <label class="check"><input type="checkbox" name="hide_files" value="1" {{if .Set.HideFiles}}checked{{end}}> Refuză pe toate site-urile fișierele care nu trebuie să fie publice (.env, .git, .sql, .bak)</label>
+    <label class="check"><input type="checkbox" name="notify" value="1" {{if .Set.Notify}}checked{{end}}> Trimite-mi pe e-mail și Telegram IP-urile blocate, adunate la 15 minute</label>
+    <div class="form-actions"><button>Salvează regulile</button></div>
+  </form>
+</section>
+
+<section class="card" id="lists" data-tab>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#layers"/></svg>Liste publice</h2>
+    <p>IP-uri cunoscute pentru atacuri, oprite înainte să încerce ceva. Se actualizează singure de 1–4 ori pe zi.</p></div>
+    <form method="post" action="/shield/refresh" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Actualizează acum</button></form></div>
+  <form method="post" action="/shield/lists" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="table-wrap"><table>
+      <thead><tr><th>Listă</th><th>Adrese</th><th>Actualizată</th></tr></thead>
+      <tbody>{{range .Lists}}<tr>
+        <td><label class="check"><input type="checkbox" name="list_{{.Key}}" value="1" {{if .On}}checked{{end}}> <b>{{.Name}}</b></label><div class="cell-sub">{{.Desc}} · <a href="{{.Site}}" target="_blank" rel="noopener noreferrer">sursa</a></div></td>
+        {{template "listStatus" .}}</tr>{{end}}
+        {{range .CustomLists}}<tr><td class="small"><code>{{.Name}}</code></td>{{template "listStatus" .}}</tr>{{end}}</tbody>
+    </table></div>
+    <label class="field">Liste proprii <span class="hint">câte o adresă https:// pe rând, cel mult 5; fișierul are un IP sau o rețea pe fiecare rând</span><textarea name="custom" rows="3" class="mono" placeholder="https://exemplu.ro/ip-uri.txt">{{.Custom}}</textarea></label>
+    <div class="form-actions"><button>Salvează listele</button></div>
+  </form>
+</section>
+
+<section class="card" id="log" data-tab>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Jurnal{{if .Search}} pentru {{.Search}}{{end}}</h2>
+    <p>Ultimele 200 de evenimente. Se păstrează 90 de zile.</p></div>{{if .Search}}<a class="btn ghost sm" href="/shield#log">Toate</a>{{end}}</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Când</th><th>IP</th><th>Ce s-a întâmplat</th><th>Acțiune</th></tr></thead>
+    <tbody>{{range .Events}}<tr>
+      <td class="mute nowrap">{{time .At}}</td>
+      <td class="nowrap"><a href="/shield?ip={{.IP}}#log"><code>{{.IP}}</code></a></td>
+      <td><b>{{ruleName .Rule}}</b>{{if .Detail}}<div class="cell-sub wrap-any">{{.Detail}}</div>{{end}}</td>
+      <td class="nowrap">{{if eq .Action "ban"}}{{if .Until.IsZero}}<span class="badge err">blocat permanent</span>{{else}}<span class="badge warn">blocat până la {{time .Until}}</span>{{end}}
+        {{else if eq .Action "monitor"}}<span class="badge info">doar înregistrat</span>{{else if eq .Action "allowed"}}<span class="badge">pe lista albă</span>{{else if eq .Action "unban"}}<span class="badge on">deblocat</span>{{else}}<span class="badge err">verifică fișierul</span>{{end}}</td></tr>
+    {{else}}<tr><td colspan="4" class="empty">Niciun eveniment.</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+
+<dialog id="sh-block" aria-labelledby="sh-block-t">
+  <form method="post" action="/shield/block">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="sh-block-t">Blochează un IP</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <label class="field">IP sau rețea (CIDR)<input name="ip" required placeholder="203.0.113.7 sau 203.0.113.0/24" class="mono"></label>
+      <label class="field">Cât timp<select name="minutes"><option value="30">30 de minute</option><option value="240">4 ore</option><option value="1440">24 de ore</option><option value="10080">7 zile</option><option value="0">permanent</option></select></label>
+      <label class="field">Motiv <span class="hint">opțional</span><input name="note" maxlength="100"></label>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button class="danger">Blochează</button></div>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{define "listStatus"}}<td>{{if .Status.Entries}}{{.Status.Entries}}{{else}}—{{end}}</td>
+<td class="nowrap">{{if .Status.Updated.IsZero}}{{if .On}}<span class="mute">în curând</span>{{else}}—{{end}}{{else}}{{time .Status.Updated}}{{end}}{{if .Status.Error}}<div class="cell-sub">ultima încercare: {{.Status.Error}}</div>{{end}}</td>{{end}}
