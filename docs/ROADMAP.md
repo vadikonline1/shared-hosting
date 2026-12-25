@@ -43,7 +43,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Dovecot 2.3 (Ubuntu 24.04, Debian 12, Rocky 9/10) și 2.4 (Debian 13, Ubuntu 26.04)
 - [x] Verificat local: primire, alias, trimitere 587/465, IMAP/POP3, cotă, semnătură DKIM validă
 - [x] Antispam rspamd (repo oficial, cu pachetul distribuției ca rezervă), cu Redis/Valkey local. Respinge la scor 15, greylisting de la 4 și marchează `X-Spam-Flag` de la 6. `--no-antispam` îl oprește.
-- [x] phpMyAdmin și pgAdmin 4 deschise din panel, fără a doua autentificare (`--no-phpmyadmin`, `--no-pgadmin`)
+- [x] phpMyAdmin și pgAdmin 4 deschise din panel, fără a doua autentificare (`--no-phpmyadmin`, `--no-pgadmin`); acces complet 10 minute în pgAdmin (backup, restore, import/export, PSQL) după reconfirmare
 - [x] Webmail Roundcube (`webmail.<hostname>` și `webmail.<domeniu>`, PHP rulat ca `hpwebmail`, `--no-webmail`)
 - Atenție: necesită IP cu reputație bună, PTR setat la furnizor și port 25 deschis spre exterior
 

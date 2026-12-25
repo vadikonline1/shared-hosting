@@ -2,7 +2,10 @@
 import logging
 import os
 
-DATA_DIR = os.environ.get("HPANEL_PGADMIN_DATA", "/var/lib/hppgadmin")
+# Set for the temporary instance of one database (hpanel-pgadmin-full@.service).
+FULL = os.environ.get("HPANEL_PGADMIN_FULL", "")
+
+DATA_DIR = FULL or os.environ.get("HPANEL_PGADMIN_DATA", "/var/lib/hppgadmin")
 SQLITE_PATH = os.path.join(DATA_DIR, "pgadmin4.db")
 SESSION_DB_PATH = os.path.join(DATA_DIR, "sessions")
 STORAGE_DIR = os.path.join(DATA_DIR, "storage")
@@ -22,7 +25,11 @@ SESSION_COOKIE_SECURE = True
 PROXY_X_HOST_COUNT = 0
 
 # No shell, no programs of the server, no network.
-ENABLE_PSQL = False
+ENABLE_PSQL = bool(FULL)
+if FULL:
+    _bin = os.environ.get("HPANEL_PG_BIN", "/usr/bin")
+    FIXED_BINARY_PATHS = {"pg": _bin}
+    FIXED_BINARY_PATHS.update(("pg-%d" % v, _bin) for v in range(13, 25))
 ENABLE_BINARY_PATH_BROWSING = False
 ENABLE_SERVER_PASS_EXEC_CMD = False
 SUPPORT_SSH_TUNNEL = False

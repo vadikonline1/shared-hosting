@@ -154,11 +154,7 @@ func (a *Auth) CompleteTOTP(ip, pendingToken, code string) (string, error) {
 	if err != nil || u.TOTPSecret == "" {
 		return "", ErrBadLogin
 	}
-	if step, ok := CheckTOTP(u.TOTPSecret, code, a.Now(), u.TOTPLast); ok && a.st.UseTOTPStep(u.ID, step) == nil {
-		a.succeeded(ip)
-		return a.finish(key, u.ID)
-	}
-	if rest, ok := UseRecoveryCode(u.Recovery, code); ok && a.st.SetRecovery(u.ID, u.Recovery, rest) == nil {
+	if a.UseCode(u, code) {
 		a.succeeded(ip)
 		return a.finish(key, u.ID)
 	}
@@ -189,6 +185,50 @@ func (a *Auth) newSession(userID int64) (string, error) {
 // CheckPassword verifies a user's current password (for sensitive changes).
 func (a *Auth) CheckPassword(u *store.User, password string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(u.Hash), []byte(password)) == nil
+}
+
+// Confirm runs a check of who a logged-in user is (before a sensitive
+// action), with failures counted like those of the login.
+func (a *Auth) Confirm(ip string, ok func() bool) error {
+	if err := a.check(ip); err != nil {
+		return err
+	}
+	if !ok() {
+		return a.failed(ip, errors.New("confirmarea nu e corectă, reîncearcă"))
+	}
+	a.succeeded(ip)
+	return nil
+}
+
+// UseCode checks an authenticator or recovery code, which then no longer works.
+func (a *Auth) UseCode(u *store.User, code string) bool {
+	if u.TOTPSecret == "" {
+		return false
+	}
+	if step, ok := CheckTOTP(u.TOTPSecret, code, a.Now(), u.TOTPLast); ok && a.st.UseTOTPStep(u.ID, step) == nil {
+		return true
+	}
+	rest, ok := UseRecoveryCode(u.Recovery, code)
+	return ok && a.st.SetRecovery(u.ID, u.Recovery, rest) == nil
+}
+
+// AllowCode limits confirmation codes sent by e-mail: 3 per user every 15 minutes.
+func (a *Auth) AllowCode(userID int64) bool {
+	return a.allowLink(fmt.Sprintf("code:%d", userID), 3, LinkTTL)
+}
+
+// RandomDigits is a code to type in.
+func RandomDigits(n int) string {
+	out := make([]byte, 0, n)
+	for b := make([]byte, 1); len(out) < n; {
+		if _, err := rand.Read(b); err != nil {
+			panic(err)
+		}
+		if b[0] < 250 {
+			out = append(out, '0'+b[0]%10)
+		}
+	}
+	return string(out)
 }
 
 // Session resolves a cookie token to its user and CSRF token.

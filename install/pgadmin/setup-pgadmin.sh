@@ -76,11 +76,18 @@ done
 PG_DIR="$(runuser -u postgres -- psql -X -tAc 'SHOW unix_socket_directories' | cut -d, -f1 | tr -d ' ')"
 PG_PORT="$(runuser -u postgres -- psql -X -tAc 'SHOW port')"
 [[ "$PG_DIR" == /* && "$PG_PORT" =~ ^[0-9]+$ ]] || { echo "nu am aflat socketul PostgreSQL" >&2; exit 1; }
+# pg_dump and psql of the server's own version (on Debian /usr/bin has wrappers).
+PG_MAJOR="$(runuser -u postgres -- psql -X -tAc 'SHOW server_version_num')"; PG_MAJOR=$((PG_MAJOR / 10000))
+PG_BIN=/usr/bin
+for d in "/usr/lib/postgresql/$PG_MAJOR/bin" "/usr/pgsql-$PG_MAJOR/bin"; do
+  if [[ -x "$d/pg_dump" ]]; then PG_BIN="$d"; fi
+done
 cat > "$PGA_ROOT/env" <<ENV
 HPANEL_PGADMIN_ROOT=$SITE/pgadmin4
 HPANEL_PGADMIN_DATA=$PGA_DATA
 HPANEL_PG_HOST=$PG_DIR
 HPANEL_PG_PORT=$PG_PORT
+HPANEL_PG_BIN=$PG_BIN
 ENV
 chmod 0644 "$PGA_ROOT/env"
 
