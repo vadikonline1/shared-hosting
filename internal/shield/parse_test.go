@@ -122,13 +122,15 @@ func TestWebRules(t *testing.T) {
 		`"203.0.113.5|404|site_a|GET /pagina-veche HTTP/1.1|` + ua + `|"`:                                       "web_scan",
 		`"203.0.113.5|200|site_a|GET / HTTP/1.1|Mozilla/5.0 (compatible; GPTBot/1.2)|"`:                         "web_ai",
 		// Ordinary traffic.
-		`"203.0.113.5|302|site_a|POST /wp-login.php HTTP/1.1|` + ua + `|"`:                                               "",
-		`"203.0.113.5|404|site_a|GET /img/logo.png HTTP/1.1|` + ua + `|"`:                                                "",
-		`"203.0.113.5|200|site_a|GET /search?q=select+a+union+member&sort=asc;page=2 HTTP/1.1|` + ua + `|"`:              "",
-		`"203.0.113.5|200|site_a|GET /blog/drop-table-lamp?ref=a|b HTTP/1.1|` + ua + `|"`:                                "",
-		`"203.0.113.5|200|site_a|GET /phpmyadmin/ HTTP/1.1|` + ua + `|"`:                                                 "",
-		`"203.0.113.5|200|site_a|GET /.well-known/acme-challenge/x HTTP/1.1|` + ua + `|"`:                                "",
-		`"203.0.113.5|200|site_a|GET /wp-admin/load-scripts.php?c=1&load%5Bchunk_0%5D=jquery-core HTTP/1.1|` + ua + `|"`: "",
+		`"203.0.113.5|302|site_a|POST /wp-login.php HTTP/1.1|` + ua + `|"`:                                                  "",
+		`"203.0.113.5|404|site_a|GET /img/logo.png HTTP/1.1|` + ua + `|"`:                                                   "",
+		`"203.0.113.5|200|site_a|GET /search?q=select+a+union+member&sort=asc;page=2 HTTP/1.1|` + ua + `|"`:                 "",
+		`"203.0.113.5|200|site_a|GET /blog/drop-table-lamp?ref=a|b HTTP/1.1|` + ua + `|"`:                                   "",
+		`"203.0.113.5|404|panel_a_ro|GET /dbadmin/3/index.php?sql_query=SELECT+1+UNION+SELECT+user() HTTP/1.1|` + ua + `|"`: "",
+		`"203.0.113.5|404|site_a|GET /dbadmin/3/index.php?q=1+UNION+SELECT+user() HTTP/1.1|` + ua + `|"`:                    "web_attack,web_scan",
+		`"203.0.113.5|200|site_a|GET /phpmyadmin/ HTTP/1.1|` + ua + `|"`:                                                    "",
+		`"203.0.113.5|200|site_a|GET /.well-known/acme-challenge/x HTTP/1.1|` + ua + `|"`:                                   "",
+		`"203.0.113.5|200|site_a|GET /wp-admin/load-scripts.php?c=1&load%5Bchunk_0%5D=jquery-core HTTP/1.1|` + ua + `|"`:    "",
 	} {
 		if got := strings.Join(rulesOf(t, line), ","); got != want {
 			t.Errorf("%s\n got %q, want %q", line, got, want)

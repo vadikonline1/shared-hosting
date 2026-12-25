@@ -16,6 +16,7 @@
 #        [--no-pull]             (do not fetch the latest main before installing)
 #        [--no-antivirus]        (ClamAV for uploads; skipped anyway below 2 GB RAM)
 #        [--no-postgres]         (PostgreSQL databases for sites, besides MariaDB)
+#        [--no-phpmyadmin] [--no-pgadmin]  (database tools, opened from the panel)
 #        [--no-dns]              (BIND: local DNS for domains without Cloudflare)
 #        [--shared-sites-user]   (all sites run as hpanel's shared "hpsites" user, in
 #                                 /home/hpsites; default: one Linux user per site,
@@ -28,6 +29,7 @@
 # --no-mail keeps Exim as a local-only SMTP (notifications, PHP mail()) and
 # installs no mailboxes server.
 set -euo pipefail
+umask 022
 
 HOSTNAME_PANEL=""
 EMAIL=""
@@ -45,6 +47,8 @@ WITH_WEBMAIL=1
 WITH_AV=1
 WITH_PG=1
 WITH_DNS=1
+WITH_PMA=1
+WITH_PGADMIN=1
 SITE_USERS=1
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SELF_PULL=1
@@ -69,6 +73,8 @@ while [[ $# -gt 0 ]]; do
     --no-antivirus) WITH_AV=0; shift ;;
     --no-postgres) WITH_PG=0; shift ;;
     --no-dns) WITH_DNS=0; shift ;;
+    --no-phpmyadmin) WITH_PMA=0; shift ;;
+    --no-pgadmin) WITH_PGADMIN=0; shift ;;
     --shared-sites-user) SITE_USERS=0; shift ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
@@ -137,6 +143,14 @@ SRC_DIR=/opt/hpanel/src
 WEBMAIL_ROOT=/opt/hpanel/webmail
 WEBMAIL_DATA=/var/lib/hpwebmail
 WEBMAIL_USER=hpwebmail
+PMA_ROOT=/opt/hpanel/phpmyadmin
+PMA_DATA=/var/lib/hppma
+PMA_USER=hppma
+# Below 1024: only root (OLS at start) can open it, never a site.
+PMA_LISTEN=127.0.0.1:887
+PGA_ROOT=/opt/hpanel/pgadmin
+PGA_DATA=/var/lib/hppgadmin
+PGA_USER=hppgadmin
 MAIL_DIR=/var/lib/hpanel-mail
 VMAIL_DIR=/var/vmail
 
@@ -480,6 +494,24 @@ if [[ $WITH_PG == 1 ]]; then
   else warn "PostgreSQL nu a putut fi instalat: site-urile au doar MariaDB"; fi
 fi
 
+# ----------------------------------------------- phpMyAdmin and pgAdmin
+PMA_ON=""
+PMA_SECRET=""
+if [[ $WITH_PMA == 1 ]]; then
+  log "phpMyAdmin (PHP ca utilizatorul $PMA_USER, doar prin panel)"
+  if PHP_BIN="$PHP_BIN" PMA_ROOT="$PMA_ROOT" PMA_DATA="$PMA_DATA" PMA_USER="$PMA_USER" SECRET_FILE="$ETC/phpmyadmin.key" DB_SOCK="$DB_SOCK" \
+     bash "$REPO_DIR/install/phpmyadmin/setup-phpmyadmin.sh"; then
+    PMA_ON="$PMA_ROOT"; PMA_SECRET="$(cat "$ETC/phpmyadmin.key")"
+  else warn "phpMyAdmin nu a putut fi instalat (vezi mesajele de mai sus)"; fi
+fi
+PGA_SOCK=""
+if [[ $WITH_PGADMIN == 1 && -n "$PG_DSN" ]]; then
+  log "pgAdmin 4 (doar prin panel; pornește la cerere)"
+  if FAMILY="$FAMILY" REPO_DIR="$REPO_DIR" PGA_ROOT="$PGA_ROOT" PGA_DATA="$PGA_DATA" PGA_USER="$PGA_USER" \
+     bash "$REPO_DIR/install/pgadmin/setup-pgadmin.sh"; then PGA_SOCK=/run/hpanel-pgadmin/pgadmin.sock
+  else warn "pgAdmin nu a putut fi instalat (vezi mesajele de mai sus)"; fi
+fi
+
 # ---------------------------------------------------------------- local DNS
 DNS_DIR=""
 if [[ $WITH_DNS == 1 ]]; then
@@ -525,6 +557,8 @@ cat > "$ETC/config.json" <<JSON
   "antivirus": { "clamd": "$CLAMD_ADDR" },
   "postgres": { "dsn": "$PG_DSN" },
   "dns": { "dir": "$DNS_DIR" },
+  "phpmyadmin": { "root": "$PMA_ON", "data": "$PMA_DATA", "user": "$PMA_USER", "listen": "$PMA_LISTEN", "secret": "$PMA_SECRET" },
+  "pgadmin": { "socket": "$PGA_SOCK" },
   "shield": { "web_log": "$WEB_LOG_DIR/access.log", "exim_log": "$EXIM_LOG" }
 }
 JSON
@@ -610,6 +644,13 @@ systemctl enable --now hpanel-ols-reload.path
 systemctl enable --now hpanel-services.path
 [[ $WITH_MAIL == 1 ]] && systemctl enable --now hpanel-mail-reload.path
 [[ -n $DNS_DIR ]] && systemctl enable --now hpanel-dns-apply.path
+if [[ -n $PGA_SOCK ]]; then
+  install -m 0644 "$REPO_DIR"/install/systemd/hpanel-pgadmin.socket "$REPO_DIR"/install/systemd/hpanel-pgadmin.service /etc/systemd/system/
+  systemctl daemon-reload
+  systemctl enable --now hpanel-pgadmin.socket
+elif [[ -f /etc/systemd/system/hpanel-pgadmin.socket ]]; then
+  systemctl disable --now hpanel-pgadmin.socket hpanel-pgadmin.service 2>/dev/null || true
+fi
 if [[ $SITE_USERS == 1 ]]; then
   systemctl enable --now hpanel-siteusers.path
   systemctl enable hpanel-term.service; systemctl restart hpanel-term.service  # web terminal, new binary on update
@@ -638,6 +679,8 @@ UPD_ARGS=(--hostname "$HOSTNAME_PANEL" --email "$EMAIL" --sftp-port "$SFTP_PORT"
 [[ $WITH_AV == 0 ]] && UPD_ARGS+=(--no-antivirus)
 [[ $WITH_PG == 0 ]] && UPD_ARGS+=(--no-postgres)
 [[ $WITH_DNS == 0 ]] && UPD_ARGS+=(--no-dns)
+[[ $WITH_PMA == 0 ]] && UPD_ARGS+=(--no-phpmyadmin)
+[[ $WITH_PGADMIN == 0 ]] && UPD_ARGS+=(--no-pgadmin)
 [[ $SITE_USERS == 0 ]] && UPD_ARGS+=(--shared-sites-user)
 ( umask 077; printf 'ARGS=(%s)\n' "$(printf '%q ' "${UPD_ARGS[@]}")" > "$ETC/install.args" )
 chown root:root "$ETC/install.args"; chmod 0600 "$ETC/install.args"
@@ -709,13 +752,16 @@ fi
 
 log "Pornire"
 rm -rf /tmp/lshttpd   # recreated by OLS for the new worker user
-systemctl enable lsws
+systemctl enable lsws 2>/dev/null || systemctl enable lshttpd   # lsws is an alias, which some systemd versions refuse
 systemctl restart lsws
 systemctl enable hpanel
 systemctl restart hpanel   # also picks up a new binary when the installer is re-run to update
 systemctl enable hpanel-cron
 systemctl restart hpanel-cron
 sleep 2
+# The panel wrote the OLS config at start. Its own reload request is lost when
+# a daemon-reload (systemctl enable above) runs at the same moment.
+systemctl start hpanel-ols-reload.service || warn "OpenLiteSpeed: vezi journalctl -u hpanel-ols-reload"
 systemctl --no-pager --lines=0 status hpanel || die "hpanel nu a pornit: journalctl -u hpanel"
 
 cat <<DONE
@@ -736,6 +782,8 @@ cat <<DONE
  Site-uri:   $( [[ $SITE_USERS == 1 ]] && echo "/home/<domeniu>, câte un utilizator Linux hp_<slug> pe site" || echo "$SITES_ROOT/<domeniu>, utilizator comun $SITES_USER" )
  DNS local:  $( [[ -n "$DNS_DIR" ]] && echo "BIND (pornește la prima zonă; port 53 deschis doar atunci)" || echo "nu" )
  PostgreSQL: $( [[ -n "$PG_DSN" ]] && echo "da (127.0.0.1:5432, baze per site din panel)" || echo "nu" )
+ phpMyAdmin: $( [[ -n "$PMA_ON" ]] && echo "da (site → Baze de date → phpMyAdmin)" || echo "nu" )
+ pgAdmin:    $( [[ -n "$PGA_SOCK" ]] && echo "da (site → Baze de date → pgAdmin; pornește la cerere)" || echo "nu" )
  Antivirus:  $( [[ -n "$CLAMD_ADDR" ]] && echo "ClamAV (scanează fișierele încărcate din panel și SFTP)" || echo "nu" )
  Webmail:    $( [[ -n "$WM_ROOT" ]] && echo "https://webmail.$HOSTNAME_PANEL (și webmail.<domeniu> pentru site-urile cu alias de panel; DNS A spre server)" || echo "nu" )
  E-mail:     $( [[ $WITH_MAIL == 1 ]] && echo "IMAP 993, POP3 995, SMTP 587/465 la $HOSTNAME_PANEL (activare per site din panel)" || echo "doar SMTP local (--no-mail)" )

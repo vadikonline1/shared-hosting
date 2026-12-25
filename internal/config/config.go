@@ -37,6 +37,13 @@ type Config struct {
 	Mail MailConfig `json:"mail"`
 	// Webmail is Roundcube, run by OLS as its own user. Empty Root = off.
 	Webmail WebmailConfig `json:"webmail"`
+	// PHPMyAdmin and PGAdmin: web tools for the site databases, reached
+	// only through the panel (/dbadmin/). Empty = off.
+	PHPMyAdmin PHPMyAdminConfig `json:"phpmyadmin"`
+	PGAdmin    struct {
+		// Socket of hpanel-pgadmin.socket; only the panel can open it.
+		Socket string `json:"socket"`
+	} `json:"pgadmin"`
 	// Antivirus: ClamAV's clamd (host:port or unix socket). Empty = off.
 	Antivirus struct {
 		Clamd string `json:"clamd"`
@@ -65,6 +72,19 @@ type Config struct {
 	CMS struct {
 		WordPressURL string `json:"wordpress_url"`
 	} `json:"cms"`
+}
+
+// PHPMyAdminConfig describes the phpMyAdmin install made by install.sh.
+type PHPMyAdminConfig struct {
+	Root string `json:"root"` // OLS vhRoot; the code is Root/phpmyadmin
+	Data string `json:"data"` // sessions and temporary files (0700, User)
+	User string `json:"user"` // Unix user its PHP runs as
+	// Listen is the loopback address OLS serves it on. The port is below
+	// 1024, so no site can take it while OLS restarts and read the
+	// passwords the panel sends there.
+	Listen string `json:"listen"`
+	// Secret is sent with every request; phpMyAdmin refuses the others.
+	Secret string `json:"secret"`
 }
 
 // WebmailConfig describes the Roundcube install made by install.sh.

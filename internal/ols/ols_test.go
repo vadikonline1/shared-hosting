@@ -239,3 +239,30 @@ func TestRenderSuspended(t *testing.T) {
 		t.Error("restart does not change the PHP key")
 	}
 }
+
+func TestRenderPhpMyAdmin(t *testing.T) {
+	r := newRenderer(t)
+	if err := r.RenderAll(nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(read(t, filepath.Join(r.ConfDir, "main.conf")), "pma") {
+		t.Fatal("phpMyAdmin rendered when off")
+	}
+	r.PMARoot, r.PMAData, r.PMAUser, r.PMAListen = "/opt/hpanel/phpmyadmin", "/var/lib/hppma", "hppma", "127.0.0.1:887"
+	if err := r.RenderAll(nil); err != nil {
+		t.Fatal(err)
+	}
+	main := read(t, filepath.Join(r.ConfDir, "main.conf"))
+	for _, want := range []string{"listener hpanel_pma {", "address                 127.0.0.1:887", "map                     phpmyadmin *", "extUser                 hppma", "persistConn             0"} {
+		if !strings.Contains(main, want) {
+			t.Errorf("main.conf lacks %q", want)
+		}
+	}
+	if panel := read(t, filepath.Join(r.ConfDir, "vhosts", "hpanel.conf")); !strings.Contains(panel, "context /dbadmin/ {") || !strings.Contains(panel, "websocket /dbadmin/ {") {
+		t.Error("/dbadmin/ needs a proxy context and a websocket")
+	}
+	// Reachable only on loopback.
+	if strings.Count(main, "phpmyadmin *") != 1 {
+		t.Error("phpMyAdmin mapped on a public listener")
+	}
+}

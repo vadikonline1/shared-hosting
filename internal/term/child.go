@@ -20,7 +20,7 @@ import (
 var Hidden = []string{
 	"/root", "/tmp", "/var/tmp", "/dev/shm", "/var/log", "/var/backups",
 	"/etc/hpanel", "/var/lib/hpanel", "/var/lib/hpanel-state", "/srv/hpanel",
-	"/var/lib/hpanel-mail", "/var/vmail", "/var/lib/hpwebmail", "/var/lib/hpapps",
+	"/var/lib/hpanel-mail", "/var/vmail", "/var/lib/hpwebmail", "/var/lib/hppma", "/var/lib/hppgadmin", "/var/lib/hpapps",
 	"/run/hpanel-term", "/usr/local/lsws/conf", "/usr/local/lsws/admin",
 }
 

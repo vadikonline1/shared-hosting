@@ -220,6 +220,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	s.gitData(r, site, data)
 	s.dnsData(site, data)
 	data["PGOn"] = s.Sites.PG != nil
+	data["DBAdmin"] = s.DBAdmin
 	s.render(w, r, "site", site.Domain, data, "", "")
 }
 
@@ -355,6 +356,7 @@ func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
 		back(w, r, fmt.Sprintf("/sites/%d#danger", site.ID), fmt.Errorf("scrie exact %s pentru confirmare", site.Domain), "")
 		return
 	}
+	defer s.DBAdmin.forget()
 	if err := s.Sites.Delete(r.Context(), site.ID); err != nil {
 		back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "")
 		return
@@ -414,6 +416,7 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 	dbID, err := idParam(r, "db")
 	if err == nil {
 		err = s.Sites.DeleteDatabase(r.Context(), site.ID, dbID)
+		s.DBAdmin.forget()
 	}
 	back(w, r, fmt.Sprintf("/sites/%d#db", site.ID), err, "Baza de date a fost ștearsă")
 }

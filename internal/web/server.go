@@ -60,6 +60,8 @@ type Server struct {
 	DNSStatus string
 	// TermSocket is hpanel-term's socket ("" = no web terminal).
 	TermSocket string
+	// DBAdmin serves phpMyAdmin and pgAdmin (nil: neither is installed).
+	DBAdmin *DBAdmin
 	// SysInfo reads the server's resources for the dashboard (the real
 	// /proc and / when nil).
 	SysInfo func() sysinfo.Info
@@ -229,6 +231,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /sites/{id}/files/edit", s.editFile)
 	authed.HandleFunc("GET /sites/{id}/files/download", s.download)
 	authed.HandleFunc("POST /sites/{id}/files/{op}", s.fileOp)
+	mux.HandleFunc(dbAdminPrefix+"{db}/{path...}", s.dbAdmin)
 	mux.Handle("/", s.requireAuth(authed))
 
 	return securityHeaders(mux), nil
