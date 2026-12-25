@@ -9,6 +9,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Panel pe 443 la hostname-ul principal și la `panel.` / `admin.<domeniu>` pentru fiecare site
 - [x] Site-uri PHP (versiunea implicită a serverului) și HTML static
 - [x] SSL Let's Encrypt per site și pentru panel, reînnoire automată
+- [x] ZeroSSL ca autoritate de rezervă, emitere automată când DNS-ul e corect (Setări → SSL)
 - [x] Baze MariaDB + utilizator per site
 - [x] File manager: listare, încărcare, descărcare, editare, redenumire, ștergere, chmod, director/fișier nou
 - [x] Verificat cu OpenLiteSpeed real (stiva locală `deploy/dev`)

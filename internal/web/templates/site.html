@@ -27,11 +27,20 @@
     </div>
     <div>
       <div class="card">
-        <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#lock"/></svg>SSL</h2>{{if $s.SSL}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</div>
-        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if $s.CFZone}}Validare prin DNS Cloudflare.{{else}}Toate gazdele site-ului trebuie să aibă DNS spre acest server.{{end}}</span></p>
+        <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#lock"/></svg>SSL</h2>{{if and $s.SSL .Data.Cert.Low}}<span class="badge err">expiră în {{.Data.Cert.Days}} zile</span>{{else if $s.SSL}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</div>
+        {{with .Data.Cert}}
+        {{if .Info}}<dl class="kv">
+          <dt>Emis de</dt><dd>{{.Info.Issuer}}</dd>
+          <dt>Expiră</dt><dd>{{.Info.NotAfter.Format "2006-01-02"}} <span class="mute">({{.Days}} zile, se reînnoiește singur)</span></dd>
+          <dt>Acoperă</dt><dd class="wrap-any">{{range $i, $h := .Info.Hosts}}{{if $i}}, {{end}}{{$h}}{{end}}</dd>
+          {{if .Missing}}<dt>Neacoperite</dt><dd class="wrap-any">{{range $i, $h := .Missing}}{{if $i}}, {{end}}{{$h}}{{end}}</dd>{{end}}
+        </dl>{{end}}
+        {{if .State.Error}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div class="wrap-any">Ultima încercare a eșuat: {{.State.Error}}</div></div>{{end}}
+        {{end}}
+        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if $s.CFZone}}Validare prin DNS Cloudflare.{{else}}Domeniul trebuie să aibă DNS spre acest server; numele fără DNS (www, panel) sunt lăsate deoparte.{{if and .Data.SSLAuto (not $s.SSL)}} Certificatul se emite singur, în cel mult o oră după ce DNS-ul e corect.{{end}}{{end}}</span></p>
         <form method="post" action="/sites/{{$s.ID}}/ssl">
           <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <button class="{{if $s.SSL}}ghost{{end}}"><svg><use href="/static/icons.svg#refresh"/></svg>{{if $s.SSL}}Reemite{{else}}Emite{{end}} Let's Encrypt</button>
+          <button class="{{if $s.SSL}}ghost{{end}}"><svg><use href="/static/icons.svg#refresh"/></svg>{{if $s.SSL}}Reemite{{else}}Emite{{end}} certificatul</button>
         </form>
         {{if and .Admin $s.CFZone}}<hr class="divider">
         <div class="row"><span class="small grow">Subdomenii wildcard <code>*.{{$s.Domain}}</code>{{if $s.Wildcard}} <span class="badge on">active</span>{{end}}</span>
