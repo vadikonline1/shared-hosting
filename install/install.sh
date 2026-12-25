@@ -756,6 +756,12 @@ if [[ -f "$ETC/firewall.json" ]]; then
 fi
 
 log "Pornire"
+# Stop OLS before its directory goes: the PID file is in there, and without it
+# an instance that was reloaded since its start would stay and hold the ports.
+systemctl stop lsws 2>/dev/null || true
+for _ in $(seq 1 10); do pgrep -x litespeed >/dev/null || break; sleep 1; done
+pkill -x litespeed 2>/dev/null && sleep 1 || true
+pkill -KILL -x litespeed 2>/dev/null || true
 rm -rf /tmp/lshttpd   # recreated by OLS for the new worker user
 systemctl enable lsws 2>/dev/null || systemctl enable lshttpd   # lsws is an alias, which some systemd versions refuse
 systemctl restart lsws
