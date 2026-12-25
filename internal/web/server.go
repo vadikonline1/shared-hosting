@@ -22,6 +22,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/captcha"
 	"github.com/vadikonline1/shared-hosting/internal/notify"
+	"github.com/vadikonline1/shared-hosting/internal/osupdate"
 	"github.com/vadikonline1/shared-hosting/internal/shield"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
@@ -50,6 +51,9 @@ type Server struct {
 	// UpdateStatus is the file install/update.sh writes; UpdateTrigger the
 	// file hpanel-update.path watches. Empty: the updates card is hidden.
 	UpdateStatus, UpdateTrigger string
+	// OS are the files of the system updates. The card is hidden until root
+	// has reported once (the dev stack has no such unit).
+	OS osupdate.Paths
 	// Firewall: Base is root's file (public ports); Rules the file the panel
 	// writes and Trigger the one hpanel-firewall-apply.path watches; Status
 	// root's result. Empty FirewallRules: the firewall page is hidden.
@@ -208,6 +212,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /settings", adminOnly(s.settingsPage))
 	authed.HandleFunc("POST /settings", adminOnly(s.saveSettings))
 	authed.HandleFunc("POST /settings/update", adminOnly(s.checkUpdate))
+	authed.HandleFunc("POST /settings/system", adminOnly(s.saveSystem))
+	authed.HandleFunc("POST /settings/system/{op}", adminOnly(s.systemOp))
 	authed.HandleFunc("GET /firewall", adminOnly(s.firewallPage))
 	authed.HandleFunc("GET /services", adminOnly(s.servicesPage))
 	authed.HandleFunc("GET /quarantine", adminOnly(s.quarantinePage))

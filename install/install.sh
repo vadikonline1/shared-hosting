@@ -164,6 +164,8 @@ MAIL_DIR=/var/lib/hpanel-mail
 VMAIL_DIR=/var/vmail
 
 # ---------------------------------------------------------------- packages
+# needrestart would restart services (this update among them) after each apt run.
+export NEEDRESTART_SUSPEND=1
 pkg_install() {
   if [[ $FAMILY == debian ]]; then
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@"
@@ -188,7 +190,9 @@ if [[ $FAMILY == debian ]]; then
 else
   pkg_install dnf-plugins-core epel-release
   dnf config-manager --set-enabled crb 2>/dev/null || true
-  pkg_install curl wget ca-certificates openssl git socat cronie nftables acl mariadb-server tar \
+  # Rocky 9 images come with curl-minimal, which conflicts with curl.
+  command -v curl >/dev/null || pkg_install curl
+  pkg_install wget ca-certificates openssl git socat cronie nftables acl mariadb-server tar \
     shadow-utils policycoreutils-python-utils restic rclone
   CRON_SVC=crond
 fi
@@ -606,7 +610,7 @@ chown root:"$PANEL_USER" "$ETC/hpanel.env"; chmod 0640 "$ETC/hpanel.env"
 # the mail ports. SSH, SFTP and any other port: only from the IPs allowed in
 # the panel (Firewall), applied by root through hpanel-firewall-apply.path.
 log "Firewall"
-SSH_P="${SSH_PORT:-$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | head -1)}"
+SSH_P="${SSH_PORT:-$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | head -1 || true)}"   # fails without /run/sshd (Ubuntu's ssh.socket)
 SSH_P="${SSH_P:-22}"
 PUBLIC_TCP="80,443${MAIL_PORTS:+,$MAIL_PORTS}${OPEN_PORTS:+,$OPEN_PORTS}"
 FW_PORTS="$PUBLIC_TCP (public), $SSH_P+$SFTP_PORT doar IP-uri permise"
@@ -751,6 +755,21 @@ else
   echo "dezactivată"
 fi
 
+# ------------------------------------------------- security updates (system)
+log "Actualizări de securitate ale sistemului"
+if [[ $FAMILY == debian ]]; then
+  pkg_install unattended-upgrades needrestart
+  install -m 0644 "$REPO_DIR"/install/osupdate/99hpanel-os-update /etc/apt/apt.conf.d/99hpanel-os-update
+fi
+# Emptied by nobody: root only compares it with the last request it handled.
+[[ -f "$DATA_DIR/run/os-update-request" ]] || install -o "$PANEL_USER" -g "$PANEL_USER" -m 0640 /dev/null "$DATA_DIR/run/os-update-request"
+install -m 0644 "$REPO_DIR"/install/systemd/hpanel-os-update.service "$REPO_DIR"/install/systemd/hpanel-os-update.timer \
+  "$REPO_DIR"/install/systemd/hpanel-os-update.path /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now hpanel-os-update.timer hpanel-os-update.path
+systemctl start --no-block hpanel-os-update.service   # first report, so the panel shows the card
+echo "noaptea; ora și repornirea se aleg în panel → Setări → Sistem"
+
 # SELinux (Rocky/RHEL): OLS and the panel run unconfined; site files only
 # need the default home/var labels. Allow OLS to reach app upstreams.
 if command -v getenforce >/dev/null && [[ "$(getenforce)" != Disabled ]]; then
@@ -822,6 +841,7 @@ cat <<DONE
  Protecție:  $( [[ $FIREWALL != none ]] && echo "atacurile și scanările sunt blocate automat (panel → Protecție)" || echo "nu (cere firewall)" )
  SFTP:       port $SFTP_PORT (conturi create din panel, per site)
  Actualizare: $( [[ $AUTO_UPDATE == 1 ]] && echo "automată din main, la fiecare oră (log: /var/log/hpanel-update.log)" || echo "dezactivată (--no-auto-update)" )
+ Sistem:     actualizările de securitate se instalează noaptea (panel → Setări → Sistem, log: /var/log/hpanel-os-update.log)
  Antispam:   $( [[ $WITH_MAIL == 1 && ${ANTISPAM:-0} == 1 ]] && echo "rspamd (respinge la scor 15, marchează X-Spam-Flag de la 6)" || echo "nu" )
  Site-uri:   $( [[ $SITE_USERS == 1 ]] && echo "/home/<domeniu>, câte un utilizator Linux hp_<slug> pe site" || echo "$SITES_ROOT/<domeniu>, utilizator comun $SITES_USER" )
  DNS local:  $( [[ -n "$DNS_DIR" ]] && echo "BIND (pornește la prima zonă; port 53 deschis doar atunci)" || echo "nu" )

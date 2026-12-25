@@ -18,6 +18,8 @@
 //	                          nftables table (base + rules written by the panel)
 //	hpanel shield-daemon      root, from hpanel-shield.service only: keep the
 //	                          nftables table of blocked addresses up to date
+//	hpanel os-update          root, from hpanel-os-update.service only: security
+//	                          updates of the operating system
 //	hpanel service-apply      root, from hpanel-services.service only: run the
 //	                          start/stop/restart requests of the panel (fixed allowlist)
 package main
@@ -60,6 +62,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/monitor"
 	"github.com/vadikonline1/shared-hosting/internal/notify"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
+	"github.com/vadikonline1/shared-hosting/internal/osupdate"
 	"github.com/vadikonline1/shared-hosting/internal/outmail"
 	"github.com/vadikonline1/shared-hosting/internal/pyapp"
 	"github.com/vadikonline1/shared-hosting/internal/sftpd"
@@ -103,6 +106,12 @@ func main() {
 		if err := services.Apply("/var/lib/hpanel/run/services", filepath.Join(stateDir, "services.json"), "systemctl"); err != nil {
 			log.Fatal(err)
 		}
+		return
+	}
+	if flag.Arg(0) == "os-update" {
+		// Root, from hpanel-os-update.service only: runs apt or dnf when
+		// the nightly run is due or the panel asked for it.
+		osUpdate()
 		return
 	}
 	if flag.Arg(0) == "dns-apply" {
@@ -217,14 +226,24 @@ func olsPrepare(path, user, include string) {
 	if path == "" || user == "" || include == "" {
 		log.Fatal("folosire: hpanel ols-prepare <httpd_config.conf> <utilizator site-uri> <cale include>")
 	}
+	must(prepareOLS(path, user, include))
+}
+
+func prepareOLS(path, user, include string) error {
 	b, err := os.ReadFile(path)
-	must(err)
+	if err != nil {
+		return err
+	}
 	fi, err := os.Stat(path)
-	must(err)
+	if err != nil {
+		return err
+	}
 	out := ols.PrepareServerConfig(string(b), user, include)
 	tmp := path + ".hpanel-tmp"
-	must(os.WriteFile(tmp, []byte(out), fi.Mode().Perm()))
-	must(os.Rename(tmp, path))
+	if err := os.WriteFile(tmp, []byte(out), fi.Mode().Perm()); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func cronDaemon(args []string) {
@@ -446,10 +465,16 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		Services: func(ctx context.Context) map[string]string {
 			return monitor.SystemdStates(ctx, monitor.DefaultServices)
 		},
-		Update:      func() map[string]string { return firewall.ReadStatus(filepath.Join(stateDir, "update-status")) },
-		Notify:      m.Notify,
-		Seen:        func() string { return m.Store.Setting("notify_update_seen") },
-		MarkSeen:    func(v string) { _ = m.Store.SetSetting("notify_update_seen", v) },
+		Update:   func() map[string]string { return firewall.ReadStatus(filepath.Join(stateDir, "update-status")) },
+		Notify:   m.Notify,
+		Seen:     func() string { return m.Store.Setting("notify_update_seen") },
+		MarkSeen: func(v string) { _ = m.Store.SetSetting("notify_update_seen", v) },
+		System: func() (string, string, string) {
+			st, _ := osPaths(cfg).ReadState()
+			return st.Notice()
+		},
+		SystemSeen:  func() string { return m.Store.Setting("notify_os_seen") },
+		SystemMark:  func(v string) { _ = m.Store.SetSetting("notify_os_seen", v) },
 		SummaryHour: 9,
 		DailyOn:     func() bool { return m.Store.Setting(web.SettingNotifyDaily) != "off" },
 	}
@@ -509,6 +534,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		Auth: au, Sites: m, Store: m.Store, Mailer: &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From},
 		PanelHost: cfg.Hostname, PHP: cfg.PHP.Version, Secure: true, SFTPListen: cfg.SFTP.Listen,
 		UpdateStatus:    filepath.Join(stateDir, "update-status"),
+		OS:              osPaths(cfg),
 		UpdateTrigger:   filepath.Join(cfg.DataDir, "run", "update-trigger"),
 		FirewallBase:    filepath.Join(filepath.Dir(cfgPath), "firewall.json"),
 		FirewallRules:   filepath.Join(cfg.DataDir, "run", "firewall-rules.json"),
@@ -624,6 +650,33 @@ func dnsApply() {
 }
 
 func shieldPaths(cfg *config.Config) shield.Paths { return shield.NewPaths(cfg.DataDir, stateDir) }
+
+func osPaths(cfg *config.Config) osupdate.Paths { return osupdate.NewPaths(cfg.DataDir, stateDir) }
+
+// osUpdate is the root half of the system updates.
+func osUpdate() {
+	if os.Geteuid() != 0 {
+		log.Fatal("os-update rulează doar ca root (hpanel-os-update.service)")
+	}
+	const logPath = "/var/log/hpanel-os-update.log"
+	if fi, err := os.Stat(logPath); err == nil && fi.Size() > 5<<20 {
+		_ = os.Rename(logPath, logPath+".1")
+	}
+	out, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640)
+	must(err)
+	defer out.Close()
+	_, err = exec.LookPath("apt-get")
+	a := &osupdate.Applier{
+		Paths: osupdate.NewPaths("/var/lib/hpanel", stateDir), Gid: groupID("hpanel"), Debian: err == nil,
+		Watch:    append([]string{"hpanel", "ssh", "sshd"}, monitor.DefaultServices...),
+		LockPath: "/run/hpanel-update.lock", Log: out, Settle: 5 * time.Second,
+		Cache: "/var/cache/hpanel",
+		PrepareWeb: func() error {
+			return prepareOLS("/usr/local/lsws/conf/httpd_config.conf", "hpsites", "/var/lib/hpanel/ols/main.conf")
+		},
+	}
+	must(a.Tick())
+}
 
 // shieldDaemon is the root half of the attack protection.
 func shieldDaemon() {

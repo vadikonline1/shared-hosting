@@ -259,6 +259,7 @@ label{font-size:.8125rem;font-weight:500;color:var(--text-2)}
 .row{display:flex;gap:var(--sp-2);flex-wrap:wrap;align-items:center}
 .row > label:not(.check){display:flex;flex-direction:column;gap:6px}
 .form-actions{display:flex;gap:var(--sp-2);flex-wrap:wrap;align-items:center}
+.sys-actions{margin:var(--sp-4) 0}
 .input-group{display:flex;align-items:stretch}
 .input-group > *{border-radius:0}
 .input-group > :first-child{border-radius:var(--r) 0 0 var(--r)}
