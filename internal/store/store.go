@@ -278,6 +278,22 @@ CREATE TABLE IF NOT EXISTS mail_quarantine (
   released_by TEXT NOT NULL DEFAULT '',
   release_note TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS malware_scans (
+  scan_id TEXT PRIMARY KEY,
+  seen_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS malware_hits (
+  id INTEGER PRIMARY KEY,
+  scan_id TEXT NOT NULL,
+  site_id INTEGER NOT NULL DEFAULT 0,   -- 0 = not inside a site
+  file TEXT NOT NULL,
+  signature TEXT NOT NULL,
+  quarantine_path TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,                 -- quarantined, found, restored, deleted
+  found_at INTEGER NOT NULL,
+  handled_by TEXT NOT NULL DEFAULT '',
+  handled_at INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS ip_bans (
   ip TEXT PRIMARY KEY,
   until INTEGER NOT NULL,      -- unix time; 0 = permanent

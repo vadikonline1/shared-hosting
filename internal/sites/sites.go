@@ -27,6 +27,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
 	"github.com/vadikonline1/shared-hosting/internal/dnszone"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
+	"github.com/vadikonline1/shared-hosting/internal/malware"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/outmail"
 	"github.com/vadikonline1/shared-hosting/internal/siteusers"
@@ -111,6 +112,9 @@ type Manager struct {
 	// (through root's hpanel-siteusers unit); nil = all sites share the
 	// sites user (hpsites).
 	SiteUsers *siteusers.Client
+
+	// Malware talks to Linux Malware Detect (root); nil or not installed = off.
+	Malware *malware.Client
 
 	// OutQueue reads and changes Exim's queue (mail held for quarantined
 	// sites); nil when the mail server isn't installed.

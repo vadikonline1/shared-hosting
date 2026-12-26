@@ -372,6 +372,9 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - `tmp/` se golește automat: fișierele mai vechi de 72 de ore se șterg din oră în oră.
 - Antivirus: ClamAV (open source), daemonul `clamd` doar pe 127.0.0.1:3310, cu prioritate minimă (Nice 19, IO idle, CPUWeight 10) și 2 fire. Fiecare fișier urcat din panel e scanat înainte să ajungă la destinație; dacă clamd nu răspunde, încărcarea e refuzată. Fișierele urcate prin SFTP sunt scanate la închidere, iar cele infectate se șterg. Orice detecție trimite notificare (e-mail/Telegram).
 - Se instalează doar pe servere cu cel puțin ~2 GB RAM (semnăturile ocupă ~1 GB); `--no-antivirus` îl sare.
+- **Linux Malware Detect** (LMD, `maldet`, GPL) se instalează lângă ClamAV, și pe serverele mici (`install/antivirus/setup-maldet.sh`, din rfxn.com sau, de rezervă, versiunea fixată de pe GitHub; apoi se actualizează singur). Cele două sunt legate în ambele sensuri: LMD își copiază semnăturile (`rfxn.*`, shell-uri PHP, mailere, defacement-uri) în baza ClamAV, deci scanările clamd ale panelului (încărcări, SFTP, carantina de e-mail) le găsesc și pe ele; iar LMD scanează site-urile cu motorul ClamAV (`clamdscan --fdpass`) plus motorul lui.
+- Scanările rulează ca root din `hpanel-malware-scan.timer`: din oră în oră fișierele schimbate în ultima zi, o dată pe săptămână toate, cu Nice 19 și I/O idle, fără daemon inotify (RAM puțin). Fișierele găsite sunt mutate în carantina LMD (`/usr/local/maldetect/quarantine`, fără „curățare”). Root scrie rapoartele JSON în `/var/lib/hpanel-state/malware`; panelul le citește în fiecare minut, le leagă de site și trimite notificare.
+- Pagina **Antivirus** (admin): starea ClamAV și LMD, „Scanează acum” (tot sau un site), detecțiile cu restaurare (opțional „fals pozitiv”, adăugat ancorat în `ignore_paths`) sau ștergere definitivă, ultimele scanări. Cererile panelului trec prin `/var/lib/hpanel/run/malware` → `hpanel-malware.path` → `hpanel malware-apply` (root), care validează din nou fiecare cale. Pagina site-ului arată detecțiile deschise și are buton de scanare; carantina de e-mail pornește și o scanare LMD completă a site-ului.
 
 ## Fișiere secrete: `private_html/`
 
@@ -422,6 +425,7 @@ internal/ssl           acme.sh
 internal/files         file manager prin os.Root (nu poate ieși din directorul site-ului)
 internal/notify        e-mail prin Exim local
 internal/mail          fișierele citite de Exim/Dovecot, DKIM, SHA512-CRYPT
+internal/malware       Linux Malware Detect: cereri, rapoarte, partea root (malware-apply / malware-scan)
 internal/outmail       limitele de trimitere ale site-urilor (outsites) și coada Exim pentru carantină
 internal/osupdate      actualizările de securitate ale sistemului (jumătatea root și fișierele comune)
 internal/web           handlere HTTP + șabloane

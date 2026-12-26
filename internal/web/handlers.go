@@ -236,6 +236,8 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	s.pythonData(site, data)
 	s.mailData(site, data)
 	s.outmailData(site, data)
+	data["MalwareOn"] = s.Sites.MalwareOn()
+	data["MalwareOpen"] = s.Store.OpenMalwareCount(site.ID)
 	s.gitData(r, site, data)
 	s.dnsData(site, data)
 	s.secretsData(site, data)

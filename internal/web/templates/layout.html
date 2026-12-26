@@ -28,6 +28,7 @@
       <a href="/backups" {{if hasPrefix .Path "/backups"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#archive"/></svg>Backup</a>
       {{if .Firewall}}<a href="/firewall" {{if hasPrefix .Path "/firewall"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#lock"/></svg>Firewall</a>
       <a href="/shield" {{if hasPrefix .Path "/shield"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#shield"/></svg>Protecție</a>{{end}}
+      <a href="/malware" {{if hasPrefix .Path "/malware"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#shield"/></svg>Antivirus{{if .Malware}}<span class="nav-count">{{.Malware}}</span>{{end}}</a>
       <a href="/quarantine" {{if hasPrefix .Path "/quarantine"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Carantină e-mail{{if .Quarantined}}<span class="nav-count">{{.Quarantined}}</span>{{end}}</a>
       <a href="/services" {{if hasPrefix .Path "/services"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#activity"/></svg>Servicii</a>
       <a href="/users" {{if hasPrefix .Path "/users"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#users"/></svg>Utilizatori</a>

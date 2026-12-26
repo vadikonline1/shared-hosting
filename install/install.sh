@@ -14,7 +14,8 @@
 #        [--php-extra 8.3,8.4]   (other PHP versions, selectable per site) [--no-antispam]
 #        [--no-webmail]          (Roundcube at webmail.<hostname>, needs the mail server)
 #        [--no-pull]             (do not fetch the latest main before installing)
-#        [--no-antivirus]        (ClamAV for uploads; skipped anyway below 2 GB RAM)
+#        [--no-antivirus]        (ClamAV for uploads, skipped anyway below 2 GB RAM,
+#                                 and Linux Malware Detect for the sites)
 #        [--no-postgres]         (PostgreSQL databases for sites, besides MariaDB)
 #        [--no-phpmyadmin] [--no-pgadmin]  (database tools, opened from the panel)
 #        [--python 3.14,3.13]    (Python versions for sites, the newest is the default;
@@ -492,6 +493,7 @@ fi
 
 # --------------------------------------------------------------- antivirus
 CLAMD_ADDR=""
+MALDET=0
 if [[ $WITH_AV == 1 ]]; then
   MEM_MB="$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo)"
   if (( MEM_MB < 1900 )); then
@@ -501,6 +503,11 @@ if [[ $WITH_AV == 1 ]]; then
     if FAMILY="$FAMILY" bash "$REPO_DIR/install/antivirus/setup-clamav.sh"; then CLAMD_ADDR="127.0.0.1:3310"
     else warn "ClamAV nu a putut fi instalat: încărcările nu sunt scanate"; fi
   fi
+  # LMD after ClamAV: it links its signatures into ClamAV's database. It
+  # needs little RAM, so it is installed on small servers too.
+  log "Antivirus: Linux Malware Detect pentru fișierele site-urilor"
+  if FAMILY="$FAMILY" PANEL_USER="$PANEL_USER" bash "$REPO_DIR/install/antivirus/setup-maldet.sh"; then MALDET=1
+  else warn "Linux Malware Detect nu a putut fi instalat: site-urile nu sunt scanate periodic"; fi
 fi
 
 # --------------------------------------------------------------- postgresql
@@ -685,6 +692,17 @@ fi
 # Service requests from the panel (Servicii page): written by the panel,
 # read and emptied by root (hpanel-services.service).
 install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$DATA_DIR/run/services"
+# Antivirus requests (scan now, restore/delete from LMD's quarantine) and the
+# hourly scan, both run by root (hpanel malware-apply / malware-scan).
+if [[ $MALDET == 1 ]]; then
+  install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$DATA_DIR/run/malware"
+  install -m 0644 "$REPO_DIR"/install/systemd/hpanel-malware.path "$REPO_DIR"/install/systemd/hpanel-malware.service \
+    "$REPO_DIR"/install/systemd/hpanel-malware-scan.service "$REPO_DIR"/install/systemd/hpanel-malware-scan.timer /etc/systemd/system/
+  systemctl daemon-reload
+  systemctl enable --now hpanel-malware.path hpanel-malware-scan.timer
+elif [[ -f /etc/systemd/system/hpanel-malware.path ]]; then
+  systemctl disable --now hpanel-malware.path hpanel-malware-scan.timer 2>/dev/null || true
+fi
 [[ $WITH_DOCKER == 1 ]] && install -m 0644 "$REPO_DIR"/install/systemd/hpapps-docker.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now hpanel-ols-reload.path
@@ -869,7 +887,7 @@ cat <<DONE
  PostgreSQL: $( [[ -n "$PG_DSN" ]] && echo "da (127.0.0.1:5432, baze per site din panel)" || echo "nu" )
  phpMyAdmin: $( [[ -n "$PMA_ON" ]] && echo "da (site → Baze de date → phpMyAdmin)" || echo "nu" )
  pgAdmin:    $( [[ -n "$PGA_SOCK" ]] && echo "da (site → Baze de date → pgAdmin; pornește la cerere)" || echo "nu" )
- Antivirus:  $( [[ -n "$CLAMD_ADDR" ]] && echo "ClamAV (scanează fișierele încărcate din panel și SFTP)" || echo "nu" )
+ Antivirus:  $( [[ -n "$CLAMD_ADDR" ]] && echo "ClamAV (scanează fișierele încărcate din panel și SFTP)" || echo "fără ClamAV" )$( [[ $MALDET == 1 ]] && echo " + Linux Malware Detect (site-urile, din oră în oră)" )
  Webmail:    $( [[ -n "$WM_ROOT" ]] && echo "https://webmail.$HOSTNAME_PANEL (și webmail.<domeniu> pentru site-urile cu alias de panel; DNS A spre server)" || echo "nu" )
  E-mail:     $( [[ $WITH_MAIL == 1 ]] && echo "IMAP 993, POP3 995, SMTP 587/465 la $HOSTNAME_PANEL (activare per site din panel)" || echo "doar SMTP local (--no-mail)" )
              Setează PTR (reverse DNS) pentru IP-ul serverului la $HOSTNAME_PANEL.
