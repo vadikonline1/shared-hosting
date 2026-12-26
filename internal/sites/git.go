@@ -37,9 +37,12 @@ var gitLocks sync.Map // site id -> *sync.Mutex
 // unless the user changes it.
 const PythonGitKeep = ".env media staticfiles db.sqlite3"
 
+// RustGitKeep is the same for a Rust site.
+const RustGitKeep = ".env media data"
+
 // GitTargets are the directories a site kind can deploy into.
 func GitTargets(site *store.Site) []string {
-	if site.IsApp() || site.IsPython() {
+	if site.IsApp() || site.IsNative() {
 		return []string{"app"}
 	}
 	return []string{"public_html"}
@@ -226,8 +229,8 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 		if err := m.Deploy(ctx, site.ID); err != nil {
 			return "", "", fmt.Errorf("fișierele sunt aduse, dar build-ul a eșuat: %w", err)
 		}
-	} else if site.IsPython() {
-		// New requirements too, then a restart.
+	} else if site.IsNative() {
+		// New requirements (a new build) too, then a restart.
 		if err := m.Store.BumpPythonSetup(site.ID); err != nil {
 			return "", "", err
 		}

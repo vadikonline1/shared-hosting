@@ -79,7 +79,7 @@ type Manager struct {
 	// stops them when unused; nil without systemd.
 	Services *services.Controller
 
-	// Python runs the Python sites; nil disables them.
+	// Python runs the Python and Rust sites; nil disables them.
 	Python *Python
 
 	// WordPress installs the "CMS" sites; nil disables them. PHPDBHost is
@@ -136,7 +136,7 @@ func (m *Manager) upstream(s *store.Site) string {
 	switch {
 	case s.Kind == "proxy":
 		return s.Upstream
-	case s.IsPython():
+	case s.IsNative():
 		return "127.0.0.1:" + strconv.Itoa(s.HostPort)
 	case s.IsApp() && m.AppsNetwork != "":
 		return "127.0.0.1:" + strconv.Itoa(s.ContainerPort)
@@ -258,7 +258,7 @@ func (m *Manager) Apply() error {
 		return err
 	}
 	if err := m.writePython(all, py); err != nil {
-		return fmt.Errorf("aplicațiile Python: %w", err)
+		return fmt.Errorf("aplicațiile Python și Rust: %w", err)
 	}
 	var list []ols.Site
 	for _, s := range all {
@@ -289,7 +289,7 @@ const welcome = `<!doctype html>
 // CreateOpts is everything the "new site" form can set.
 type CreateOpts struct {
 	Domain     string
-	Kind       string // php, static, proxy, node, docker, python
+	Kind       string // php, static, proxy, node, docker, python, rust
 	PanelAlias bool
 
 	Upstream      string // proxy
@@ -303,7 +303,7 @@ type CreateOpts struct {
 	Cloudflare bool
 	CFProxied  bool
 
-	Python PythonOpts // python
+	Python PythonOpts // python, rust
 
 	// From Git: the repository is deployed into app/ and, for Docker, built
 	// (compose file or Dockerfile).
@@ -318,7 +318,7 @@ type CreateOpts struct {
 	CMSAdmin cms.Admin
 }
 
-var kinds = map[string]bool{"php": true, "static": true, "proxy": true, "node": true, "docker": true, "python": true}
+var kinds = map[string]bool{"php": true, "static": true, "proxy": true, "node": true, "docker": true, "python": true, "rust": true}
 
 func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error) {
 	d, err := validate.Domain(o.Domain)
@@ -350,8 +350,8 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 	}
 	var gitOpts *GitOpts
 	if o.AppSource == "git" {
-		if o.Kind != "docker" && o.Kind != "python" {
-			return nil, errors.New("sursa Git la creare e pentru site-urile Docker și Python")
+		if o.Kind != "docker" && o.Kind != "python" && o.Kind != "rust" {
+			return nil, errors.New("sursa Git la creare e pentru site-urile Docker, Python și Rust")
 		}
 		if m.Git == nil {
 			return nil, errors.New("git nu e instalat pe server")
@@ -359,6 +359,9 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 		gitOpts = &GitOpts{URL: o.GitURL, Mode: "branch", Branch: o.GitBranch, Token: o.GitToken, Target: "app", Keep: ".env data"}
 		if o.Kind == "python" {
 			gitOpts.Keep, o.Python.Sample = PythonGitKeep, ""
+		}
+		if o.Kind == "rust" {
+			gitOpts.Keep, o.Python.Sample = RustGitKeep, ""
 		}
 		r := gitsync.Repo{URL: gitOpts.URL, Mode: "branch", Branch: gitOpts.Branch, Token: gitOpts.Token}
 		if err := r.Validate(); err != nil {
@@ -379,7 +382,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 	}
 	site.Slug = slug
 	var py store.SitePython
-	if o.Kind == "python" {
+	if site.IsNative() {
 		if err := samplePython(&o.Python); err != nil {
 			return nil, err
 		}
@@ -400,7 +403,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 		}
 	}
 	err = m.makeDirs(site)
-	if err == nil && site.IsPython() {
+	if err == nil && site.IsNative() {
 		err = writePythonSample(filepath.Join(root, "app"), o.Python.Sample)
 	}
 	if err != nil {
@@ -409,7 +412,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 	}
 
 	m.mu.Lock()
-	if site.IsApp() || site.IsPython() {
+	if site.IsApp() || site.IsNative() {
 		if site.HostPort, err = m.freePort(); err != nil {
 			m.mu.Unlock()
 			m.removeRoot(site)
@@ -420,7 +423,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 		}
 	}
 	err = m.Store.CreateSite(site)
-	if err == nil && site.IsPython() {
+	if err == nil && site.IsNative() {
 		py.SiteID = site.ID
 		if err = m.Store.SaveSitePython(&py); err != nil {
 			_ = m.Store.DeleteSite(site.ID)
@@ -445,9 +448,9 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 				defer cancel()
 				if _, err := m.DeployGit(ctx, site.ID); err != nil {
 					log.Printf("git %s: %v", site.Domain, err)
-				} else if site.IsPython() {
+				} else if site.IsNative() {
 					if err := m.PythonAction(site.ID, "start"); err != nil {
-						log.Printf("python %s: %v", site.Domain, err)
+						log.Printf("aplicație %s: %v", site.Domain, err)
 					}
 				}
 			}()
@@ -479,7 +482,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 func (m *Manager) makeDirs(site *store.Site) error {
 	root := m.OLS.SiteRoot(site.Domain)
 	dirs := []string{root, filepath.Join(root, "public_html"), filepath.Join(root, "logs"), filepath.Join(root, "tmp"), filepath.Join(root, "backup")}
-	if site.Kind == "node" || site.IsPython() || site.AppSource == "git" {
+	if site.Kind == "node" || site.IsNative() || site.AppSource == "git" {
 		dirs = append(dirs, filepath.Join(root, "app"))
 	}
 	if site.Kind == "docker" && site.MountPath != "" {
@@ -601,7 +604,7 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	if err := m.Apply(); err != nil {
 		return err
 	}
-	if site.IsPython() && m.Python != nil {
+	if site.IsNative() && m.Python != nil {
 		m.waitPythonGone(ctx, site.Domain)
 	}
 	// The domain passed validation when it was stored, so root is a direct
@@ -736,7 +739,7 @@ func (m *Manager) ServiceNeeds() map[string]bool {
 }
 
 // Restart starts a site's processes again: a fresh lsphp for PHP sites, the
-// application for Python sites, a
+// application for Python and Rust sites, a
 // container restart for apps, a graceful OLS reload for the rest.
 func (m *Manager) Restart(ctx context.Context, id int64) error {
 	site, err := m.Store.Site(id)
@@ -755,7 +758,7 @@ func (m *Manager) Restart(ctx context.Context, id int64) error {
 			return err
 		}
 	}
-	if site.Kind == "php" || site.IsPython() {
+	if site.Kind == "php" || site.IsNative() {
 		if err := m.Store.BumpSiteRestart(id); err != nil {
 			return err
 		}

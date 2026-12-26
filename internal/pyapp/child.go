@@ -29,6 +29,7 @@ const (
 	msgInstall = "install"
 	msgStart   = "start"
 	msgError   = "error "
+	msgWarn    = "warn " // it can run, but not as asked (an older build)
 )
 
 const maxInstall = 20 * time.Minute
@@ -37,6 +38,8 @@ const maxInstall = 20 * time.Minute
 type request struct {
 	App  App    `json:"app"`
 	Home string `json:"home"`
+	// Build: only compile the program (Rust), do not start it.
+	Build bool `json:"build,omitempty"`
 }
 
 // marker records what the environment was last installed for.
@@ -74,6 +77,9 @@ func ExecMain() error {
 	if err := os.Chdir(c.dir); err != nil {
 		return fail(fmt.Errorf("lipsește directorul app/: %w", err))
 	}
+	if c.app.Lang == LangRust {
+		return c.rustMain(r.Build, ctl, fail)
+	}
 	mode, target := c.app.Mode, c.app.Target
 	if mode != ModeCommand && target == "" {
 		if mode, target = Detect(c.dir, c.app.Mode); target == "" {
@@ -89,12 +95,17 @@ func ExecMain() error {
 		}
 	}
 	argv := c.argv(mode, target)
-	fmt.Printf("hpanel: [%s] pornesc (Python %s): %s\n", time.Now().Format(time.RFC3339), c.app.Python, strings.Join(argv, " "))
+	return c.start(ctl, "Python "+c.app.Python, argv, mode != ModeCommand)
+}
+
+// start becomes the application once the daemon has let go of the port.
+func (c *child) start(ctl *os.File, what string, argv []string, passSocket bool) error {
+	fmt.Printf("hpanel: [%s] pornesc (%s): %s\n", time.Now().Format(time.RFC3339), what, strings.Join(argv, " "))
 	fmt.Fprintln(ctl, msgStart)
 	if _, err := bufio.NewReader(ctl).ReadString('\n'); err != nil {
 		return fmt.Errorf("daemonul nu răspunde: %w", err)
 	}
-	if mode != ModeCommand {
+	if passSocket {
 		if _, err := unix.FcntlInt(fdListen, unix.F_SETFD, 0); err != nil {
 			return err
 		}
@@ -134,6 +145,8 @@ type child struct {
 func (c *child) python() string     { return filepath.Join(c.venv, "bin", "python") }
 func (c *child) markerPath() string { return filepath.Join(c.venv, ".hpanel.json") }
 
+const sysPath = "/usr/local/bin:/usr/bin:/bin"
+
 func (c *child) env() []string {
 	port := strconv.Itoa(c.app.Port)
 	// The user's variables come last but cannot be duplicated: the ones
@@ -145,9 +158,13 @@ func (c *child) env() []string {
 		set[k] = true
 		out = append(out, e)
 	}
-	for _, e := range []string{"PATH=" + filepath.Join(c.venv, "bin") + ":/usr/local/bin:/usr/bin:/bin", "VIRTUAL_ENV=" + c.venv,
-		"HOME=" + c.home, "TMPDIR=" + filepath.Join(c.home, "tmp"), "LANG=C.UTF-8", "PYTHONUNBUFFERED=1",
-		"SITE=" + c.app.Domain, "HOST=127.0.0.1"} {
+	defaults := []string{"HOME=" + c.home, "TMPDIR=" + filepath.Join(c.home, "tmp"), "LANG=C.UTF-8", "SITE=" + c.app.Domain, "HOST=127.0.0.1"}
+	if c.app.Lang == LangRust {
+		defaults = append(defaults, c.rustEnv()...)
+	} else {
+		defaults = append(defaults, "PATH="+filepath.Join(c.venv, "bin")+":"+sysPath, "VIRTUAL_ENV="+c.venv, "PYTHONUNBUFFERED=1")
+	}
+	for _, e := range defaults {
 		if k, _, _ := strings.Cut(e, "="); !set[k] {
 			out = append(out, e)
 		}

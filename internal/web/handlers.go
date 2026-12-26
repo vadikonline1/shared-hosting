@@ -109,9 +109,9 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 // --- sites ---
 
-// appSource: a Docker or Python site with a repository URL comes from Git.
+// appSource: a Docker, Python or Rust site with a repository URL comes from Git.
 func appSource(r *http.Request) string {
-	if k := r.FormValue("kind"); (k == "docker" || k == "python") && strings.TrimSpace(r.FormValue("git_url")) != "" {
+	if k := r.FormValue("kind"); (k == "docker" || k == "python" || k == "rust") && strings.TrimSpace(r.FormValue("git_url")) != "" {
 		return "git"
 	}
 	return ""
@@ -127,11 +127,15 @@ func cmsField(r *http.Request) string {
 
 func pythonOpts(r *http.Request) sites.PythonOpts {
 	workers, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("py_workers")))
+	sample := r.FormValue("py_sample")
+	if r.FormValue("kind") == "rust" {
+		sample = r.FormValue("rs_sample")
+	}
 	return sites.PythonOpts{
 		Version: r.FormValue("py_version"), Mode: r.FormValue("py_mode"), Target: r.FormValue("py_target"),
 		Command: r.FormValue("cmd"), Env: r.FormValue("env"), PostInstall: r.FormValue("py_post"),
 		StaticDir: r.FormValue("py_static"), MediaDir: r.FormValue("py_media"), Workers: workers,
-		Sample: r.FormValue("py_sample"),
+		Sample: sample,
 	}
 }
 
@@ -246,9 +250,9 @@ func (s *Server) appAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := r.PathValue("action")
-	if site.IsPython() {
+	if site.IsNative() {
 		err := s.Sites.PythonAction(site.ID, action)
-		back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, pythonDone[action])
+		back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, appDone(site, action))
 		return
 	}
 	err := s.Sites.AppAction(r.Context(), site.ID, action)
@@ -260,9 +264,9 @@ func (s *Server) appUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if site.IsPython() {
+	if site.IsNative() {
 		err := s.Sites.UpdatePython(site.ID, pythonOpts(r))
-		back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, "Setări salvate: aplicația repornește cu ele")
+		back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, appSaved(site))
 		return
 	}
 	port, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("container_port")))

@@ -26,7 +26,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/siteusers"
 )
 
-// Daemon is the root service that keeps the Python sites running.
+// Daemon is the root service that keeps the Python and Rust sites running.
 type Daemon struct {
 	File   string // applications, written by the panel
 	Status string // report for the panel
@@ -37,7 +37,7 @@ type Daemon struct {
 	Memory int64
 	Pids   int
 	// command starts one application (tests replace it).
-	command func(a App, home string) (*exec.Cmd, error)
+	command func(request) (*exec.Cmd, error)
 
 	cg      *cgroups
 	mu      sync.Mutex
@@ -68,12 +68,13 @@ func ids(root string, a App) (uid, gid uint32, home string, err error) {
 	return uint32(ui), uint32(gi), home, nil
 }
 
-func (d *Daemon) execAs(a App, _ string) (*exec.Cmd, error) {
-	uid, gid, home, err := ids(d.Root, a)
+func (d *Daemon) execAs(req request) (*exec.Cmd, error) {
+	uid, gid, home, err := ids(d.Root, req.App)
 	if err != nil {
 		return nil, err
 	}
-	b, _ := json.Marshal(request{App: a, Home: home})
+	req.Home = home
+	b, _ := json.Marshal(req)
 	cmd := exec.Command(d.Self, "py-exec")
 	cmd.Stdin = bytes.NewReader(b)
 	cmd.Dir = "/"
@@ -216,6 +217,7 @@ type runner struct {
 
 	hold *net.TCPListener // the site's port, while the daemon owns it
 	page *http.Server     // answers visitors while the application is down
+	warn string           // shown while it runs
 }
 
 func (r *runner) update(a App) {
@@ -255,6 +257,7 @@ const (
 	stableAfter = time.Minute // an application up this long starts over with short pauses
 	maxPause    = time.Minute
 	stopWait    = 10 * time.Second
+	buildMemory = 3 << 30 // rustc needs more than most programs
 )
 
 func (r *runner) loop(ctx context.Context) {
@@ -384,155 +387,322 @@ const downPage = `<!doctype html>
 <body><h1>Site indisponibil momentan</h1><p>Aplicația pornește sau este oprită. Reveniți în câteva momente.</p></body></html>
 `
 
-// runOnce runs the application until it ends (an error) or its settings
-// change (nil).
-func (r *runner) runOnce(ctx context.Context, a App) error {
-	r.set(StateStarting, "")
-	if err := r.listen(); err != nil {
-		return fmt.Errorf("portul %d nu e liber", r.port)
-	}
-	cmd, err := r.d.command(a, filepath.Join(r.d.Root, a.Domain))
+// proc is one started `hpanel py-exec`.
+type proc struct {
+	cmd    *exec.Cmd
+	cg     *cgroup
+	ctl    *os.File
+	out    *logFile
+	copied chan struct{}
+	exited chan error
+	msgs   chan string // closed when the child closes the control socket
+	quit   chan struct{}
+}
+
+// launch starts req; sock is the site's socket or /dev/null.
+func (r *runner) launch(req request, sock *os.File, cgName string, memory int64) (*proc, error) {
+	cmd, err := r.d.command(req)
 	if err != nil {
-		return err
-	}
-	sock, err := r.hold.File()
-	if err != nil {
-		return err
-	}
-	defer sock.Close()
-	if a.Mode == ModeCommand {
-		sock.Close()
-		if sock, err = os.Open(os.DevNull); err != nil {
-			return err
-		}
+		return nil, err
 	}
 	pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_ = syscall.SetNonblock(pair[0], true)
 	ctl, theirs := os.NewFile(uintptr(pair[0]), "control"), os.NewFile(uintptr(pair[1]), "control-child")
-	defer ctl.Close()
-	out, err := openLog(LogPath(r.d.LogDir, a.Domain))
+	defer theirs.Close()
+	out, err := openLog(LogPath(r.d.LogDir, req.App.Domain))
 	if err != nil {
-		theirs.Close()
-		return err
+		ctl.Close()
+		return nil, err
 	}
-	defer out.Close()
 	pr, pw, err := os.Pipe()
 	if err != nil {
-		theirs.Close()
-		return err
+		ctl.Close()
+		out.Close()
+		return nil, err
 	}
+	defer pw.Close()
 	cmd.ExtraFiles = []*os.File{sock, theirs}
 	cmd.Stdout, cmd.Stderr = pw, pw
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.Setpgid = true
-	cg := r.d.cg.open(siteusers.UserName(a.Slug), r.d.Memory, r.d.Pids)
-	defer cg.close()
-	cg.attach(cmd.SysProcAttr)
-	// Passing the socket to a child makes it blocking for everyone who
-	// shares it, and a server waiting in a blocking accept can't be closed.
-	// So the 503 page pauses here; visitors wait a few milliseconds.
-	r.stopPage()
-	err = cmd.Start()
-	theirs.Close()
-	pw.Close()
-	r.serveDown()
-	if err != nil {
+	p := &proc{cmd: cmd, ctl: ctl, out: out, copied: make(chan struct{}), exited: make(chan error, 1), msgs: make(chan string), quit: make(chan struct{})}
+	p.cg = r.d.cg.open(cgName, memory, r.d.Pids)
+	p.cg.attach(cmd.SysProcAttr)
+	if err := cmd.Start(); err != nil {
 		pr.Close()
-		return err
+		ctl.Close()
+		out.Close()
+		p.cg.close()
+		return nil, err
 	}
-	copied := make(chan struct{})
 	go func() {
-		defer close(copied)
+		defer close(p.copied)
 		_, _ = io.Copy(out, pr) // ends when the last process closes it
 		pr.Close()
 	}()
-	defer func() {
-		select {
-		case <-copied:
-		case <-time.After(time.Second):
-		}
-	}()
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-	stop := func(grace time.Duration) {
-		pgid := cmd.Process.Pid
-		_ = syscall.Kill(-pgid, syscall.SIGTERM)
-		select {
-		case <-exited:
-		case <-time.After(grace):
-		}
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
-		cg.kill()
-	}
-	msgs := make(chan string)
-	quit := make(chan struct{})
-	defer close(quit)
+	go func() { p.exited <- cmd.Wait() }()
 	go func() {
-		defer close(msgs)
+		defer close(p.msgs)
 		sc := bufio.NewScanner(ctl)
 		for sc.Scan() {
 			select {
-			case msgs <- sc.Text():
-			case <-quit:
+			case p.msgs <- sc.Text():
+			case <-p.quit:
 				return
 			}
 		}
 	}()
-	var up <-chan time.Time
-	setupErr := ""
+	return p, nil
+}
+
+// stop ends the process and everything it started.
+func (p *proc) stop(grace time.Duration) {
+	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGTERM)
+	select {
+	case <-p.exited:
+	case <-time.After(grace):
+	}
+	p.killRest()
+}
+
+// killRest ends what the main process left behind.
+func (p *proc) killRest() {
+	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	p.cg.kill()
+}
+
+// close releases everything, after stop or killRest.
+func (p *proc) close() {
+	select {
+	case <-p.copied:
+	case <-time.After(time.Second):
+	}
+	close(p.quit)
+	p.ctl.Close()
+	p.out.Close()
+	p.cg.close()
+}
+
+// drain gives the messages still on their way when the process ended.
+func (p *proc) drain(each func(string)) {
+	t := time.After(time.Second)
+	for p.msgs != nil {
+		select {
+		case m, ok := <-p.msgs:
+			if !ok {
+				p.msgs = nil
+				return
+			}
+			each(m)
+		case <-t:
+			return
+		}
+	}
+}
+
+// startBuild compiles a Rust site's program, in its own cgroup: it needs
+// more memory than the program itself.
+func (r *runner) startBuild(a App) (*proc, error) {
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		return nil, err
+	}
+	defer null.Close()
+	return r.launch(request{App: a, Home: filepath.Join(r.d.Root, a.Domain), Build: true}, null, siteusers.UserName(a.Slug)+".build", buildMemory)
+}
+
+// buildFirst makes the program ready before it starts. stop = give up
+// (the end or new settings).
+func (r *runner) buildFirst(ctx context.Context, a App) (stop bool, err error) {
+	p, err := r.startBuild(a)
+	if err != nil {
+		return false, err
+	}
+	defer p.close()
+	fatal := ""
+	on := func(m string) {
+		switch {
+		case m == msgInstall:
+			r.set(StateInstalling, "")
+		case strings.HasPrefix(m, msgWarn):
+			r.warn = oneLine(strings.TrimPrefix(m, msgWarn))
+		case strings.HasPrefix(m, msgError):
+			fatal = oneLine(strings.TrimPrefix(m, msgError))
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
-			stop(stopWait)
+			p.stop(stopWait)
+			return true, ctx.Err()
+		case <-r.changed:
+			p.stop(stopWait)
+			return true, nil
+		case m, ok := <-p.msgs:
+			if !ok {
+				p.msgs = nil
+				continue
+			}
+			on(m)
+		case err := <-p.exited:
+			p.killRest()
+			p.drain(on)
+			if err != nil && fatal == "" {
+				fatal = "compilarea s-a oprit: " + err.Error()
+			}
+			if fatal != "" {
+				r.set(StateFailed, fatal)
+				return false, errSetup
+			}
+			return false, nil
+		}
+	}
+}
+
+// runOnce runs the application until it ends (an error) or its settings
+// change (nil).
+func (r *runner) runOnce(ctx context.Context, a App) error {
+	r.warn = ""
+	r.set(StateStarting, "")
+	if a.builds() {
+		if stop, err := r.buildFirst(ctx, a); stop || err != nil {
+			return err
+		}
+		r.set(StateStarting, "")
+	}
+	if err := r.listen(); err != nil {
+		return fmt.Errorf("portul %d nu e liber", r.port)
+	}
+	var sock *os.File
+	var err error
+	if a.ownPort() {
+		sock, err = os.Open(os.DevNull)
+	} else {
+		sock, err = r.hold.File()
+	}
+	if err != nil {
+		return err
+	}
+	defer sock.Close()
+	// Passing the socket to a child makes it blocking for everyone who
+	// shares it, and a server waiting in a blocking accept can't be closed.
+	// So the 503 page pauses here; visitors wait a few milliseconds.
+	r.stopPage()
+	p, err := r.launch(request{App: a, Home: filepath.Join(r.d.Root, a.Domain)}, sock, siteusers.UserName(a.Slug), r.d.Memory)
+	r.serveDown()
+	if err != nil {
+		return err
+	}
+	defer p.close()
+
+	// A new version of a Rust site is compiled while the old one runs.
+	var next *proc
+	var nextApp App
+	nextWarn := ""
+	endNext := func() {
+		if next != nil {
+			next.stop(stopWait)
+			next.close()
+			next = nil
+			r.building(false)
+		}
+	}
+	defer endNext()
+
+	var up <-chan time.Time
+	setupErr := ""
+	for {
+		var nextMsgs chan string
+		var nextExited chan error
+		if next != nil {
+			nextMsgs, nextExited = next.msgs, next.exited
+		}
+		select {
+		case <-ctx.Done():
+			p.stop(stopWait)
 			return ctx.Err()
 		case <-r.changed:
-			stop(stopWait)
+			n := r.current()
+			endNext()
+			if a.builds() && n.builds() && !n.Stopped && n.Setup != a.Setup {
+				if next, err = r.startBuild(n); err == nil {
+					nextApp, nextWarn = n, ""
+					r.building(true)
+					continue
+				}
+				next = nil
+			}
+			p.stop(stopWait)
 			return nil
-		case m, ok := <-msgs:
+		case m, ok := <-nextMsgs:
+			if !ok {
+				next.msgs = nil
+			} else if w, is := strings.CutPrefix(m, msgWarn); is {
+				nextWarn = oneLine(w)
+			}
+		case err := <-nextExited:
+			next.killRest()
+			next.drain(func(m string) {
+				if w, is := strings.CutPrefix(m, msgWarn); is {
+					nextWarn = oneLine(w)
+				}
+			})
+			next.close()
+			next = nil
+			r.building(false)
+			if err != nil && nextWarn == "" {
+				nextWarn = "compilarea s-a oprit: " + err.Error()
+			}
+			same := a
+			same.Setup, same.Target, same.PostInstall = nextApp.Setup, nextApp.Target, nextApp.PostInstall
+			if nextWarn == "" || !reflect.DeepEqual(same, nextApp) {
+				p.stop(stopWait)
+				return nil
+			}
+			// It failed: the version that works stays.
+			a, r.warn = nextApp, nextWarn
+			if up == nil {
+				r.set(StateRunning, r.warn)
+			}
+		case m, ok := <-p.msgs:
 			switch {
 			case !ok:
-				msgs = nil
+				p.msgs = nil
 			case m == msgInstall:
 				r.set(StateInstalling, "")
 			case m == msgStart:
 				r.set(StateStarting, "")
 				r.stopPage()
-				if a.Mode == ModeCommand {
-					r.release()
-				}
-				_, _ = io.WriteString(ctl, "ok\n")
 				up = time.After(3 * time.Second)
+				if a.ownPort() {
+					r.release()
+					up = time.After(time.Second)
+				}
+				_, _ = io.WriteString(p.ctl, "ok\n")
 			case strings.HasPrefix(m, msgError):
 				setupErr = oneLine(strings.TrimPrefix(m, msgError))
 			}
 		case <-up:
-			up = nil
-			r.set(StateRunning, "")
-		case err := <-exited:
-			// Workers left behind would keep the socket.
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			cg.kill()
-			if msgs != nil && setupErr == "" {
-				// The reason may still be on its way.
-				t := time.After(time.Second)
-				for m := ""; msgs != nil; {
-					select {
-					case m2, ok := <-msgs:
-						if m = m2; !ok {
-							msgs = nil
-						} else if strings.HasPrefix(m, msgError) {
-							setupErr = oneLine(strings.TrimPrefix(m, msgError))
-						}
-					case <-t:
-						msgs = nil
-					}
-				}
+			if a.ownPort() && !listening(r.port) {
+				r.set(StateStarting, fmt.Sprintf("aplicația nu ascultă încă pe 127.0.0.1:%d; portul trebuie citit din variabila PORT", r.port))
+				up = time.After(2 * time.Second)
+				continue
 			}
+			up = nil
+			r.set(StateRunning, r.warn)
+		case err := <-p.exited:
+			// Workers left behind would keep the socket.
+			p.killRest()
+			p.drain(func(m string) {
+				if strings.HasPrefix(m, msgError) {
+					setupErr = oneLine(strings.TrimPrefix(m, msgError))
+				}
+			})
 			if setupErr != "" {
 				r.set(StateFailed, setupErr)
 				return errSetup
@@ -542,6 +712,26 @@ func (r *runner) runOnce(ctx context.Context, a App) error {
 			}
 			return err
 		}
+	}
+}
+
+func listening(port int) bool {
+	c, err := net.DialTimeout("tcp4", "127.0.0.1:"+strconv.Itoa(port), time.Second)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
+// building reports a compilation that runs beside the application.
+func (r *runner) building(on bool) {
+	r.mu.Lock()
+	diff := r.status.Building != on
+	r.status.Building = on
+	r.mu.Unlock()
+	if diff {
+		r.d.report()
 	}
 }
 

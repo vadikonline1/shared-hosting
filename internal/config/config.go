@@ -75,6 +75,10 @@ type Config struct {
 	Python struct {
 		Enabled bool `json:"enabled"`
 	} `json:"python"`
+	// Rust sites, run by the same service.
+	Rust struct {
+		Enabled bool `json:"enabled"`
+	} `json:"rust"`
 	// CMS: where WordPress is downloaded from (default wordpress.org).
 	CMS struct {
 		WordPressURL string `json:"wordpress_url"`

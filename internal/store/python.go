@@ -5,13 +5,13 @@ import (
 	"errors"
 )
 
-// SitePython is how a Python site (kind "python") runs. Its command, if
+// SitePython is how a Python or Rust site (IsNative) runs. Its command, if
 // any, and its environment variables are the site's Cmd and Env.
 type SitePython struct {
 	SiteID  int64
-	Version string // "3.14"
+	Version string // "3.14"; "" for Rust
 	Mode    string // pyapp.Mode…
-	Target  string // module:object, "" = found in the code
+	Target  string // module:object or the Rust program's name, "" = found in the code
 	Workers int
 	// PostInstall runs after the requirements are installed.
 	PostInstall string
@@ -20,7 +20,8 @@ type SitePython struct {
 	StaticDir string
 	MediaDir  string
 	Stopped   bool
-	// Setup changes when the requirements must be installed again.
+	// Setup changes when the requirements must be installed (the program
+	// built) again.
 	Setup int
 }
 

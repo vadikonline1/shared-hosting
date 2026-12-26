@@ -271,9 +271,14 @@ func TestRenderPython(t *testing.T) {
 	r := newRenderer(t)
 	if err := r.RenderAll([]Site{
 		{Domain: "py.ro", Slug: "py_ro", Kind: "python", Upstream: "127.0.0.1:20001", StaticDir: "staticfiles", MediaDir: "web/media"},
+		{Domain: "rs.ro", Slug: "rs_ro", Kind: "rust", Upstream: "127.0.0.1:20002", StaticDir: "assets"},
 		{Domain: "a.ro", Slug: "a_ro", Kind: "php"},
 	}); err != nil {
 		t.Fatal(err)
+	}
+	rs := read(t, filepath.Join(r.ConfDir, "vhosts", "site_rs_ro.conf"))
+	if !strings.Contains(rs, "$VH_ROOT/app/assets/") || !strings.Contains(rs, "127.0.0.1:20002") {
+		t.Errorf("Rust vhost:\n%s", rs)
 	}
 	vh := read(t, filepath.Join(r.ConfDir, "vhosts", "site_py_ro.conf"))
 	for _, want := range []string{"context /static/ {\n  location                $VH_ROOT/app/staticfiles/", "context /media/ {\n  location                $VH_ROOT/app/web/media/", "address                 127.0.0.1:20001"} {
@@ -286,7 +291,7 @@ func TestRenderPython(t *testing.T) {
 // Outside PHP sites a .php file must not run through the server-wide handler.
 func TestScriptsOnlyInPHPSites(t *testing.T) {
 	r := newRenderer(t)
-	want := map[string]string{"php": "1", "static": "0", "python": "0", "proxy": "0", "node": "0", "docker": "0"}
+	want := map[string]string{"php": "1", "static": "0", "python": "0", "rust": "0", "proxy": "0", "node": "0", "docker": "0"}
 	var sites []Site
 	for k := range want {
 		s := Site{Domain: k + ".ro", Slug: k + "_ro", Kind: k}

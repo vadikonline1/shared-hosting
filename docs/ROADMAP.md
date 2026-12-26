@@ -20,6 +20,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Rocky/Alma/RHEL 9–10 în instalator, firewall nftables (sau firewalld)
 - [x] Aplicații Node.js și containere Docker pe Docker rootless (`hpapps`)
 - [x] Site-uri Python (Django, Flask, FastAPI) fără Docker, ca utilizatorul site-ului, versiune per site (`--python`, `--no-python`)
+- [x] Site-uri Rust (Axum, Actix, Rocket sau orice program care ascultă pe `$PORT`), compilate pe server ca utilizatorul site-ului (`--no-rust`)
 - [x] Site de tip reverse proxy, port alocat de panel, WebSocket
 - [x] Cloudflare: token în Setări, A/AAAA automat, proxy on/off, ștergere doar a înregistrărilor proprii
 - [x] SSL prin DNS-01 Cloudflare pentru site-urile din Cloudflare

@@ -70,6 +70,7 @@ cat > /etc/hpanel/config.json <<JSON
   "site_users": $( [ "${HPANEL_SITE_USERS:-}" = 1 ] && echo true || echo false ),
   "sites_group": "hpsites",
   "python": { "enabled": $( [ "${HPANEL_SITE_USERS:-}" = 1 ] && echo true || echo false ) },
+  "rust": { "enabled": $( [ "${HPANEL_SITE_USERS:-}" = 1 ] && [ -x /opt/hpanel/rust/current/bin/cargo ] && echo true || echo false ) },
   "ols": {
     "conf_dir": "$OLS_CONF",
     "reload_trigger": "$DATA/run/ols-reload",
@@ -157,7 +158,7 @@ if [ "${HPANEL_SITE_USERS:-}" = 1 ]; then
       [ -n "$(ls -A $DATA/run/siteusers 2>/dev/null)" ] && /opt/hpanel/bin/hpanel siteusers-apply
     done ) &
   /opt/hpanel/bin/hpanel cron-daemon -jobs /srv/hpanel/cron/jobs.json -root /home &
-  # Stand-in for hpanel-python.service (Python sites).
+  # Stand-in for hpanel-python.service (Python and Rust sites).
   install -d -o root -g hpanel -m 2750 /var/log/hpanel-python
   chgrp hpanel /var/lib/hpanel-state && chmod g+s /var/lib/hpanel-state
   ( while :; do /opt/hpanel/bin/hpanel python-daemon; sleep 3; done ) &

@@ -107,9 +107,16 @@ func ChildMain(root, domain, name string) error {
 	if fi, err := os.Stat(filepath.Join(venv, "bin", "python")); err == nil && fi.Mode().IsRegular() {
 		path = filepath.Join(venv, "bin") + ":" + path
 	}
+	// The compiler for a Rust site, with the panel's build directory.
+	var rust []string
+	if _, err := os.Stat(filepath.Join(home, "app", "Cargo.toml")); err == nil {
+		path = "/opt/hpanel/rust/current/bin:" + path
+		rust = []string{"CARGO_TARGET_DIR=" + filepath.Join(home, "build")}
+	}
 	env := []string{"HOME=" + home, "USER=" + name, "LOGNAME=" + name, "SHELL=" + shell, "PATH=" + path,
 		"TERM=xterm-256color", "LANG=C.UTF-8", "TMPDIR=" + filepath.Join(home, "tmp"),
 		"PS1=" + name + "@" + domain + ":\\w\\$ "}
+	env = append(env, rust...)
 	return syscall.Exec(shell, []string{"-" + filepath.Base(shell), "--norc", "--noprofile"}[:argc(shell)], env)
 }
 

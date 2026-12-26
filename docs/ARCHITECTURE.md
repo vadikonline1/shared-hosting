@@ -45,6 +45,7 @@ Ubuntu 22.04/24.04, Debian 12/13, Rocky Linux / AlmaLinux / RHEL 9 și 10. Difer
 | `lswrkr` | workerii OLS pe versiunile noi (`workerUser`) | să citească fișierele site-urilor (membru `hpsites`) | — |
 | `hpapps` | daemonul Docker rootless și containerele aplicațiilor | să scrie în `app/` și `data/` ale site-urilor de tip aplicație (ACL-uri puse de panel) | root: containerele rulează într-un user namespace al lui `hpapps` |
 | `hppython` | doar la instalare: descarcă uv și versiunile Python în `/opt/hpanel/python` | să scrie acolo cât rulează instalatorul; apoi totul trece la root | login, orice serviciu |
+| `hprust` | doar la instalare: descarcă rustup și compilatorul Rust în `/opt/hpanel/rust` | să scrie într-un director temporar de acolo; apoi totul trece la root | login, orice serviciu |
 
 `hpanel` e membru al grupului `hpsites`, invers nu. Directoarele site-urilor sunt `hpanel:hpsites` cu bitul setgid, deci tot ce creează panelul sau PHP rămâne în grupul `hpsites` și poate fi gestionat de ambele părți.
 
@@ -112,7 +113,7 @@ Procesele lsphp detașate supraviețuiesc unui restart grațios al OLS. De aceea
 
 Toate extprocessor-ele PHP (site-uri, webmail, phpMyAdmin) au `persistConn 0`. OLS are câte un worker pe CPU și fiecare își păstrează conexiunile inactive, iar o conexiune inactivă ocupă un proces PHP. Cu `persistConn 1` și 10 procese, o rafală de cereri le ocupa pe toate, iar cererile următoare rămâneau agățate.
 
-PHP rulează doar în site-urile PHP și CMS. În celelalte tipuri (HTML static, Python, proxy, Node.js, Docker) vhost-ul are `enableScript 0`: altfel un fișier `.php` ar fi executat de handlerul global OLS ca `hpsites`, utilizator care poate citi fișierele tuturor site-urilor. Un `.php` de acolo răspunde 403.
+PHP rulează doar în site-urile PHP și CMS. În celelalte tipuri (HTML static, Python, Rust, proxy, Node.js, Docker) vhost-ul are `enableScript 0`: altfel un fișier `.php` ar fi executat de handlerul global OLS ca `hpsites`, utilizator care poate citi fișierele tuturor site-urilor. Un `.php` de acolo răspunde 403.
 
 ## Site-uri Python (Django, Flask, FastAPI)
 
@@ -127,7 +128,18 @@ Merg ca site-urile PHP: direct pe server, fără Docker, cu utilizatorul Linux a
 - **Limite**: 512 procese și 1 GiB de memorie pe site, prin cgroup v2. Fără cgroup v2 rămâne doar limita de procese.
 - **Fișiere statice**: directoarele alese din `app/` sunt servite direct de OLS la `/static/` și `/media/`.
 - `venv/` nu intră în backup. În terminalul site-ului, `python` și `pip` sunt cele din `venv/`; în cron se scrie `venv/bin/python`.
-- Serverul nu are compilator instalat de hpanel: pachetele fără wheel pentru versiunea aleasă eșuează la instalare. O versiune Python mai veche rezolvă de obicei.
+- Pachetele fără wheel pentru versiunea aleasă se compilează la instalare. Compilatorul C vine odată cu Rust (cu `--no-rust` serverul nu are compilator, iar ele eșuează), dar multe cer și biblioteci de sistem. O versiune Python mai veche rezolvă de obicei.
+
+## Site-uri Rust (Axum, Actix, Rocket)
+
+Același principiu și același serviciu ca la Python (`hpanel-python.service`, `/var/lib/hpanel/run/pyapps.json`): programul rulează direct pe server, cu utilizatorul site-ului. Diferențele:
+
+- **Compilatorul** e cel mai nou Rust stabil, build-ul oficial, instalat cu rustup în `/opt/hpanel/rust`, al lui root. Descărcarea o face un utilizator fără drepturi. Se actualizează odată cu panelul; un Rust nou compilează și proiectele vechi, de aceea nu există o versiune per site, iar `rust-toolchain.toml` e ignorat. Vin și gcc, make și fișierele OpenSSL. `--no-rust` renunță la toate. Sub 3 GB liberi în `/opt`, instalarea e sărită cu un avertisment.
+- **Compilarea** rulează ca utilizatorul site-ului: `cargo build --release` în `app/`, cu `~/build` ca director de lucru. Are cgroup separat (3 GiB), prioritate mică la procesor și e prima oprită când serverul rămâne fără memorie. Programul e copiat în `~/build/hpanel/`.
+- **Versiune nouă** („Compilează din nou” sau deploy din Git): cea veche răspunde cât se compilează, apoi e înlocuită. Dacă noua nu se compilează, cea veche rămâne, iar panelul arată eroarea.
+- **Portul**: aplicația ascultă singură pe `127.0.0.1:$PORT` (pentru Rocket sunt puse `ROCKET_ADDRESS` și `ROCKET_PORT`). Panelul spune când nu ascultă nimeni acolo.
+- **Pornire**: proiectul cargo (câmpul „Program” alege binarul când sunt mai multe; altfel contează `default-run`) sau o comandă proprie, de exemplu un program compilat în altă parte.
+- `build/` și `.cargo/` nu intră în backup. Un proiect ocupă de obicei între câteva sute de MB și câțiva GB în `build/`; directorul poate fi șters, următoarea compilare îl reface. În terminalul site-ului `cargo` e disponibil când există `app/Cargo.toml`.
 
 ## Antispam
 
@@ -368,7 +380,7 @@ Fiecare site are, lângă `public_html/`, directorul `private_html/`, care nu e 
 **Cum se citesc.** Fișierele se citesc direct de pe disc, nu prin web:
 
 - PHP: `dirname($_SERVER['DOCUMENT_ROOT']) . '/private_html/…'`. E în `open_basedir`-ul site-ului.
-- Python, cron și terminal: `/home/<domeniu>/private_html/…`, ca utilizatorul site-ului.
+- Python, Rust, cron și terminal: `/home/<domeniu>/private_html/…`, ca utilizatorul site-ului.
 - Node.js și Docker: `/private_html/`, montat doar pentru citire. Containerele existente îl primesc la următoarea reinstalare. Proiectele compose își montează singure directoarele.
 
 **Cine are acces.** ACL-ul directorului cuprinde doar utilizatorul site-ului, panelul și, la aplicațiile în container, `hpapps`. Workerii OpenLiteSpeed (`lswrkr`, `hpsites`) nu îl pot citi, spre deosebire de restul site-ului. Panelul pune ACL-ul la fiecare căutare, prin descriptorul directorului deschis, ca un link pus în locul lui să nu ducă la directorul altui site. Dacă directorul a fost făcut de site (din terminal), conținutul trece într-unul al panelului.
@@ -416,7 +428,7 @@ internal/web           handlere HTTP + șabloane
 internal/docker        client minimal pentru API-ul Docker (socket unix)
 internal/cloudflare    client DNS Cloudflare
 internal/cron          parser cron + daemon (rulează ca hpsites)
-internal/pyapp         site-uri Python: daemonul root și py-exec (mediu virtual, gunicorn/uvicorn)
+internal/pyapp         site-uri Python și Rust: daemonul root și py-exec (mediu virtual, gunicorn/uvicorn, cargo)
 internal/sftpd         server SFTP integrat, conturi virtuale
 internal/backup        restic (local, S3, Google Drive prin rclone)
 install/               install.sh, update.sh, unități systemd
@@ -454,6 +466,7 @@ deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 - protecția contra atacurilor, cu tabelul nftables real în containerul de test și `hpanel-shield.service` sub systemd: parole pe un sshd real (prin journald), scanare cu nmap, SQL injection, path traversal, scanare de 404-uri, flood de conexiuni, parole pe panel, SFTP și SMTP AUTH, relay, atacator și vizitator prin Cloudflare simulat, header `CF-Connecting-IP` falsificat, treptele până la permanent, deblocare, repornire (blocările rămân) și descărcarea tuturor listelor publice;
 
 - site-uri Python, cu instalatorul complet pe Ubuntu 24.04 și Rocky 9 (containere systemd): Flask, FastAPI și Django create din panel, administrarea Django prin HTTPS, fișiere statice, WebSocket, deploy din Git, comandă proprie, schimbarea versiunii, oprire, suspendare, ștergere, 1440 de cereri cu 36 de clienți simultani fără erori și izolarea între site-uri. **Neverificate:** limita de memorie prin cgroup v2 (mediul de test are cgroup v1) și SELinux.
+- site-uri Rust, cu instalatorul complet pe Rocky 9 (instalare nouă) și Ubuntu 24.04 (actualizare): Axum, Actix și Rocket create din panel, 1440 de cereri cu 36 de clienți simultani fără erori, versiune care nu se compilează (cea veche rămâne), deploy din Git, proiect cu mai multe programe, comandă proprie, terminal, backup, oprire, suspendare, ștergere, izolare, `--no-rust`. **Neverificate:** limita de memorie prin cgroup v2 și SELinux.
 - `private_html` și mutarea automată, în stiva de dezvoltare, cu un utilizator per site și cu utilizatorul comun: 403 din browser și conținutul corect din PHP pe calea veche, scriere prin link, `private_html` făcut de site, link spre alt site pus în locul lui. **Neverificate:** montarea în containere rootless și SELinux.
 - instalatorul complet și actualizările de securitate reale, în containere systemd cu Ubuntu 24.04, Rocky 9 și Rocky 10 (fără SELinux): pachete vechi aduse la zi, OpenLiteSpeed 1.9.1 → 1.9.6 pe Rocky, revenirea la versiunea veche pe Ubuntu cu o versiune stricată intenționat, panelul și un site PHP funcționale după aceea
 
