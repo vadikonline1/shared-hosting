@@ -395,6 +395,13 @@ func (m *Manager) ScanSite(ctx context.Context, site *store.Site) string {
 		return nil
 	})
 	var b strings.Builder
+	if m.Malware.On() {
+		if err := m.MalwareScan(site.ID, true); err != nil {
+			fmt.Fprintf(&b, "Linux Malware Detect: scanarea nu a pornit: %v\n", err)
+		} else {
+			b.WriteString("Linux Malware Detect: scanare completă pornită; fișierele găsite trec în carantină și apar în pagina Antivirus.\n")
+		}
+	}
 	if m.AV.On() {
 		fmt.Fprintf(&b, "ClamAV: %d fișiere scanate, %d infectate.\n", scanned, len(infected))
 		for _, i := range infected {

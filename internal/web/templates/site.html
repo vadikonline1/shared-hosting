@@ -3,6 +3,7 @@
 {{$s := .Data.Site}}
 {{template "siteHead" .}}
 {{template "siteTabs" .}}
+{{with .Data.MalwareOpen}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><b>Antivirus:</b> {{.}} fișiere periculoase găsite în site au fost mutate în carantină și nu mai pot rula.{{if $.Admin}} <a href="/malware">Vezi detecțiile</a>.{{else}} Administratorul a fost anunțat.{{end}} Schimbă parolele site-ului (FTP/SFTP, baza de date, CMS) și actualizează pluginurile.</div></div>{{end}}
 {{with .Data.Quarantine}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#shield"/></svg><div><b>Site în carantină</b> din {{time .CreatedAt}}: {{.Reason}}. Site-ul e oprit și e-mailurile lui sunt reținute până la verificarea administratorului.{{if $.Admin}} <a href="/quarantine">Revizuiește și eliberează</a>.{{end}}</div></div>{{end}}
 
 <section id="overview" data-tab>
@@ -23,6 +24,7 @@
         <a class="btn ghost sm" href="/sites/{{$s.ID}}/files"><svg><use href="/static/icons.svg#folder"/></svg>File manager</a>
         <a class="btn ghost sm" href="/sites/{{$s.ID}}/logs"><svg><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
         <a class="btn ghost sm" href="/sites/{{$s.ID}}/backups"><svg><use href="/static/icons.svg#archive"/></svg>Backup</a>
+        {{if .Data.MalwareOn}}<form method="post" action="/sites/{{$s.ID}}/malware-scan" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost sm" title="Linux Malware Detect + ClamAV, toate fișierele"><svg><use href="/static/icons.svg#shield"/></svg>Scanare antivirus</button></form>{{end}}
       </div>
     </div>
     <div>

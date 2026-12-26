@@ -59,6 +59,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/firewall"
 	"github.com/vadikonline1/shared-hosting/internal/guard"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
+	"github.com/vadikonline1/shared-hosting/internal/malware"
 	"github.com/vadikonline1/shared-hosting/internal/monitor"
 	"github.com/vadikonline1/shared-hosting/internal/notify"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
@@ -106,6 +107,12 @@ func main() {
 		if err := services.Apply("/var/lib/hpanel/run/services", filepath.Join(stateDir, "services.json"), "systemctl"); err != nil {
 			log.Fatal(err)
 		}
+		return
+	}
+	if flag.Arg(0) == "malware-apply" || flag.Arg(0) == "malware-scan" {
+		// Root, from hpanel-malware.service (the panel's requests, checked
+		// again) and hpanel-malware-scan.timer: runs Linux Malware Detect.
+		malwareRoot(flag.Arg(0))
 		return
 	}
 	if flag.Arg(0) == "os-update" {
@@ -319,6 +326,7 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 	if cfg.Antivirus.Clamd != "" {
 		m.AV = &av.Scanner{Addr: cfg.Antivirus.Clamd}
 	}
+	m.Malware = malwareClient(cfg.DataDir)
 	if restic, err := exec.LookPath("restic"); err == nil {
 		m.Backups = &sites.Backups{
 			Runner: &backup.Runner{Bin: restic, CacheDir: filepath.Join(cfg.DataDir, "restic-cache")},
@@ -446,6 +454,8 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	}
 	// Sites over their mail limits or sending spam go into quarantine.
 	go m.QuarantineLoop(ctx, 30*time.Second)
+	// Malware found by Linux Malware Detect: recorded and notified.
+	go m.MalwareLoop(ctx, time.Minute)
 	if m.Backups != nil {
 		go m.BackupScheduler(ctx)
 	}
@@ -745,6 +755,48 @@ func siteUsersApply() {
 	if err := a.Apply(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// Linux Malware Detect, as installed by install/antivirus/setup-maldet.sh.
+const (
+	maldetDir    = "/usr/local/maldetect"
+	malwareSites = "/home"
+)
+
+func malwareClient(dataDir string) *malware.Client {
+	return &malware.Client{Spool: filepath.Join(dataDir, "run", "malware"), State: filepath.Join(stateDir, "malware"),
+		Root: malwareSites, QDir: filepath.Join(maldetDir, "quarantine")}
+}
+
+func malwareRoot(cmd string) {
+	if os.Geteuid() != 0 {
+		log.Fatal(cmd + " rulează doar ca root (hpanel-malware.service)")
+	}
+	r := &malware.Runner{
+		Maldet: filepath.Join(maldetDir, "maldet"), Install: maldetDir, Spool: "/var/lib/hpanel/run/malware",
+		State: filepath.Join(stateDir, "malware"), Root: malwareSites, QDir: filepath.Join(maldetDir, "quarantine"),
+		Gid: groupID("hpanel"), ClamDB: clamDB(),
+	}
+	ctx := context.Background()
+	var err error
+	if cmd == "malware-scan" {
+		err = r.Scheduled(ctx)
+	} else {
+		err = r.Apply(ctx)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+// clamDB is ClamAV's database directory, where LMD links its signatures.
+func clamDB() string {
+	for _, d := range []string{"/var/lib/clamav", "/var/clamav", "/usr/share/clamav"} {
+		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+			return d
+		}
+	}
+	return ""
 }
 
 // pythonLogs holds the output of the Python and Rust sites, written by the daemon.
