@@ -15,6 +15,25 @@ var pythonDone = map[string]string{
 	"install": "Pachetele se instalează din nou, apoi aplicația repornește",
 }
 
+func appDone(site *store.Site, action string) string {
+	if action == "install" && site.IsRust() {
+		return "Aplicația se compilează din nou; versiunea de acum rămâne pornită până e gata"
+	}
+	return pythonDone[action]
+}
+
+func appSaved(site *store.Site) string {
+	if site.IsRust() {
+		return "Setări salvate: aplicația le preia la repornire, după compilare dacă e nevoie"
+	}
+	return "Setări salvate: aplicația repornește cu ele"
+}
+
+var rustModes = []struct{ Key, Name string }{
+	{pyapp.ModeCargo, "Compilează proiectul (cargo)"},
+	{pyapp.ModeCommand, "Comandă proprie"},
+}
+
 var pythonModes = []struct{ Key, Name string }{
 	{pyapp.ModeAuto, "Detectare automată"},
 	{pyapp.ModeWSGI, "WSGI (Django, Flask) · gunicorn"},
@@ -22,9 +41,9 @@ var pythonModes = []struct{ Key, Name string }{
 	{pyapp.ModeCommand, "Comandă proprie"},
 }
 
-// pythonData is what the site page shows about a Python application.
+// pythonData is what the site page shows about a Python or Rust application.
 func (s *Server) pythonData(site *store.Site, data map[string]any) {
-	if !site.IsPython() {
+	if !site.IsNative() {
 		return
 	}
 	p, err := s.Store.SitePython(site.ID)
@@ -33,6 +52,11 @@ func (s *Server) pythonData(site *store.Site, data map[string]any) {
 	}
 	data["Py"] = p
 	data["PyStatus"] = s.Sites.PythonStatus(site)
+	if site.IsRust() {
+		data["PyModes"] = rustModes
+		data["RustVersion"] = s.Sites.RustVersion()
+		return
+	}
 	data["PyModes"] = pythonModes
 	data["PyMaxWorkers"] = pyapp.MaxWorkers
 	vs := s.Sites.PythonVersions()
@@ -50,4 +74,6 @@ func (s *Server) pythonData(site *store.Site, data map[string]any) {
 func (s *Server) pythonFormData(data map[string]any) {
 	data["PyVersions"] = s.Sites.PythonVersions()
 	data["PySamples"] = sites.PythonSamples
+	data["RustVersion"] = s.Sites.RustVersion()
+	data["RustSamples"] = sites.RustSamples
 }

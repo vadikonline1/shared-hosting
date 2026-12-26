@@ -19,6 +19,7 @@
 #        [--no-phpmyadmin] [--no-pgadmin]  (database tools, opened from the panel)
 #        [--python 3.14,3.13]    (Python versions for sites, the newest is the default;
 #                                 without it: the two newest) [--no-python]
+#        [--no-rust]             (no Rust sites: no compiler on the server)
 #        [--no-dns]              (BIND: local DNS for domains without Cloudflare)
 #        [--shared-sites-user]   (all sites run as hpanel's shared "hpsites" user, in
 #                                 /home/hpsites; default: one Linux user per site,
@@ -53,6 +54,7 @@ WITH_PMA=1
 WITH_PGADMIN=1
 WITH_PYTHON=1
 PY_VERSIONS=""
+WITH_RUST=1
 SITE_USERS=1
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SELF_PULL=1
@@ -81,6 +83,7 @@ while [[ $# -gt 0 ]]; do
     --no-pgadmin) WITH_PGADMIN=0; shift ;;
     --python) PY_VERSIONS="$2"; shift 2 ;;
     --no-python) WITH_PYTHON=0; shift ;;
+    --no-rust) WITH_RUST=0; shift ;;
     --shared-sites-user) SITE_USERS=0; shift ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
@@ -160,6 +163,8 @@ PGA_DATA=/var/lib/hppgadmin
 PGA_USER=hppgadmin
 PY_ROOT=/opt/hpanel/python
 PY_USER=hppython
+RUST_ROOT=/opt/hpanel/rust
+RUST_USER=hprust
 MAIL_DIR=/var/lib/hpanel-mail
 VMAIL_DIR=/var/vmail
 
@@ -539,6 +544,18 @@ elif [[ $WITH_PYTHON == 1 ]]; then
   warn "site-urile Python cer câte un utilizator Linux pe site: indisponibile cu --shared-sites-user"
 fi
 
+# ------------------------------------------------------------- Rust sites
+RUST_ON=false
+if [[ $WITH_RUST == 1 && $SITE_USERS == 1 ]]; then
+  log "Rust pentru site-uri (Axum, Actix, Rocket)"
+  if FAMILY="$FAMILY" RUST_ROOT="$RUST_ROOT" RUST_USER="$RUST_USER" bash "$REPO_DIR/install/rust/setup-rust.sh"; then RUST_ON=true
+  else warn "Rust nu a putut fi instalat: site-urile Rust nu sunt disponibile (vezi mesajele de mai sus)"; fi
+elif [[ $WITH_RUST == 1 ]]; then
+  warn "site-urile Rust cer câte un utilizator Linux pe site: indisponibile cu --shared-sites-user"
+fi
+APPS_ON=false   # hpanel-python.service runs both kinds
+[[ $PY_ON == true || $RUST_ON == true ]] && APPS_ON=true
+
 # ---------------------------------------------------------------- local DNS
 DNS_DIR=""
 if [[ $WITH_DNS == 1 ]]; then
@@ -585,6 +602,7 @@ cat > "$ETC/config.json" <<JSON
   "postgres": { "dsn": "$PG_DSN" },
   "dns": { "dir": "$DNS_DIR" },
   "python": { "enabled": $PY_ON },
+  "rust": { "enabled": $RUST_ON },
   "phpmyadmin": { "root": "$PMA_ON", "data": "$PMA_DATA", "user": "$PMA_USER", "listen": "$PMA_LISTEN", "secret": "$PMA_SECRET" },
   "pgadmin": { "socket": "$PGA_SOCK", "full_sockets": [$PGA_FULL] },
   "shield": { "web_log": "$WEB_LOG_DIR/access.log", "exim_log": "$EXIM_LOG" }
@@ -681,7 +699,7 @@ if [[ -n $PGA_SOCK ]]; then
 elif [[ -f /etc/systemd/system/hpanel-pgadmin.socket ]]; then
   systemctl disable --now hpanel-pgadmin.socket hpanel-pgadmin.service hpanel-pgadmin-full@{1,2,3,4}.{socket,service} 2>/dev/null || true
 fi
-if [[ $PY_ON == true ]]; then
+if [[ $APPS_ON == true ]]; then
   install -m 0644 "$REPO_DIR"/install/systemd/hpanel-python.service /etc/systemd/system/
   systemctl daemon-reload
 elif [[ -f /etc/systemd/system/hpanel-python.service ]]; then
@@ -718,6 +736,7 @@ UPD_ARGS=(--hostname "$HOSTNAME_PANEL" --email "$EMAIL" --sftp-port "$SFTP_PORT"
 [[ $WITH_PMA == 0 ]] && UPD_ARGS+=(--no-phpmyadmin)
 [[ $WITH_PGADMIN == 0 ]] && UPD_ARGS+=(--no-pgadmin)
 [[ $WITH_PYTHON == 0 ]] && UPD_ARGS+=(--no-python)
+[[ $WITH_RUST == 0 ]] && UPD_ARGS+=(--no-rust)
 [[ -n "$PY_VERSIONS" ]] && UPD_ARGS+=(--python "$PY_VERSIONS")
 [[ $SITE_USERS == 0 ]] && UPD_ARGS+=(--shared-sites-user)
 ( umask 077; printf 'ARGS=(%s)\n' "$(printf '%q ' "${UPD_ARGS[@]}")" > "$ETC/install.args" )
@@ -817,7 +836,7 @@ systemctl enable hpanel
 systemctl restart hpanel   # also picks up a new binary when the installer is re-run to update
 systemctl enable hpanel-cron
 systemctl restart hpanel-cron
-if [[ $PY_ON == true ]]; then
+if [[ $APPS_ON == true ]]; then
   systemctl enable hpanel-python
   systemctl restart hpanel-python   # new binary on update; the sites restart with it
 fi
@@ -846,6 +865,7 @@ cat <<DONE
  Site-uri:   $( [[ $SITE_USERS == 1 ]] && echo "/home/<domeniu>, câte un utilizator Linux hp_<slug> pe site" || echo "$SITES_ROOT/<domeniu>, utilizator comun $SITES_USER" )
  DNS local:  $( [[ -n "$DNS_DIR" ]] && echo "BIND (pornește la prima zonă; port 53 deschis doar atunci)" || echo "nu" )
  Python:     $( [[ $PY_ON == true ]] && echo "da (site nou → Python; versiuni: $(ls "$PY_ROOT" | grep -E '^3\.[0-9]+$' | sort -Vr | paste -sd, -) și cea a distribuției)" || echo "nu" )
+ Rust:       $( [[ $RUST_ON == true ]] && echo "da (site nou → Rust; $("$RUST_ROOT/current/bin/rustc" -V | cut -d" " -f1,2))" || echo "nu" )
  PostgreSQL: $( [[ -n "$PG_DSN" ]] && echo "da (127.0.0.1:5432, baze per site din panel)" || echo "nu" )
  phpMyAdmin: $( [[ -n "$PMA_ON" ]] && echo "da (site → Baze de date → phpMyAdmin)" || echo "nu" )
  pgAdmin:    $( [[ -n "$PGA_SOCK" ]] && echo "da (site → Baze de date → pgAdmin; pornește la cerere)" || echo "nu" )

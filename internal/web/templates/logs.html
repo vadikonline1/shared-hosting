@@ -3,7 +3,7 @@
 {{$s := .Data.Site}}
 {{template "siteHead" .}}
 {{template "siteTabs" .}}
-{{if or $s.IsApp $s.IsPython}}
+{{if or $s.IsApp $s.IsNative}}
 <section class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#box"/></svg>Aplicație</h2><span class="mute small">ultimele 300 de linii</span></div><pre class="log">{{or .Data.App "— gol —"}}</pre></section>
 {{end}}
 <section class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#alert"/></svg>Erori web server</h2><span class="mute small">logs/error.log</span></div><pre class="log">{{or .Data.Error "— gol —"}}</pre></section>

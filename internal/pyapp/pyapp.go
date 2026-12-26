@@ -1,14 +1,15 @@
 // Package pyapp runs the Python sites (Django, Flask, FastAPI, any WSGI or
 // ASGI application, or a command that listens on $PORT) the way PHP sites
 // run: natively, as the site's own Linux user, with a Python version chosen
-// per site.
+// per site. Rust sites (Axum, Actix, Rocket, any program that listens on
+// $PORT) run the same way; see rust.go for how they are built.
 //
 // The panel (no root) writes the list of applications into a file. A small
 // root daemon (hpanel-python.service, only CAP_SETUID, CAP_SETGID, CAP_KILL
 // and CAP_DAC_READ_SEARCH) checks every entry again and keeps one process
 // per site running, started through `hpanel py-exec` with the identity of
 // hp_<slug>. Everything that touches the site's files (virtual environment,
-// pip, the application) happens in that process, never as root.
+// pip, cargo, the application) happens in that process, never as root.
 //
 // The daemon owns the site's loopback port and hands it over as an open
 // socket, so no other local user can take the port while the application
@@ -36,7 +37,11 @@ const (
 	ModeWSGI    = "wsgi"    // gunicorn
 	ModeASGI    = "asgi"    // uvicorn
 	ModeCommand = "command" // own command, listening on 127.0.0.1:$PORT
+	ModeCargo   = "cargo"   // Rust: build app/ and run the program
 )
+
+// LangRust is App.Lang of a Rust site; empty = Python.
+const LangRust = "rust"
 
 const (
 	MaxWorkers     = 8
@@ -44,15 +49,17 @@ const (
 	MinPort        = 1024
 )
 
-// App is one Python site as the panel describes it. Any difference from the
+// App is one Python or Rust site as the panel describes it. Any difference from the
 // running one restarts the application.
 type App struct {
 	Domain string `json:"domain"`
 	Slug   string `json:"slug"`
 	Port   int    `json:"port"`
-	Python string `json:"python"` // "3.14"
+	Lang   string `json:"lang,omitempty"`
+	Python string `json:"python,omitempty"` // "3.14"
 	Mode   string `json:"mode"`
-	// Target is module:object for WSGI/ASGI; empty = found in the code.
+	// Target is module:object for WSGI/ASGI, the program's name for Rust;
+	// empty = found in the code.
 	Target  string `json:"target,omitempty"`
 	Command string `json:"command,omitempty"`
 	Workers int    `json:"workers"`
@@ -62,7 +69,7 @@ type App struct {
 	Env         []string `json:"env,omitempty"`
 	Stopped     bool     `json:"stopped,omitempty"`
 	// Restart and Setup are counters: a new Setup also reinstalls the
-	// requirements.
+	// requirements (builds the program again).
 	Restart int `json:"restart"`
 	Setup   int `json:"setup"`
 }
@@ -74,6 +81,7 @@ type file struct {
 var (
 	versionRe = regexp.MustCompile(`^3\.[0-9]{1,2}$`)
 	targetRe  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_.]*(\(\))?$`)
+	binRe     = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
 	envRe     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}=`)
 	dirRe     = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,5}$`)
 )
@@ -81,6 +89,13 @@ var (
 // ValidPublicDir accepts a directory inside app/ to serve directly:
 // relative, no hidden or parent parts.
 func ValidPublicDir(d string) bool { return len(d) <= 200 && dirRe.MatchString(d) }
+
+// ownPort reports whether the application opens 127.0.0.1:$PORT itself
+// instead of getting the open socket from the daemon.
+func (a App) ownPort() bool { return a.Mode == ModeCommand || a.Lang == LangRust }
+
+// builds reports whether the program is compiled before it runs.
+func (a App) builds() bool { return a.Lang == LangRust && a.Mode == ModeCargo }
 
 // Validate checks an application (both sides).
 func (a App) Validate() error {
@@ -90,11 +105,20 @@ func (a App) Validate() error {
 	if a.Port < MinPort || a.Port > 65535 {
 		return errors.New("port invalid")
 	}
-	if !versionRe.MatchString(a.Python) {
-		return fmt.Errorf("versiune Python invalidă: %q", a.Python)
+	switch a.Lang {
+	case "":
+		if !versionRe.MatchString(a.Python) {
+			return fmt.Errorf("versiune Python invalidă: %q", a.Python)
+		}
+	case LangRust:
+	default:
+		return errors.New("limbaj necunoscut")
 	}
 	switch a.Mode {
-	case ModeAuto, ModeWSGI, ModeASGI:
+	case ModeAuto, ModeWSGI, ModeASGI, ModeCargo:
+		if (a.Mode == ModeCargo) != (a.Lang == LangRust) {
+			return errors.New("mod de pornire necunoscut")
+		}
 	case ModeCommand:
 		if strings.TrimSpace(a.Command) == "" {
 			return errors.New("completează comanda de pornire (aplicația trebuie să asculte pe 127.0.0.1:$PORT)")
@@ -102,7 +126,11 @@ func (a App) Validate() error {
 	default:
 		return errors.New("mod de pornire necunoscut")
 	}
-	if a.Target != "" && !targetRe.MatchString(a.Target) {
+	if a.Lang == LangRust {
+		if a.Target != "" && !binRe.MatchString(a.Target) {
+			return errors.New("nume de program invalid: folosește numele din Cargo.toml, de ex. server")
+		}
+	} else if a.Target != "" && !targetRe.MatchString(a.Target) {
 		return errors.New("modul invalid: folosește modul:obiect, de ex. main:app sau proiect.wsgi:application")
 	}
 	if a.Workers < 1 || a.Workers > MaxWorkers {
@@ -184,6 +212,8 @@ type Status struct {
 	State   string    `json:"state"`
 	Message string    `json:"message,omitempty"`
 	Since   time.Time `json:"since"`
+	// Building: a new version is being compiled while the old one runs.
+	Building bool `json:"building,omitempty"`
 }
 
 // ReadStatus returns the daemon's report by domain.

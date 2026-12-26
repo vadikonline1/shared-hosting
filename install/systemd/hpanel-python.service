@@ -1,9 +1,9 @@
-# Runs the Python sites (internal/pyapp). The daemon is root only to start
+# Runs the Python and Rust sites (internal/pyapp). The daemon is root only to start
 # each application as its own site's user (hp_<slug>, checked again) and to
 # read the list the panel writes; it never touches the sites' files itself.
 # No User=root: with it, systemd 255 (Ubuntu 24.04) drops CAP_SETUID.
 [Unit]
-Description=hpanel Python sites
+Description=hpanel Python and Rust sites
 After=network-online.target mariadb.service postgresql.service
 Wants=network-online.target
 

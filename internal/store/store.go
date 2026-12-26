@@ -48,8 +48,8 @@ type Site struct {
 	// private_html automatically.
 	SecretsManual bool
 
-	// Apps (kind "node", "docker", "python") and reverse proxies (kind
-	// "proxy"). Python settings are in SitePython.
+	// Apps (kind "node", "docker", "python", "rust") and reverse proxies (kind
+	// "proxy"). Python and Rust settings are in SitePython.
 	Upstream      string // proxy: host:port to forward to
 	Image         string // node/docker: container image
 	Cmd           string // node/docker: command (empty = image default)
@@ -70,8 +70,14 @@ func (s *Site) IsApp() bool { return s.Kind == "node" || s.Kind == "docker" }
 // (package pyapp).
 func (s *Site) IsPython() bool { return s.Kind == "python" }
 
+// IsRust reports whether the site is a Rust program run natively.
+func (s *Site) IsRust() bool { return s.Kind == "rust" }
+
+// IsNative reports whether package pyapp runs the site.
+func (s *Site) IsNative() bool { return s.IsPython() || s.IsRust() }
+
 // IsProxied reports whether OLS forwards the site to an upstream.
-func (s *Site) IsProxied() bool { return s.IsApp() || s.IsPython() || s.Kind == "proxy" }
+func (s *Site) IsProxied() bool { return s.IsApp() || s.IsNative() || s.Kind == "proxy" }
 
 type Database struct {
 	ID     int64

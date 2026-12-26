@@ -16,13 +16,14 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
-// Python connects the panel to the daemon that runs the Python sites
+// Python connects the panel to the daemon that runs the Python and Rust sites
 // (hpanel-python.service).
 type Python struct {
 	File     string // applications, written here
 	Status   string // the daemon's report
 	LogDir   string
 	Versions func() []string // installed versions, newest first
+	Rust     func() string   // installed Rust version, "" = no Rust sites
 }
 
 // ErrNoPython is returned when Python sites are not available.
@@ -31,7 +32,7 @@ var ErrNoPython = errors.New("site-urile Python nu sunt activate pe acest server
 // PythonOn reports whether Python sites can be created. They always run as
 // the site's own user, so the shared sites user does not support them.
 func (m *Manager) PythonOn() bool {
-	return m.Python != nil && m.SiteUsers != nil && len(m.Python.Versions()) > 0
+	return m.Python != nil && m.SiteUsers != nil && m.Python.Versions != nil && len(m.Python.Versions()) > 0
 }
 
 // PythonVersions lists the versions a site can use, newest first.
@@ -42,12 +43,12 @@ func (m *Manager) PythonVersions() []string {
 	return m.Python.Versions()
 }
 
-// PythonOpts is what the Python settings form sets.
+// PythonOpts is what the Python or Rust settings form sets.
 type PythonOpts struct {
 	Version, Mode, Target, Command, Env, PostInstall, StaticDir, MediaDir string
 	Workers                                                               int
-	// Sample is the starter project of a new site: flask, fastapi, django
-	// or "" (empty app/).
+	// Sample is the starter project of a new site: a key of PythonSamples or
+	// RustSamples, "" = empty app/.
 	Sample string
 }
 
@@ -58,17 +59,27 @@ var PythonSamples = []struct{ Key, Name string }{
 
 // checkPython validates o into the site and its Python settings.
 func (m *Manager) checkPython(site *store.Site, p *store.SitePython, o PythonOpts) error {
-	if !m.PythonOn() {
-		return ErrNoPython
-	}
-	if o.Version == "" {
-		o.Version = m.Python.Versions()[0]
-	}
-	if o.Version != p.Version && !slices.Contains(m.Python.Versions(), o.Version) {
-		return fmt.Errorf("Python %q nu e instalat pe server", o.Version)
-	}
-	if o.Mode == "" {
-		o.Mode = pyapp.ModeAuto
+	if site.IsRust() {
+		if m.RustVersion() == "" {
+			return ErrNoRust
+		}
+		o.Version, o.Workers = "", 1
+		if o.Mode == "" {
+			o.Mode = pyapp.ModeCargo
+		}
+	} else {
+		if !m.PythonOn() {
+			return ErrNoPython
+		}
+		if o.Version == "" {
+			o.Version = m.Python.Versions()[0]
+		}
+		if o.Version != p.Version && !slices.Contains(m.Python.Versions(), o.Version) {
+			return fmt.Errorf("Python %q nu e instalat pe server", o.Version)
+		}
+		if o.Mode == "" {
+			o.Mode = pyapp.ModeAuto
+		}
 	}
 	if o.Workers == 0 {
 		o.Workers = pyapp.DefaultWorkers
@@ -109,7 +120,11 @@ func (m *Manager) checkPython(site *store.Site, p *store.SitePython, o PythonOpt
 
 func (m *Manager) pythonApp(s *store.Site, p *store.SitePython) pyapp.App {
 	env, _ := ParseEnv(s.Env)
-	return pyapp.App{Domain: s.Domain, Slug: s.Slug, Port: s.HostPort, Python: p.Version, Mode: p.Mode, Target: p.Target,
+	lang := ""
+	if s.IsRust() {
+		lang = pyapp.LangRust
+	}
+	return pyapp.App{Lang: lang, Domain: s.Domain, Slug: s.Slug, Port: s.HostPort, Python: p.Version, Mode: p.Mode, Target: p.Target,
 		Command: s.Cmd, Workers: p.Workers, PostInstall: p.PostInstall, Env: env,
 		Stopped: p.Stopped || s.Suspended, Restart: s.RestartGen, Setup: p.Setup}
 }
@@ -122,7 +137,7 @@ func (m *Manager) writePython(all []store.Site, py map[int64]store.SitePython) e
 	apps := []pyapp.App{}
 	for i := range all {
 		p, ok := py[all[i].ID]
-		if !all[i].IsPython() || !ok {
+		if !all[i].IsNative() || !ok {
 			continue
 		}
 		apps = append(apps, m.pythonApp(&all[i], &p))
@@ -153,7 +168,7 @@ func (m *Manager) makePublicDirs(domain string, p store.SitePython) {
 
 // PythonStatus is the daemon's report about a site.
 func (m *Manager) PythonStatus(site *store.Site) pyapp.Status {
-	if m.Python == nil || !site.IsPython() {
+	if m.Python == nil || !site.IsNative() {
 		return pyapp.Status{}
 	}
 	all, err := pyapp.ReadStatus(m.Python.Status)
@@ -165,7 +180,7 @@ func (m *Manager) PythonStatus(site *store.Site) pyapp.Status {
 
 // PythonLogPath is the application's log, "" when there is none.
 func (m *Manager) PythonLogPath(site *store.Site) string {
-	if m.Python == nil || !site.IsPython() {
+	if m.Python == nil || !site.IsNative() {
 		return ""
 	}
 	return pyapp.LogPath(m.Python.LogDir, site.Domain)
@@ -178,8 +193,8 @@ func (m *Manager) PythonAction(id int64, action string) error {
 	if err != nil {
 		return err
 	}
-	if !site.IsPython() {
-		return errors.New("site-ul nu e Python")
+	if !site.IsNative() {
+		return errors.New("site-ul nu e Python sau Rust")
 	}
 	if site.Suspended && action != "stop" {
 		return errors.New("site-ul e oprit: pornește-l mai întâi")
@@ -247,19 +262,24 @@ func (m *Manager) waitPythonGone(ctx context.Context, domain string) {
 	log.Printf("%s: aplicația Python nu s-a oprit la timp", domain)
 }
 
-// backupExcludesFor leaves the virtual environment out of a Python site's
-// backups: it is large and made again from requirements.txt.
-func (m *Manager) backupExcludesFor(site *store.Site, venv string) []string {
-	if !site.IsPython() {
-		return backupExcludes
+// backupExcludesFor leaves out what is large and made again from the code:
+// a Python site's virtual environment, a Rust site's build. root is where
+// the site's directory is, as the backup names it ("" = relative).
+func (m *Manager) backupExcludesFor(site *store.Site, root string) []string {
+	out := slices.Clone(backupExcludes)
+	switch {
+	case site.IsPython():
+		out = append(out, filepath.Join(root, "venv"))
+	case site.IsRust():
+		out = append(out, filepath.Join(root, "build"), filepath.Join(root, ".cargo"))
 	}
-	return append(slices.Clone(backupExcludes), venv)
+	return out
 }
 
 // samplePython applies a starter project's settings before the site exists.
 func samplePython(o *PythonOpts) error {
 	switch o.Sample {
-	case "", "flask", "fastapi":
+	case "", "flask", "fastapi", "axum", "actix", "rocket":
 	case "django":
 		if o.PostInstall == "" {
 			o.PostInstall = "python manage.py migrate --noinput && python manage.py collectstatic --noinput"
@@ -271,13 +291,13 @@ func samplePython(o *PythonOpts) error {
 			o.Env = strings.TrimSpace("SECRET_KEY=" + auth.RandomToken(48) + "\n" + o.Env)
 		}
 	default:
-		return errors.New("exemplu Python necunoscut")
+		return errors.New("exemplu necunoscut")
 	}
 	return nil
 }
 
 func writePythonSample(dir, sample string) error {
-	for name, text := range pythonSamples[sample] {
+	for name, text := range appSamples[sample] {
 		p := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o775); err != nil {
 			return err
@@ -289,7 +309,8 @@ func writePythonSample(dir, sample string) error {
 	return nil
 }
 
-var pythonSamples = map[string]map[string]string{
+// appSamples holds the files of all starter projects (see also rust.go).
+var appSamples = map[string]map[string]string{
 	"flask": {
 		"requirements.txt": "flask\n",
 		"app.py": `# Exemplu creat de hpanel. Înlocuiește cu aplicația ta.

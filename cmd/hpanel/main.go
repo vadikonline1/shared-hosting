@@ -11,7 +11,7 @@
 //	hpanel reload             request a graceful OLS reload (used by acme.sh)
 //	hpanel cron-daemon -jobs <file>  run site cron jobs (as the sites user)
 //	hpanel python-daemon      root, from hpanel-python.service only: keep the
-//	                          Python sites running, each as its site's user
+//	                          Python and Rust sites running, each as its site's user
 //	hpanel ols-prepare <httpd_config.conf> <sites user> <include path>
 //	                          installer only (root): prepare OLS's main config
 //	hpanel firewall-apply     root, from hpanel-firewall units only: load the
@@ -141,7 +141,7 @@ func main() {
 		return
 	}
 	if flag.Arg(0) == "python-daemon" {
-		// Root, from hpanel-python.service: starts each Python site as its
+		// Root, from hpanel-python.service: starts each Python and Rust site as its
 		// own user (py-exec); the list of sites is data, checked again.
 		pythonDaemon()
 		return
@@ -333,10 +333,16 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 			Root: cfg.SitesRoot,
 		}
 	}
-	if cfg.Python.Enabled && cfg.SiteUsers {
+	if (cfg.Python.Enabled || cfg.Rust.Enabled) && cfg.SiteUsers {
 		m.Python = &sites.Python{
 			File: filepath.Join(cfg.DataDir, "run", "pyapps.json"), Status: filepath.Join(stateDir, "pyapps.json"),
-			LogDir: pythonLogs, Versions: pyapp.Versions,
+			LogDir: pythonLogs,
+		}
+		if cfg.Python.Enabled {
+			m.Python.Versions = pyapp.Versions
+		}
+		if cfg.Rust.Enabled {
+			m.Python.Rust = pyapp.RustVersion
 		}
 	}
 	if cfg.DNS.Dir != "" {
@@ -741,10 +747,10 @@ func siteUsersApply() {
 	}
 }
 
-// pythonLogs holds the output of the Python sites, written by the daemon.
+// pythonLogs holds the output of the Python and Rust sites, written by the daemon.
 const pythonLogs = "/var/log/hpanel-python"
 
-// pythonDaemon keeps the Python sites running (root).
+// pythonDaemon keeps the Python and Rust sites running (root).
 func pythonDaemon() {
 	if os.Geteuid() != 0 {
 		log.Fatal("python-daemon rulează doar ca root (hpanel-python.service)")

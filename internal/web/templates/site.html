@@ -14,7 +14,7 @@
       <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#info"/></svg>Detalii</h2></div>
       <dl class="kv">
         <dt>Director</dt><dd><code>{{.Data.Root}}</code></dd>
-        <dt>Tip</dt><dd>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "python"}}Python{{with .Data.Py}} {{.Version}}{{end}}{{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy → <code>{{$s.Upstream}}</code>{{else}}HTML static{{end}}</dd>
+        <dt>Tip</dt><dd>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "python"}}Python{{with .Data.Py}} {{.Version}}{{end}}{{else if eq $s.Kind "rust"}}Rust{{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy → <code>{{$s.Upstream}}</code>{{else}}HTML static{{end}}</dd>
         <dt>Gazde</dt><dd>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.Wildcard}}, *.{{$s.Domain}}{{end}}{{if $s.PanelAlias}}<div class="mute small">panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}</div>{{end}}</dd>
         {{if $s.HostPort}}<dt>Port local</dt><dd><code>127.0.0.1:{{$s.HostPort}}</code></dd>{{end}}
         <dt>Creat</dt><dd>{{time $s.CreatedAt}}</dd>
@@ -118,42 +118,51 @@
 {{with .Data.Py}}{{$py := .}}{{$st := $.Data.PyStatus}}
 <section id="app" data-tab>
   <div class="card">
-    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#python"/></svg>Aplicație Python</h2><p>Rulează ca utilizatorul site-ului, din <a href="/sites/{{$s.ID}}/files?p=app">app/</a>, cu pachetele din <code>venv/</code>.</p></div>
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#{{$s.Kind}}"/></svg>Aplicație {{if $s.IsRust}}Rust{{else}}Python{{end}}</h2><p>Rulează ca utilizatorul site-ului, din <a href="/sites/{{$s.ID}}/files?p=app">app/</a>{{if $s.IsRust}}, compilată în <code>build/</code>{{else}}, cu pachetele din <code>venv/</code>{{end}}.</p></div>
       <div>
-      {{if eq $st.State "running"}}<span class="badge on">rulează</span> <span class="mute small">din {{time $st.Since}}</span>
-      {{else if eq $st.State "installing"}}<span class="badge info">se instalează</span>
+      {{if eq $st.State "running"}}<span class="badge on">rulează</span> <span class="mute small">din {{time $st.Since}}</span>{{if $st.Building}} <span class="badge info">se compilează</span>{{end}}
+      {{else if eq $st.State "installing"}}<span class="badge info">{{if $s.IsRust}}se compilează{{else}}se instalează{{end}}</span>
       {{else if eq $st.State "starting"}}<span class="badge info">pornește</span>
       {{else if eq $st.State "stopped"}}<span class="badge">oprită</span>
       {{else if eq $st.State "failed"}}<span class="badge err">eroare</span>
       {{else}}<span class="badge warn">{{or $st.Message "în așteptare"}}</span>{{end}}
       </div></div>
     {{if eq $st.State "failed"}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{$st.Message}}. Detalii în <a href="/sites/{{$s.ID}}/logs">Loguri</a>.</div></div>
-    {{else if or (eq $st.State "installing") (eq $st.State "starting")}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>Durează de la câteva secunde la câteva minute, după pachete. Reîncarcă pagina ca să vezi starea.</div></div>{{end}}
+    {{else if $st.Building}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>Versiunea nouă se compilează; cea veche răspunde vizitatorilor până e gata. Reîncarcă pagina ca să vezi starea.</div></div>
+    {{else if $st.Message}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{$st.Message}}. Detalii în <a href="/sites/{{$s.ID}}/logs">Loguri</a>.</div></div>
+    {{else if or (eq $st.State "installing") (eq $st.State "starting")}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>{{if $s.IsRust}}Prima compilare durează câteva minute, următoarele mult mai puțin.{{else}}Durează de la câteva secunde la câteva minute, după pachete.{{end}} Reîncarcă pagina ca să vezi starea.</div></div>{{end}}
     <div class="row">
       {{range $a := (list "start" "stop" "restart" "install")}}{{if not (or (and (eq $a "start") (not $py.Stopped)) (and (eq $a "stop") $py.Stopped))}}
       <form method="post" action="/sites/{{$s.ID}}/app/{{$a}}" class="inline">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button class="ghost sm">{{if eq $a "start"}}<svg><use href="/static/icons.svg#play"/></svg>Pornește{{else if eq $a "stop"}}<svg><use href="/static/icons.svg#stop"/></svg>Oprește{{else if eq $a "restart"}}<svg><use href="/static/icons.svg#refresh"/></svg>Repornește{{else}}<svg><use href="/static/icons.svg#download"/></svg>Reinstalează pachetele{{end}}</button>
+        <button class="ghost sm">{{if eq $a "start"}}<svg><use href="/static/icons.svg#play"/></svg>Pornește{{else if eq $a "stop"}}<svg><use href="/static/icons.svg#stop"/></svg>Oprește{{else if eq $a "restart"}}<svg><use href="/static/icons.svg#refresh"/></svg>Repornește{{else}}<svg><use href="/static/icons.svg#download"/></svg>{{if $s.IsRust}}Compilează din nou{{else}}Reinstalează pachetele{{end}}{{end}}</button>
       </form>
       {{end}}{{end}}
     </div>
   </div>
   <div class="card">
-    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Configurație</h2><span class="tag">Python {{.Version}}</span></div>
+    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Configurație</h2><span class="tag">{{if $s.IsRust}}Rust {{$.Data.RustVersion}}{{else}}Python {{.Version}}{{end}}</span></div>
     <form method="post" action="/sites/{{$s.ID}}/app" class="stack">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <div class="form-grid">
+        {{if $s.IsRust}}
+        <label class="field">Pornire <select name="py_mode">{{range $.Data.PyModes}}<option value="{{.Key}}"{{if eq .Key $py.Mode}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+        <label class="field">Program <span class="hint">doar dacă proiectul are mai multe</span><input name="py_target" value="{{.Target}}" placeholder="server" class="mono" spellcheck="false"></label>
+        <label class="field span-all">Comandă proprie <span class="hint">doar la „Comandă proprie”, de ex. un program compilat de tine; ascultă pe 127.0.0.1:$PORT</span><input name="cmd" value="{{$s.Cmd}}" placeholder="exec ./server" class="mono" spellcheck="false"></label>
+        <label class="field span-all">După compilare <span class="hint">opțional, rulează în app/</span><input name="py_post" value="{{.PostInstall}}" class="mono" spellcheck="false"></label>
+        {{else}}
         <label class="field">Versiune <select name="py_version">{{range $.Data.PyVersions}}<option value="{{.}}"{{if eq . $py.Version}} selected{{end}}>Python {{.}}</option>{{end}}</select></label>
         <label class="field">Pornire <select name="py_mode">{{range $.Data.PyModes}}<option value="{{.Key}}"{{if eq .Key $py.Mode}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
         <label class="field">Modul <span class="hint">gol = găsit automat</span><input name="py_target" value="{{.Target}}" placeholder="proiect.wsgi:application" class="mono" spellcheck="false"></label>
         <label class="field">Procese <input name="py_workers" type="number" min="1" max="{{$.Data.PyMaxWorkers}}" value="{{.Workers}}"></label>
         <label class="field span-all">Comandă proprie <span class="hint">doar la „Comandă proprie”; ascultă pe 127.0.0.1:$PORT</span><input name="cmd" value="{{$s.Cmd}}" placeholder="streamlit run main.py --server.address 127.0.0.1 --server.port $PORT" class="mono" spellcheck="false"></label>
         <label class="field span-all">După instalarea pachetelor <span class="hint">opțional, rulează în app/</span><input name="py_post" value="{{.PostInstall}}" placeholder="python manage.py migrate --noinput &amp;&amp; python manage.py collectstatic --noinput" class="mono" spellcheck="false"></label>
+        {{end}}
         <label class="field">Fișiere statice <span class="hint">din app/, servite la /static/</span><input name="py_static" value="{{.StaticDir}}" placeholder="staticfiles" class="mono" spellcheck="false"></label>
         <label class="field">Fișiere media <span class="hint">din app/, servite la /media/</span><input name="py_media" value="{{.MediaDir}}" placeholder="media" class="mono" spellcheck="false"></label>
       </div>
       <label class="field">Variabile de mediu <textarea name="env" class="small code" placeholder="CHEIE=valoare">{{$s.Env}}</textarea></label>
-      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Pachetele vin din <code>app/requirements.txt</code> sau <code>pyproject.toml</code>. După ce schimbi fișierul apasă „Reinstalează pachetele”; după ce schimbi codul, „Repornește”. În cron folosește <code>venv/bin/python app/manage.py …</code>.</span></p>
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if $s.IsRust}}Aplicația primește portul în <code>PORT</code> (Rocket: <code>ROCKET_PORT</code>). După ce schimbi codul apasă „Compilează din nou”: versiunea veche răspunde până e gata cea nouă și rămâne dacă noua nu se compilează.{{else}}Pachetele vin din <code>app/requirements.txt</code> sau <code>pyproject.toml</code>. După ce schimbi fișierul apasă „Reinstalează pachetele”; după ce schimbi codul, „Repornește”. În cron folosește <code>venv/bin/python app/manage.py …</code>.{{end}}</span></p>
       <div class="form-actions"><button><svg><use href="/static/icons.svg#check"/></svg>Salvează și repornește</button></div>
     </form>
   </div>
@@ -235,6 +244,7 @@
     <dl class="kv">
       <dt>Cale</dt><dd><code class="wrap">{{.Data.Root}}/{{.Data.PrivateDir}}/</code></dd>
       {{if eq $s.Kind "php"}}<dt>Citire din PHP</dt><dd><code class="wrap">$cfg = require dirname($_SERVER['DOCUMENT_ROOT']) . '/{{.Data.PrivateDir}}/config.php';</code></dd>
+      {{else if $s.IsRust}}<dt>Citire din Rust</dt><dd><code class="wrap">std::fs::read_to_string("{{.Data.Root}}/{{.Data.PrivateDir}}/config.json")</code></dd>
       {{else if $s.IsPython}}<dt>Citire din Python</dt><dd><code class="wrap">open("{{.Data.Root}}/{{.Data.PrivateDir}}/config.json")</code></dd>
       {{else if $s.IsApp}}<dt>În container</dt><dd>{{if eq $s.BuildKind "compose"}}<span class="mute">Un proiect compose își montează singur directoarele.</span>{{else}}<code>{{.Data.PrivateMount}}/</code>, doar citire<div class="mute small">Aplicațiile create mai demult îl primesc la următoarea reinstalare.</div>{{end}}</dd>{{end}}
     </dl>

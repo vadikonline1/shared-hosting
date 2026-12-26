@@ -18,6 +18,8 @@ func (s *Server) gitData(r *http.Request, site *store.Site, data map[string]any)
 	data["GitKeep"] = ".env uploads"
 	if site.IsPython() {
 		data["GitKeep"] = sites.PythonGitKeep
+	} else if site.IsRust() {
+		data["GitKeep"] = sites.RustGitKeep
 	}
 	data["GitTargets"] = sites.GitTargets(site)
 	data["GitIntervals"] = sites.GitIntervals

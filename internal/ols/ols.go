@@ -30,13 +30,13 @@ type Site struct {
 	User       string
 	Domain     string
 	Slug       string
-	Kind       string // "php", "static", "proxy", "node", "docker", "python"
+	Kind       string // "php", "static", "proxy", "node", "docker", "python", "rust"
 	PanelAlias bool
 	SSL        bool
-	// Upstream is host:port for proxied kinds (proxy/node/docker/python).
+	// Upstream is host:port for proxied kinds (proxy/node/docker/python/rust).
 	Upstream string
 	// StaticDir and MediaDir, inside the site's app/, are served directly at
-	// /static/ and /media/ (python).
+	// /static/ and /media/ (python, rust).
 	StaticDir, MediaDir string
 	// Wildcard maps *.<domain> to the site too (exact hosts, such as the
 	// panel aliases, still match first).
