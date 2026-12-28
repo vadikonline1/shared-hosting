@@ -66,7 +66,7 @@ p{margin:0 0 var(--sp-3)}
 p:last-child{margin-bottom:0}
 code,pre,kbd{font-family:var(--mono);font-size:.84em}
 code{background:var(--code-bg);padding:.1rem .4rem;border-radius:5px;color:var(--text-2)}
-code.wrap{word-break:break-all;white-space:pre-wrap}
+code.wrap{word-break:break-all;white-space:pre-wrap;font-variant-ligatures:none}
 pre{background:var(--code-bg);padding:var(--sp-3) var(--sp-4);border-radius:var(--r);overflow:auto;margin:0 0 var(--sp-3)}
 strong{font-weight:600}
 [hidden]{display:none!important}

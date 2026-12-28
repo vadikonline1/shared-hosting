@@ -93,15 +93,28 @@ func (m *Manager) SaveGit(siteID int64, o GitOpts) error {
 	if !okInt {
 		return errors.New("interval invalid")
 	}
-	g := &store.SiteGit{SiteID: siteID, URL: r.URL, Mode: r.Mode, Branch: r.Branch, Token: r.Token,
-		Target: o.Target, Keep: strings.Join(keep, " "), Interval: o.Interval, HookSecret: auth.RandomToken(24)}
-	if old != nil {
-		g.HookSecret = old.HookSecret
+	secret, err := m.GitHookSecret(siteID)
+	if err != nil {
+		return err
 	}
+	g := &store.SiteGit{SiteID: siteID, URL: r.URL, Mode: r.Mode, Branch: r.Branch, Token: r.Token,
+		Target: o.Target, Keep: strings.Join(keep, " "), Interval: o.Interval, HookSecret: secret}
 	return m.Store.SaveSiteGit(g)
 }
 
-// GitHookOK checks a webhook secret in constant time.
+// GitHookSecret is the site's webhook token. It exists before the Git
+// settings are saved, so the panel can always show the final address.
+func (m *Manager) GitHookSecret(siteID int64) (string, error) {
+	if g, err := m.Store.SiteGit(siteID); err == nil {
+		return g.HookSecret, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return "", err
+	}
+	return m.Store.SiteHook(siteID, auth.RandomToken(24))
+}
+
+// GitHookOK checks a webhook secret in constant time. Without saved Git
+// settings there is nothing to deploy, so no secret is accepted.
 func (m *Manager) GitHookOK(siteID int64, secret string) bool {
 	g, err := m.Store.SiteGit(siteID)
 	return err == nil && secret != "" && subtle.ConstantTimeCompare([]byte(g.HookSecret), []byte(secret)) == 1

@@ -70,6 +70,17 @@ func (s *Store) SaveSiteGit(g *SiteGit) error {
 	return err
 }
 
+// SiteHook returns the webhook token reserved for a site whose Git settings
+// are not saved yet; the first call stores fresh.
+func (s *Store) SiteHook(siteID int64, fresh string) (string, error) {
+	if _, err := s.db.Exec(`INSERT INTO site_hook(site_id, secret) VALUES(?,?) ON CONFLICT(site_id) DO NOTHING`, siteID, fresh); err != nil {
+		return "", err
+	}
+	var secret string
+	err := s.db.QueryRow(`SELECT secret FROM site_hook WHERE site_id=?`, siteID).Scan(&secret)
+	return secret, err
+}
+
 func (s *Store) SetGitResult(siteID int64, ref, sha, status string) error {
 	_, err := s.db.Exec(`UPDATE site_git SET last_ref=?, last_sha=?, last_at=?, last_status=? WHERE site_id=?`,
 		ref, sha, time.Now().Unix(), status, siteID)

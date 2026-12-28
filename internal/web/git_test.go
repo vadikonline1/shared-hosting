@@ -45,6 +45,18 @@ func TestGitDeploy(t *testing.T) {
 	os.WriteFile(filepath.Join(pub, "uploads", "user.jpg"), []byte("img"), 0o644)
 	os.WriteFile(filepath.Join(pub, ".env"), []byte("SECRET=1"), 0o644)
 
+	// The webhook address and token show before anything is saved, but do
+	// nothing yet.
+	hookRe := regexp.MustCompile(`/hooks/git/1/([A-Za-z0-9_-]+)`)
+	_, fresh := e.get("/sites/1")
+	early := hookRe.FindStringSubmatch(fresh)
+	if early == nil || !strings.Contains(fresh, `<code class="wrap">`+early[1]+`</code>`) {
+		t.Fatal("webhook not shown before setup")
+	}
+	if code := (&http2{e}).post(early[0]); code != 404 {
+		t.Fatalf("hook without git settings: %d", code)
+	}
+
 	if _, body := e.post("/sites/1/git", url.Values{"url": {"http://x.ro/r.git"}, "mode": {"branch"}, "branch": {"main"}, "target": {"public_html"}, "interval": {"0"}}); !strings.Contains(body, "https://") {
 		t.Fatal("http url accepted")
 	}
@@ -70,9 +82,9 @@ func TestGitDeploy(t *testing.T) {
 	if strings.Contains(page, "tok-123") || !strings.Contains(page, "salvat; gol = neschimbat") {
 		t.Fatal("token shown or not saved")
 	}
-	hook := regexp.MustCompile(`/hooks/git/1/[A-Za-z0-9_-]+`).FindString(page)
-	if hook == "" {
-		t.Fatal("no webhook url")
+	hook := hookRe.FindString(page)
+	if hook != early[0] {
+		t.Fatalf("webhook url changed on save: %q, was %q", hook, early[0])
 	}
 	// Save without token keeps it.
 	e.post("/sites/1/git", url.Values{"url": {"file://" + repo}, "mode": {"branch"}, "branch": {"main"}, "target": {"public_html"}, "keep": {".env uploads"}, "interval": {"15"}})

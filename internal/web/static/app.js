@@ -96,14 +96,16 @@
       });
     });
 
-    // Copy buttons: <button data-copy="text">.
+    // Copy buttons: <button data-copy="text"><span>label</span></button>.
     $$("[data-copy]").forEach((b) => b.addEventListener("click", () => {
       if (!navigator.clipboard) return;
       navigator.clipboard.writeText(b.dataset.copy).then(() => {
-        const t = b.getAttribute("aria-label") || "";
-        b.setAttribute("aria-label", "Copiat");
+        const label = $("span", b);
+        if (!label || b.classList.contains("copied")) return;
+        const t = label.textContent;
+        label.textContent = "Copiat";
         b.classList.add("copied");
-        setTimeout(() => { b.setAttribute("aria-label", t); b.classList.remove("copied"); }, 1500);
+        setTimeout(() => { label.textContent = t; b.classList.remove("copied"); }, 1500);
       });
     }));
 
