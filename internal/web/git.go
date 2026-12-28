@@ -21,7 +21,7 @@ func (s *Server) gitData(r *http.Request, site *store.Site, data map[string]any)
 	} else if site.IsRust() {
 		data["GitKeep"] = sites.RustGitKeep
 	}
-	data["GitTargets"] = sites.GitTargets(site)
+	data["GitTargets"] = s.Sites.GitTargets(site)
 	data["GitIntervals"] = sites.GitIntervals
 	if g, err := s.Store.SiteGit(site.ID); err == nil {
 		data["Git"] = g

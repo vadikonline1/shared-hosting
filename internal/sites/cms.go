@@ -53,7 +53,7 @@ func (m *Manager) doInstallWordPress(ctx context.Context, siteID int64, admin cm
 	}
 	defer fm.Close()
 
-	// Unpack into tmp/, then move wordpress/* into public_html.
+	// Unpack into tmp/, then move wordpress/* into the served directory.
 	stage := fmt.Sprintf("tmp/wp-install-%d", time.Now().UnixNano())
 	defer os.RemoveAll(filepath.Join(root, stage))
 	if err := fm.Mkdir(stage); err != nil {
@@ -76,13 +76,14 @@ func (m *Manager) doInstallWordPress(ctx context.Context, siteID int64, admin cm
 	if _, err := fm.Stat(from + "/wp-settings.php"); err != nil {
 		return fmt.Errorf("arhiva WordPress nu conține wordpress/wp-settings.php")
 	}
-	_ = fm.Remove("public_html/index.html")
+	pub := site.DocRoot()
+	_ = fm.Remove(pub + "/index.html")
 	ents, err := fm.ReadDir(from)
 	if err != nil {
 		return err
 	}
 	for _, e := range ents {
-		if err := fm.Rename(from+"/"+e.Name(), "public_html/"+e.Name()); err != nil {
+		if err := fm.Rename(from+"/"+e.Name(), pub+"/"+e.Name()); err != nil {
 			return fmt.Errorf("mutarea %s: %w", e.Name(), err)
 		}
 	}
@@ -95,7 +96,7 @@ func (m *Manager) doInstallWordPress(ctx context.Context, siteID int64, admin cm
 	if host == "" {
 		host = "localhost"
 	}
-	cfg, err := fm.OpenFile("public_html/wp-config.php", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
+	cfg, err := fm.OpenFile(pub+"/wp-config.php", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
 	if err != nil {
 		return err
 	}
@@ -108,7 +109,7 @@ func (m *Manager) doInstallWordPress(ctx context.Context, siteID int64, admin cm
 	}
 	// PHP runs as the sites user, in the sites group: WordPress must be
 	// able to write its files for updates, plugins and uploads.
-	_ = filepath.WalkDir(filepath.Join(root, "public_html"), func(p string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(filepath.Join(root, pub), func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.Type()&fs.ModeSymlink != 0 {
 			return nil
 		}

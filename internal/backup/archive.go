@@ -116,13 +116,10 @@ func WriteArchive(dst, siteDir string, exclude []string, dumpDir string) (err er
 				}
 			}
 			if d.Type()&fs.ModeSymlink != 0 {
-				// base is the site, or its public_html (backup before a deploy).
-				in := filepath.ToSlash(rel)
-				if filepath.Base(base) == files.PublicDir {
-					in = files.PublicDir + "/" + in
-				}
+				// base is the site, or a directory in its public_html (backup
+				// before a deploy): the whole path tells how deep p is.
 				to, err := os.Readlink(p)
-				if err != nil || !files.IsMovedLink(in, to) {
+				if err != nil || !files.IsMovedLink(filepath.ToSlash(p), to) {
 					return nil
 				}
 				info, err := d.Info()

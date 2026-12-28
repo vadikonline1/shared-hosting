@@ -81,8 +81,16 @@ func (m *Manager) autoRecords(site *store.Site) []dnszone.Record {
 		for _, n := range m.dnsNames(site) {
 			out = append(out, dnszone.Record{Name: n, Type: addrType(ip), Content: ip.String()})
 		}
+		hosts, _ := m.Store.SiteHosts(site.ID)
+		var subs []string
+		for _, h := range hosts {
+			if under(h.Host, site.Domain) {
+				subs = append(subs, h.Host)
+				out = append(out, dnszone.Record{Name: h.Host, Type: addrType(ip), Content: ip.String()})
+			}
+		}
 		for _, ns := range m.Nameservers() {
-			if strings.HasSuffix(ns, "."+site.Domain) && !slices.Contains(m.dnsNames(site), ns) {
+			if strings.HasSuffix(ns, "."+site.Domain) && !slices.Contains(m.dnsNames(site), ns) && !slices.Contains(subs, ns) {
 				out = append(out, dnszone.Record{Name: ns, Type: addrType(ip), Content: ip.String()})
 			}
 		}

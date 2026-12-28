@@ -12,6 +12,7 @@ package ols
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -52,9 +53,29 @@ type Site struct {
 	// Secrets refuses the names that package files moves to private_html,
 	// also before they are found and when HideFiles is off.
 	Secrets bool
-	// DenyPaths, relative to public_html, are refused (moved secrets of a
-	// site without its own user).
+	// DenyPaths, relative to the served directory, are refused (moved
+	// secrets of a site without its own user).
 	DenyPaths []string
+	// DenyDirs, in the served directory, belong to other domains of the site.
+	DenyDirs []string
+
+	// SiteDomain names the site directory when Domain is one more domain of
+	// an existing site ("" = Domain).
+	SiteDomain string
+	// DocRoot is the served directory, relative to the site ("" = public_html).
+	DocRoot string
+	// CertDomain is whose certificate to use ("" = Domain).
+	CertDomain string
+	// NoWWW: www.<domain> is not served (subdomains).
+	NoWWW bool
+}
+
+// LogPrefix keeps the logs of a site's other domains apart, in the same logs/.
+func (s Site) LogPrefix() string {
+	if s.SiteDomain == "" || s.SiteDomain == s.Domain {
+		return ""
+	}
+	return s.Domain + "-"
 }
 
 // PHPKey changes with the site's PHP binary and settings. It is part of the
@@ -207,7 +228,10 @@ func (r *Renderer) PanelHasCert() bool {
 
 // Hosts returns the hostnames a site answers on.
 func Hosts(s Site) []string {
-	h := []string{s.Domain, "www." + s.Domain}
+	h := []string{s.Domain}
+	if !s.NoWWW {
+		h = append(h, "www."+s.Domain)
+	}
 	if s.Wildcard {
 		h = append(h, "*."+s.Domain)
 	}
@@ -295,7 +319,8 @@ func (r *Renderer) RenderAll(sites []Site) error {
 
 	for _, s := range sites {
 		name := "site_" + s.Slug
-		cert, key := r.CertPaths(s.Domain)
+		root := r.SiteRoot(cmp.Or(s.SiteDomain, s.Domain))
+		cert, key := r.CertPaths(cmp.Or(s.CertDomain, s.Domain))
 		if s.SSL && !(fileExists(cert) && fileExists(key)) {
 			// A missing certificate would make OLS reject the vhost: serve
 			// the site over HTTP until it is issued again.
@@ -307,14 +332,14 @@ func (r *Renderer) RenderAll(sites []Site) error {
 			tpl = suspendedTpl
 		}
 		if err := r.writeVHost(vdir, name, tpl, map[string]any{
-			"R": r, "S": s, "Hide": rules.HideFiles, "Root": r.SiteRoot(s.Domain), "Cert": cert, "Key": key,
+			"R": r, "S": s, "Hide": rules.HideFiles, "Root": root, "Cert": cert, "Key": key,
 		}, want); err != nil {
 			return err
 		}
 		// Only PHP sites bring their own handler (as the site's user). In any
 		// other site a .php file would run through the server-wide one, as
 		// the shared user that can read every site.
-		refs = append(refs, vhostRef{name, r.SiteRoot(s.Domain), filepath.Join(vdir, name+".conf"), s.Kind != "php"})
+		refs = append(refs, vhostRef{name, root, filepath.Join(vdir, name+".conf"), s.Kind != "php"})
 		hosts := strings.Join(Hosts(s), ", ")
 		httpMaps = append(httpMaps, mapping{name, hosts})
 		if s.SSL {
@@ -588,6 +613,9 @@ RewriteRule ^ - [F,L]
 RewriteCond %{REQUEST_URI} ^{{pathRe .}}$
 RewriteRule ^ - [F,L]
 {{- end}}
+{{- end}}{{range .S.DenyDirs}}
+RewriteCond %{REQUEST_URI} ^{{pathRe .}}(/|$)
+RewriteRule ^ - [F,L]
 {{- end}}`
 
 const acmeContext = `
@@ -649,16 +677,16 @@ vhssl {
 `))
 
 var siteTpl = template.Must(template.New("site").Funcs(funcs).Parse(`# hpanel: {{.S.Domain}}
-docRoot                   $VH_ROOT/public_html
+docRoot                   $VH_ROOT/{{or .S.DocRoot "public_html"}}
 enableGzip                1
 
-errorlog $VH_ROOT/logs/error.log {
+errorlog $VH_ROOT/logs/{{.S.LogPrefix}}error.log {
   useServer               0
   logLevel                ERROR
   rollingSize             10M
 }
 
-accesslog $VH_ROOT/logs/access.log {
+accesslog $VH_ROOT/logs/{{.S.LogPrefix}}access.log {
   useServer               0
   rollingSize             10M
   keepDays                30
@@ -747,7 +775,7 @@ php_admin_value disable_functions "{{.S.DisableFunctions}}"
 rewrite {
   enable                  1
   autoLoadHtaccess        1
-{{- if or .S.SSL .Hide (and .S.Secrets (not .S.Upstream))}}
+{{- if or .S.SSL .Hide .S.DenyDirs (and .S.Secrets (not .S.Upstream))}}
   rules                   <<<END_rules` + hideFiles + `
 {{- if .S.SSL}}
 RewriteCond %{HTTPS} !on

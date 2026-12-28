@@ -49,6 +49,17 @@ func TestLocalDNS(t *testing.T) {
 		t.Fatal("root not triggered")
 	}
 
+	// A subdomain gets its record; one the user has for that name goes first.
+	e.post("/sites/subdomain", url.Values{"name": {"sub"}, "parent": {"local.ro"}})
+	if !strings.Contains(zone(), "sub.local.ro.\t3600\tIN\tA\t203.0.113.7") {
+		t.Fatalf("no record for the subdomain:\n%s", zone())
+	}
+	e.post("/sites/1/dns/records", url.Values{"name": {"ext"}, "type": {"CNAME"}, "content": {"x.ro"}})
+	if _, body := e.post("/sites/subdomain", url.Values{"name": {"ext"}, "parent": {"local.ro"}}); !strings.Contains(body, "are deja o înregistrare CNAME") {
+		t.Fatal("subdomain over a CNAME")
+	}
+	e.post("/sites/1/dns/records/1/delete", url.Values{})
+
 	// Records: added, conflicting CNAME and injection refused.
 	if _, body := e.post("/sites/1/dns/records", url.Values{"name": {"@"}, "type": {"TXT"}, "content": {"google-site-verification=abc"}}); !strings.Contains(body, "adăugată") {
 		t.Fatalf("add TXT: %s", body)

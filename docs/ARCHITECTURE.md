@@ -115,6 +115,24 @@ Toate extprocessor-ele PHP (site-uri, webmail, phpMyAdmin) au `persistConn 0`. O
 
 PHP rulează doar în site-urile PHP și CMS. În celelalte tipuri (HTML static, Python, Rust, proxy, Node.js, Docker) vhost-ul are `enableScript 0`: altfel un fișier `.php` ar fi executat de handlerul global OLS ca `hpsites`, utilizator care poate citi fișierele tuturor site-urilor. Un `.php` de acolo răspunde 403.
 
+## Domenii și subdomenii
+
+Fiecare domeniu al unui site are folderul lui în `public_html/`:
+
+```
+/home/edoc.md/public_html/edoc.md        domeniul principal (și www.)
+/home/edoc.md/public_html/sub.edoc.md    subdomeniu
+/home/edoc.md/public_html/alt.md         alt domeniu în același site (și www.)
+```
+
+- Subdomeniile se creează din pagina **Site-uri** → „Subdomeniu nou” (și de clienți, pentru site-urile lor) sau din tab-ul **Domenii** al site-ului; alt domeniu îl adaugă doar administratorul. Sunt în tabela `site_hosts`, codul e în `internal/sites/hosts.go`. Un nume folosit deja (de alt site, `www.`, `panel.`, `admin.`, `webmail.`) e refuzat, și la „Site nou”.
+- Fiecare are vhost propriu (`site_<slug>-h<id>`), cu loguri separate (`logs/<gazdă>-access.log`), dar același utilizator Linux, `open_basedir`, versiune PHP, baze de date, backup și suspendare ca site-ul. PHP rulează doar dacă site-ul e PHP; subdomeniile unei aplicații (Node.js, Python, proxy…) sunt statice. O aplicație pe un subdomeniu e un „Site nou” cu numele complet.
+- DNS: subdomeniile intră singure în zona Cloudflare sau locală a site-ului; pentru alt domeniu se bifează Cloudflare la adăugare.
+- SSL: certificat propriu, emis și reînnoit ca al site-urilor; dacă site-ul are certificat wildcard, îl folosește pe acela.
+- Ștergerea păstrează folderul, dacă nu se bifează „șterge și folderul”. File managerul refuză ștergerea sau redenumirea folderului unui domeniu, iar unul dispărut (SFTP) se reface la următoarea aplicare a configurației.
+- Git: directorul țintă poate fi folderul oricărui domeniu al site-ului.
+- **Site-urile create înainte** rămân servite din `public_html/` (coloana `domain_dir` = 0); folderele subdomeniilor sunt refuzate pe domeniul principal. Butonul din tab-ul Domenii mută fișierele în `public_html/<domeniu>`, împreună cu ținta Git și fișierele secrete, și pune totul la loc dacă ceva eșuează.
+
 ## Site-uri Python (Django, Flask, FastAPI)
 
 Merg ca site-urile PHP: direct pe server, fără Docker, cu utilizatorul Linux al site-ului (`hp_<slug>`). Cer câte un utilizator pe site, deci nu există cu `--shared-sites-user`.
@@ -355,7 +373,7 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 
 ## Site-uri CMS (WordPress)
 
-- Tipul „CMS” din dialogul „Site nou” creează un site PHP cu WordPress gata instalat. Panelul (utilizatorul hpanel, fără root) descarcă `https://wordpress.org/latest.tar.gz` (verificat cu `.sha1`, păstrat 12 ore în `cms-cache/`; altă sursă prin `cms.wordpress_url` sau `HPANEL_WORDPRESS_URL`), îl despachetează prin `tmp/` în `public_html/`, creează baza `<slug>_wp` și scrie `wp-config.php` (chei generate, `DISALLOW_FILE_EDIT`, `FS_METHOD direct`, actualizări minore automate, adresa urmează schema cererii).
+- Tipul „CMS” din dialogul „Site nou” creează un site PHP cu WordPress gata instalat. Panelul (utilizatorul hpanel, fără root) descarcă `https://wordpress.org/latest.tar.gz` (verificat cu `.sha1`, păstrat 12 ore în `cms-cache/`; altă sursă prin `cms.wordpress_url` sau `HPANEL_WORDPRESS_URL`), îl despachetează prin `tmp/` în `public_html/<domeniu>/`, creează baza `<slug>_wp` și scrie `wp-config.php` (chei generate, `DISALLOW_FILE_EDIT`, `FS_METHOD direct`, actualizări minore automate, adresa urmează schema cererii).
 - Instalarea se termină prin `wp-admin/install.php`, apelat prin serverul web local (127.0.0.1:443, apoi :80) cu Host-ul site-ului, după ce OLS își reîncarcă configurația. Parola administratorului WordPress e introdusă de utilizator și nu se salvează în panel.
 - Rulează în fundal; starea (`se instalează`, `instalat`, eroarea) apare pe pagina site-ului și se trimite notificare.
 
@@ -382,13 +400,13 @@ Fiecare site are, lângă `public_html/`, directorul `private_html/`, care nu e 
 
 **Cum se citesc.** Fișierele se citesc direct de pe disc, nu prin web:
 
-- PHP: `dirname($_SERVER['DOCUMENT_ROOT']) . '/private_html/…'`. E în `open_basedir`-ul site-ului.
+- PHP: `dirname($_SERVER['DOCUMENT_ROOT'], 2) . '/private_html/…'` (fără `, 2` la site-urile servite direct din `public_html/`). E în `open_basedir`-ul site-ului.
 - Python, Rust, cron și terminal: `/home/<domeniu>/private_html/…`, ca utilizatorul site-ului.
 - Node.js și Docker: `/private_html/`, montat doar pentru citire. Containerele existente îl primesc la următoarea reinstalare. Proiectele compose își montează singure directoarele.
 
 **Cine are acces.** ACL-ul directorului cuprinde doar utilizatorul site-ului, panelul și, la aplicațiile în container, `hpapps`. Workerii OpenLiteSpeed (`lswrkr`, `hpsites`) nu îl pot citi, spre deosebire de restul site-ului. Panelul pune ACL-ul la fiecare căutare, prin descriptorul directorului deschis, ca un link pus în locul lui să nu ducă la directorul altui site. Dacă directorul a fost făcut de site (din terminal), conținutul trece într-unul al panelului.
 
-**Mutarea automată** (`internal/files/private.go`, site-uri PHP, CMS și statice). Un secret găsit în `public_html/<cale>` se mută în `private_html/din_public/<cale>` și în locul lui rămâne un link simbolic relativ:
+**Mutarea automată** (`internal/files/private.go`, site-uri PHP, CMS și statice). Un secret găsit în `public_html/<cale>` (calea începe cu folderul domeniului) se mută în `private_html/din_public/<cale>` și în locul lui rămâne un link simbolic relativ:
 
 - aplicația citește și scrie pe calea veche (Laravel găsește `.env`), fără nicio modificare;
 - OpenLiteSpeed urmează link-ul, dar nu are drept de citire: răspunde 403;
@@ -471,6 +489,7 @@ deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 
 - site-uri Python, cu instalatorul complet pe Ubuntu 24.04 și Rocky 9 (containere systemd): Flask, FastAPI și Django create din panel, administrarea Django prin HTTPS, fișiere statice, WebSocket, deploy din Git, comandă proprie, schimbarea versiunii, oprire, suspendare, ștergere, 1440 de cereri cu 36 de clienți simultani fără erori și izolarea între site-uri. **Neverificate:** limita de memorie prin cgroup v2 (mediul de test are cgroup v1) și SELinux.
 - site-uri Rust, cu instalatorul complet pe Rocky 9 (instalare nouă) și Ubuntu 24.04 (actualizare): Axum, Actix și Rocket create din panel, 1440 de cereri cu 36 de clienți simultani fără erori, versiune care nu se compilează (cea veche rămâne), deploy din Git, proiect cu mai multe programe, comandă proprie, terminal, backup, oprire, suspendare, ștergere, izolare, `--no-rust`. **Neverificate:** limita de memorie prin cgroup v2 și SELinux.
+- domenii și subdomenii, în stiva de dezvoltare, cu un utilizator per site: PHP, scriere, secrete, loguri și suspendare per folder, WordPress instalat în folderul domeniului, mutarea unui site vechi cu `.htaccess` și `.env`;
 - `private_html` și mutarea automată, în stiva de dezvoltare, cu un utilizator per site și cu utilizatorul comun: 403 din browser și conținutul corect din PHP pe calea veche, scriere prin link, `private_html` făcut de site, link spre alt site pus în locul lui. **Neverificate:** montarea în containere rootless și SELinux.
 - instalatorul complet și actualizările de securitate reale, în containere systemd cu Ubuntu 24.04, Rocky 9 și Rocky 10 (fără SELinux): pachete vechi aduse la zi, OpenLiteSpeed 1.9.1 → 1.9.6 pe Rocky, revenirea la versiunea veche pe Ubuntu cu o versiune stricată intenționat, panelul și un site PHP funcționale după aceea
 

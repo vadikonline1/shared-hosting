@@ -152,15 +152,8 @@ func (m *Manager) upstream(s *store.Site) string {
 
 func (m *Manager) toOLS(s store.Site) ols.Site {
 	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard,
-		Suspended: s.Suspended, Restart: s.RestartGen, User: m.siteUser(&s), Secrets: !s.SecretsManual}
-	if o.User == "" && o.Secrets {
-		list, _ := m.Store.SiteSecrets(s.ID)
-		for _, x := range list {
-			if !x.Public {
-				o.DenyPaths = append(o.DenyPaths, x.Path)
-			}
-		}
-	}
+		Suspended: s.Suspended, Restart: s.RestartGen, User: m.siteUser(&s), Secrets: !s.SecretsManual,
+		DocRoot: s.DocRoot(), DenyPaths: m.denyPaths(&s, s.DocRoot())}
 	if s.Kind == "php" {
 		o.PHPBinary = m.phpBinary(s.PHPVersion)
 		if disableOK(s.DisableFunctions) {
@@ -261,6 +254,10 @@ func (m *Manager) Apply() error {
 	if err != nil {
 		return err
 	}
+	hosts, err := m.Store.AllSiteHosts()
+	if err != nil {
+		return err
+	}
 	if err := m.writePython(all, py); err != nil {
 		return fmt.Errorf("aplicațiile Python și Rust: %w", err)
 	}
@@ -271,7 +268,17 @@ func (m *Manager) Apply() error {
 			o.StaticDir, o.MediaDir = p.StaticDir, p.MediaDir
 			m.makePublicDirs(s.Domain, p)
 		}
+		m.ensureDocRoots(&s, hosts[s.ID])
+		if !s.DomainDir && o.Upstream == "" {
+			// Inside the site's own directory, but not part of its site.
+			for _, h := range hosts[s.ID] {
+				o.DenyDirs = append(o.DenyDirs, h.Host)
+			}
+		}
 		list = append(list, o)
+		for i := range hosts[s.ID] {
+			list = append(list, m.hostOLS(&s, hosts[s.ID], &hosts[s.ID][i], o))
+		}
 	}
 	if err := m.OLS.RenderAll(list); err != nil {
 		return err
@@ -287,7 +294,7 @@ func (m *Manager) Apply() error {
 const welcome = `<!doctype html>
 <html lang="ro"><meta charset="utf-8"><title>%s</title>
 <body style="font-family:system-ui;max-width:40rem;margin:4rem auto">
-<h1>%s</h1><p>Site-ul a fost creat. Încarcă fișierele în <code>public_html</code>.</p></body></html>
+<h1>%s</h1><p>Site-ul a fost creat. Încarcă fișierele în <code>%s</code>.</p></body></html>
 `
 
 // CreateOpts is everything the "new site" form can set.
@@ -372,7 +379,12 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 			return nil, err
 		}
 	}
-	site := &store.Site{Domain: d, Kind: o.Kind, PanelAlias: o.PanelAlias}
+	if by, err := m.takenBy(d, "www."+d); err != nil {
+		return nil, err
+	} else if by != "" {
+		return nil, errors.New(by)
+	}
+	site := &store.Site{Domain: d, Kind: o.Kind, PanelAlias: o.PanelAlias, DomainDir: true}
 	if o.Kind == "php" {
 		site.PHPVersion = m.PHPVersion
 	}
@@ -485,7 +497,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 
 func (m *Manager) makeDirs(site *store.Site) error {
 	root := m.OLS.SiteRoot(site.Domain)
-	dirs := []string{root, filepath.Join(root, "public_html"), filepath.Join(root, "logs"), filepath.Join(root, "tmp"), filepath.Join(root, "backup")}
+	dirs := []string{root, filepath.Join(root, "public_html"), filepath.Join(root, site.DocRoot()), filepath.Join(root, "logs"), filepath.Join(root, "tmp"), filepath.Join(root, "backup")}
 	if site.Kind == "node" || site.IsNative() || site.AppSource == "git" {
 		dirs = append(dirs, filepath.Join(root, "app"))
 	}
@@ -510,7 +522,7 @@ func (m *Manager) makeDirs(site *store.Site) error {
 		// again and moves nothing there until that works.
 		log.Printf("%s: private_html: %v", site.Domain, err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "public_html", "index.html"), []byte(fmt.Sprintf(welcome, site.Domain, site.Domain)), 0o664); err != nil {
+	if err := os.WriteFile(filepath.Join(root, site.DocRoot(), "index.html"), []byte(fmt.Sprintf(welcome, site.Domain, site.Domain, site.DocRoot())), 0o664); err != nil {
 		return err
 	}
 	switch site.Kind {
@@ -581,6 +593,13 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 		}
 	}
 	m.deleteSiteMail(ctx, site)
+	hosts, err := m.Store.SiteHosts(id)
+	if err != nil {
+		return err
+	}
+	for i := range hosts {
+		m.removeHostDNS(ctx, site, hosts, &hosts[i])
+	}
 	if site.CFZone != "" {
 		if err := m.removeDNS(ctx, site); err != nil {
 			log.Printf("ștergere DNS %s: %v", site.Domain, err)
@@ -616,6 +635,9 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	root := m.OLS.SiteRoot(site.Domain)
 	if filepath.Dir(root) != filepath.Clean(m.OLS.SitesRoot) || strings.Contains(site.Domain, "/") {
 		return errors.New("cale de site neașteptată, nu șterg fișierele")
+	}
+	for _, h := range hosts {
+		m.forgetHostCert(h.Host)
 	}
 	cert, _ := m.OLS.CertPaths(site.Domain)
 	_ = os.RemoveAll(filepath.Dir(cert))

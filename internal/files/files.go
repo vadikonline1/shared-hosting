@@ -173,3 +173,24 @@ func (f *FM) Chtimes(p string, atime, mtime time.Time) error {
 func (f *FM) Chmod(p string, mode fs.FileMode) error {
 	return f.root.Chmod(Clean(p), mode&0o777)
 }
+
+// MakeDir creates the directory p, writable for the site's group like the
+// other site directories; an existing one is left as it is.
+func (f *FM) MakeDir(p string) error {
+	p = Clean(p)
+	if fi, err := f.root.Lstat(p); err == nil {
+		if !fi.IsDir() {
+			return errors.New(p + " nu e un director")
+		}
+		return nil
+	}
+	if err := f.root.Mkdir(p, 0o775); err != nil {
+		return err
+	}
+	d, err := f.root.Open(p)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Chmod(0o775 | fs.ModeSetgid)
+}

@@ -200,6 +200,7 @@ func unescape(s string) string {
 // Site is the site's slug ("" for the panel and webmail).
 func (r Request) Site() string {
 	if s, ok := strings.CutPrefix(r.VHost, "site_"); ok {
+		s, _, _ = strings.Cut(s, "-") // site_<slug>-h<id>: another domain of the site
 		return s
 	}
 	return ""

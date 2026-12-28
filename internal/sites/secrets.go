@@ -21,9 +21,16 @@ const PrivateMount = "/private_html"
 
 var sweepLocks sync.Map // site id -> *sync.Mutex
 
-// ServesPublic reports whether the web server serves the site's public_html
-// (the other kinds are answered by their application).
-func ServesPublic(site *store.Site) bool { return site.Kind == "php" || site.Kind == "static" }
+// ServesPublic reports whether the web server serves something from the
+// site's public_html: its own domain (the other kinds are answered by their
+// application) or another host.
+func (m *Manager) ServesPublic(site *store.Site) bool {
+	if site.Kind == "php" || site.Kind == "static" {
+		return true
+	}
+	hosts, _ := m.Store.SiteHosts(site.ID)
+	return len(hosts) > 0
+}
 
 // preparePrivate creates the site's private_html, or closes it again.
 func (m *Manager) preparePrivate(site *store.Site) error {
@@ -66,7 +73,7 @@ func (m *Manager) SweepSecrets(siteID int64) ([]files.Moved, error) {
 	if err := m.preparePrivate(site); err != nil {
 		return nil, fmt.Errorf("private_html: %w", err)
 	}
-	if site.SecretsManual || !ServesPublic(site) {
+	if site.SecretsManual || !m.ServesPublic(site) {
 		return nil, nil
 	}
 	known, err := m.Store.SiteSecrets(siteID)

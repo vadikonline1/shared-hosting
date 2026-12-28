@@ -41,11 +41,17 @@ const PythonGitKeep = ".env media staticfiles db.sqlite3"
 const RustGitKeep = ".env media data"
 
 // GitTargets are the directories a site kind can deploy into.
-func GitTargets(site *store.Site) []string {
+func (m *Manager) GitTargets(site *store.Site) []string {
 	if site.IsApp() || site.IsNative() {
 		return []string{"app"}
 	}
-	return []string{"public_html"}
+	return m.DocRoots(site)
+}
+
+// inPublic reports whether a target lies in public_html, and its path there.
+func inPublic(target string) (rel string, ok bool) {
+	rel, ok = strings.CutPrefix(target+"/", files.PublicDir+"/")
+	return rel, ok
 }
 
 // GitOpts is what the Git form sets.
@@ -73,7 +79,7 @@ func (m *Manager) SaveGit(siteID int64, o GitOpts) error {
 		return err
 	}
 	okTarget := false
-	for _, t := range GitTargets(site) {
+	for _, t := range m.GitTargets(site) {
 		okTarget = okTarget || t == o.Target
 	}
 	if !okTarget {
@@ -206,15 +212,26 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 	for _, k := range strings.Fields(g.Keep) {
 		keep[k] = true
 	}
-	cur, err := os.ReadDir(target)
+	if g.Target == files.PublicDir {
+		// Directories of the site's other domains, not of this code.
+		hosts, err := m.Store.SiteHosts(site.ID)
+		if err != nil {
+			return "", "", err
+		}
+		for _, h := range hosts {
+			keep[h.Host] = true
+		}
+	}
+	pub, public := inPublic(g.Target)
+	cur, err := fm.ReadDir(g.Target)
 	if err != nil {
 		return "", "", err
 	}
 	for _, e := range cur {
 		// The link of a secret moved to private_html stays too: the
 		// repository rarely has that file, and the site needs it.
-		if !keep[e.Name()] && !(g.Target == files.PublicDir && fm.MovedLink(e.Name())) {
-			if err := os.RemoveAll(filepath.Join(target, e.Name())); err != nil {
+		if !keep[e.Name()] && !(public && fm.MovedLink(pub+e.Name())) {
+			if err := fm.Remove(g.Target + "/" + e.Name()); err != nil {
 				return "", "", err
 			}
 		}
@@ -233,7 +250,7 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 			return "", "", err
 		}
 	}
-	if g.Target == files.PublicDir {
+	if public {
 		m.SweepSecretsLogged(site.ID) // the repository may hold a .env
 	}
 	// New code: a new build for Docker sites from Git, fresh PHP processes
