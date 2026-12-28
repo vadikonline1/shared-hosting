@@ -24,9 +24,9 @@ func TestSecrets(t *testing.T) {
 		b, _ := os.ReadFile(filepath.Join(site, p))
 		return string(b)
 	}
-	e.post("/sites/1/files/save", url.Values{"path": {"public_html/.env"}, "content": {"PASS=x"}})
-	fi, err := os.Lstat(filepath.Join(site, "public_html/.env"))
-	if err != nil || fi.Mode()&os.ModeSymlink == 0 || read("public_html/.env") != "PASS=x" || read("private_html/din_public/.env") != "PASS=x" {
+	e.post("/sites/1/files/save", url.Values{"path": {"public_html/shop.ro/.env"}, "content": {"PASS=x"}})
+	fi, err := os.Lstat(filepath.Join(site, "public_html/shop.ro/.env"))
+	if err != nil || fi.Mode()&os.ModeSymlink == 0 || read("public_html/shop.ro/.env") != "PASS=x" || read("private_html/din_public/shop.ro/.env") != "PASS=x" {
 		t.Fatal("not moved", err)
 	}
 	if _, body := e.get("/sites/1"); !strings.Contains(body, "protejat") || !strings.Contains(body, "variabile de mediu") {
@@ -38,13 +38,13 @@ func TestSecrets(t *testing.T) {
 		t.Fatalf("link not refused:\n%s", conf)
 	}
 	// Put back: stays, also after another round, until protected again.
-	e.post("/sites/1/secrets/unmove", url.Values{"path": {".env"}})
+	e.post("/sites/1/secrets/unmove", url.Values{"path": {"shop.ro/.env"}})
 	e.post("/sites/1/secrets/scan", url.Values{})
-	if fi, _ := os.Lstat(filepath.Join(site, "public_html/.env")); fi == nil || !fi.Mode().IsRegular() {
+	if fi, _ := os.Lstat(filepath.Join(site, "public_html/shop.ro/.env")); fi == nil || !fi.Mode().IsRegular() {
 		t.Fatal("not put back")
 	}
-	e.post("/sites/1/secrets/protect", url.Values{"path": {".env"}})
-	if fi, _ := os.Lstat(filepath.Join(site, "public_html/.env")); fi == nil || fi.Mode()&os.ModeSymlink == 0 {
+	e.post("/sites/1/secrets/protect", url.Values{"path": {"shop.ro/.env"}})
+	if fi, _ := os.Lstat(filepath.Join(site, "public_html/shop.ro/.env")); fi == nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Fatal("not protected again")
 	}
 	if _, body := e.post("/sites/1/secrets/unmove", url.Values{"path": {"../logs/x"}}); !strings.Contains(body, "nu există") {
@@ -52,9 +52,9 @@ func TestSecrets(t *testing.T) {
 	}
 	// Off: nothing moves and the rule goes away.
 	e.post("/sites/1/secrets/auto", url.Values{"on": {"0"}})
-	os.WriteFile(filepath.Join(site, "public_html/b.env"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(site, "public_html/shop.ro/b.env"), []byte("x"), 0o644)
 	e.post("/sites/1/secrets/scan", url.Values{})
-	if fi, _ := os.Lstat(filepath.Join(site, "public_html/b.env")); !fi.Mode().IsRegular() {
+	if fi, _ := os.Lstat(filepath.Join(site, "public_html/shop.ro/b.env")); !fi.Mode().IsRegular() {
 		t.Fatal("moved while off")
 	}
 	conf, _ = os.ReadFile(filepath.Join(e.conf, "vhosts", "site_shop_ro.conf"))
@@ -62,7 +62,7 @@ func TestSecrets(t *testing.T) {
 		t.Fatal("rule still there")
 	}
 	e.post("/sites/1/secrets/auto", url.Values{"on": {"1"}})
-	if fi, _ := os.Lstat(filepath.Join(site, "public_html/b.env")); fi.Mode()&os.ModeSymlink == 0 {
+	if fi, _ := os.Lstat(filepath.Join(site, "public_html/shop.ro/b.env")); fi.Mode()&os.ModeSymlink == 0 {
 		t.Fatal("not moved after turning on")
 	}
 }

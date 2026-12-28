@@ -322,7 +322,7 @@ func TestSiteLifecycle(t *testing.T) {
 	if !strings.Contains(body, "Site creat: shop.ro") {
 		t.Fatalf("create site: %s", body)
 	}
-	if _, err := os.Stat(filepath.Join(e.root, "shop.ro", "public_html", "index.html")); err != nil {
+	if _, err := os.Stat(filepath.Join(e.root, "shop.ro", "public_html", "shop.ro", "index.html")); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(e.conf, "main.conf")); !strings.Contains(string(b), "site_shop_ro") {
@@ -352,12 +352,12 @@ func TestSiteLifecycle(t *testing.T) {
 	}
 
 	// File manager.
-	e.post("/sites/1/files/newfile", url.Values{"dir": {"public_html"}, "name": {"info.php"}})
-	e.post("/sites/1/files/save", url.Values{"path": {"public_html/info.php"}, "content": {"<?php phpinfo();"}})
-	if b, _ := os.ReadFile(filepath.Join(e.root, "shop.ro", "public_html", "info.php")); string(b) != "<?php phpinfo();" {
+	e.post("/sites/1/files/newfile", url.Values{"dir": {"public_html/shop.ro"}, "name": {"info.php"}})
+	e.post("/sites/1/files/save", url.Values{"path": {"public_html/shop.ro/info.php"}, "content": {"<?php phpinfo();"}})
+	if b, _ := os.ReadFile(filepath.Join(e.root, "shop.ro", "public_html", "shop.ro", "info.php")); string(b) != "<?php phpinfo();" {
 		t.Fatalf("saved = %q", b)
 	}
-	if _, body := e.get("/sites/1/files?p=public_html"); !strings.Contains(body, "info.php") {
+	if _, body := e.get("/sites/1/files?p=public_html/shop.ro"); !strings.Contains(body, "info.php") {
 		t.Fatal("file not listed")
 	}
 	if _, body := e.get("/sites/1/files/edit?p=../../../etc/passwd"); strings.Contains(body, "root:") {

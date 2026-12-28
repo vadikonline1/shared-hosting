@@ -233,6 +233,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	}
 	data["Cert"] = s.Sites.SiteCert(site)
 	data["SSLAuto"] = s.Sites.SSLAuto()
+	s.hostsData(site, data)
 	s.pythonData(site, data)
 	s.mailData(site, data)
 	s.outmailData(site, data)
@@ -294,11 +295,18 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	root := s.Sites.OLS.SiteRoot(site.Domain)
+	hosts, _ := s.Store.SiteHosts(site.ID)
+	host, prefix := site.Domain, ""
+	for _, h := range hosts {
+		if h.Host == r.URL.Query().Get("host") {
+			host, prefix = h.Host, h.Host+"-" // ols.Site.LogPrefix
+		}
+	}
 	data := map[string]any{
-		"Site":   site,
-		"Error":  tailFile(path.Join(root, "logs", "error.log"), 200),
+		"Site": site, "Hosts": hosts, "Host": host, "Prefix": prefix,
+		"Error":  tailFile(path.Join(root, "logs", prefix+"error.log"), 200),
 		"Cron":   tailFile(path.Join(root, "logs", "cron.log"), 200),
-		"Access": tailFile(path.Join(root, "logs", "access.log"), 200),
+		"Access": tailFile(path.Join(root, "logs", prefix+"access.log"), 200),
 	}
 	if site.IsApp() {
 		out, err := s.Sites.AppLogs(r.Context(), site)
@@ -513,6 +521,7 @@ func (s *Server) files(w http.ResponseWriter, r *http.Request) {
 		"UploadOK": files.UploadAllowed(dir), "InWeb": dir == "public_html" || strings.HasPrefix(dir, "public_html/"),
 		"InPrivate": dir == files.PrivateDir || strings.HasPrefix(dir, files.PrivateDir+"/"),
 		"AV":        s.Sites.AV.On(),
+		"AllHosts":  s.Sites.Hosts(site),
 	}, "", "")
 }
 
@@ -579,10 +588,14 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 		err = fm.WriteText(path.Join(dir, r.FormValue("name")), "")
 		msg = "Fișier creat"
 	case "rename":
-		err = fm.Rename(r.FormValue("path"), path.Join(dir, r.FormValue("name")))
+		if err = s.keepDocRoot(site, r.FormValue("path")); err == nil {
+			err = fm.Rename(r.FormValue("path"), path.Join(dir, r.FormValue("name")))
+		}
 		msg = "Redenumit"
 	case "delete":
-		err = fm.Remove(r.FormValue("path"))
+		if err = s.keepDocRoot(site, r.FormValue("path")); err == nil {
+			err = fm.Remove(r.FormValue("path"))
+		}
 		msg = "Șters"
 	case "chmod":
 		var m uint64

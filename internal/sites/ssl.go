@@ -311,6 +311,7 @@ func (m *Manager) issuePanelHost(ctx context.Context, host string, renew bool) e
 type Cert struct {
 	Name    string
 	SiteID  int64     // 0 = the panel's
+	HostID  int64     // another domain of that site
 	Info    *ssl.Info // nil = none
 	Missing []string  // names of the site the certificate doesn't cover
 	State   SSLState
@@ -361,6 +362,15 @@ func (m *Manager) Certs() []Cert {
 	for i := range list {
 		hosts, _, _ := m.sslPlan(&list[i])
 		out = append(out, m.cert(list[i].Domain, list[i].ID, hosts, st))
+		more, _ := m.Store.SiteHosts(list[i].ID)
+		for _, h := range more {
+			if !h.SSL && m.siteCertCovers(&list[i], h.Host) {
+				continue
+			}
+			c := m.cert(h.Host, list[i].ID, hostNames(&list[i], more, h.Host), st)
+			c.HostID = h.ID
+			out = append(out, c)
+		}
 	}
 	return out
 }
@@ -397,7 +407,9 @@ func (m *Manager) CheckSSL(ctx context.Context) {
 			continue
 		}
 		var err error
-		if c.SiteID == 0 {
+		if c.HostID != 0 {
+			_, err = m.issueHost(ctx, c.SiteID, c.HostID, c.Info != nil)
+		} else if c.SiteID == 0 {
 			err = m.issuePanelHost(ctx, c.Name, c.Info != nil)
 		} else {
 			_, err = m.issueSite(ctx, c.SiteID, c.Info != nil)

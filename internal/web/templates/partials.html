@@ -18,6 +18,16 @@
     <td class="hide-sm mute nowrap">{{time .CreatedAt}}</td>
     <td class="actions"><a class="btn ghost sm" href="/sites/{{.ID}}">Administrează<svg><use href="/static/icons.svg#chevron-right"/></svg></a></td>
   </tr>
+  {{$site := .}}{{range index $.Data.SiteHosts .ID}}
+  <tr data-row class="sub-row">
+    <td><a class="cell-main" href="/sites/{{$site.ID}}/files?p={{.DocRoot}}"><svg class="i"><use href="/static/icons.svg#folder"/></svg><span>{{.Host}}<span class="cell-sub"> · în {{$site.Domain}}</span></span></a></td>
+    <td><span class="tag">{{if eq $site.Kind "php"}}PHP {{$site.PHPVersion}}{{else}}HTML static{{end}}</span></td>
+    <td>{{if or .SSL (index $.Data.SharedSSL .ID)}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
+    <td class="hide-sm">{{if .CFZone}}<span class="badge info">Cloudflare</span>{{else}}<span class="mute small">manual</span>{{end}}</td>
+    <td class="hide-sm mute nowrap">{{time .CreatedAt}}</td>
+    <td class="actions"><a class="btn ghost sm" href="/sites/{{$site.ID}}#domains">Domenii<svg><use href="/static/icons.svg#chevron-right"/></svg></a></td>
+  </tr>
+  {{end}}
   {{end}}
   <tr data-none {{if .Data.Sites}}hidden{{end}}><td colspan="6" class="empty">
     {{if .Data.Sites}}Niciun site nu se potrivește căutării.{{else}}
@@ -41,7 +51,7 @@
     <div class="dialog-body stack">
       <label class="field">Domeniu
         <input name="domain" placeholder="exemplu.ro" required autocomplete="off" spellcheck="false">
-        <span class="hint">Se creează automat și www.&lt;domeniu&gt;.</span></label>
+        <span class="hint">Se creează automat și www.&lt;domeniu&gt;. Fișierele stau în <code>public_html/&lt;domeniu&gt;</code>.</span></label>
       <div class="field"><span>Tip</span>
         <div class="kinds" role="radiogroup" aria-label="Tipul site-ului">
           <label><input type="radio" name="kind" value="php" checked><svg class="i"><use href="/static/icons.svg#code"/></svg>PHP<small>{{.Data.PHP}} · LSAPI</small></label>
@@ -109,6 +119,27 @@
 {{end}}
 {{end}}
 
+{{/* Subdomain dialog; .Data.Parents = the domains to choose from. */}}
+{{define "newSubDialog"}}
+{{if .Data.Parents}}
+<dialog id="new-sub" aria-labelledby="new-sub-title">
+  <form method="post" action="/sites/subdomain">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="dialog-head"><h2 id="new-sub-title">Subdomeniu nou</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <div class="form-grid">
+        <label class="field">Subdomeniu<input name="name" placeholder="blog" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label class="field">Domeniu<select name="parent">{{range .Data.Parents}}<option>{{.}}</option>{{end}}</select></label>
+      </div>
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg><span>Fișierele stau în folderul domeniului, în <code>public_html/&lt;subdomeniu.domeniu&gt;</code>, lângă ale domeniului principal. Subdomeniul rulează PHP dacă site-ul e PHP; altfel servește fișiere statice.</span></p>
+      {{if .Admin}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Pentru WordPress, Node.js, Python sau Docker pe un subdomeniu, creează un „Site nou” cu numele complet al subdomeniului.</span></p>{{end}}
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#plus"/></svg>Creează subdomeniul</button></div>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
 {{/* Site header + tabs. Call with the page and the active tab name. */}}
 {{define "siteHead"}}
 {{$s := .Data.Site}}
@@ -133,6 +164,7 @@
 {{$id := .Data.Site.ID}}
 <nav class="tabs" aria-label="Secțiuni site">
   <a href="/sites/{{$id}}#overview"><svg class="i i-sm"><use href="/static/icons.svg#dashboard"/></svg>Prezentare</a>
+  <a href="/sites/{{$id}}#domains"><svg class="i i-sm"><use href="/static/icons.svg#link-2"/></svg>Domenii</a>
   {{if .Data.Site.IsProxied}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
   <a href="/sites/{{$id}}/files"{{if hasPrefix .Path (printf "/sites/%d/files" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
   <a href="/sites/{{$id}}#secrets"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg>Secrete</a>

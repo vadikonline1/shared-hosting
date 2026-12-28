@@ -290,6 +290,29 @@ func (f *FM) Relink(rel string) error {
 	return f.root.Symlink(LinkTarget(rel), dst)
 }
 
+// RebaseSecret follows a secret whose directory in PublicDir was renamed:
+// its file goes from MovedDir/<from> to MovedDir/<to>, and the link now at
+// PublicDir/<at> leads there. A file or link that is gone is no error.
+func (f *FM) RebaseSecret(from, to, at string) error {
+	src, dst := path.Join(MovedDir, from), path.Join(MovedDir, to)
+	if _, err := f.root.Lstat(src); err == nil {
+		if err := f.root.MkdirAll(path.Dir(dst), 0o770); err != nil {
+			return err
+		}
+		if err := f.root.Rename(src, dst); err != nil {
+			return err
+		}
+	}
+	link := path.Join(PublicDir, at)
+	if t, err := f.root.Readlink(link); err != nil || t != LinkTarget(from) {
+		return nil
+	}
+	if err := f.root.Remove(link); err != nil {
+		return err
+	}
+	return f.root.Symlink(LinkTarget(to), link)
+}
+
 // PreparePrivate creates PrivateDir and closes it to everyone but the panel,
 // the site's user and readers (more users that may read it). With siteUser ""
 // (all sites share one user, also used by the web server) only its mode is

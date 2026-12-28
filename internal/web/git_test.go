@@ -40,7 +40,7 @@ func TestGitDeploy(t *testing.T) {
 	e.srv.Sites.GitWork = t.TempDir()
 	e.login()
 	e.post("/sites", url.Values{"domain": {"blog.ro"}, "kind": {"php"}})
-	pub := filepath.Join(e.root, "blog.ro", "public_html")
+	pub := filepath.Join(e.root, "blog.ro", "public_html", "blog.ro")
 	os.MkdirAll(filepath.Join(pub, "uploads"), 0o755)
 	os.WriteFile(filepath.Join(pub, "uploads", "user.jpg"), []byte("img"), 0o644)
 	os.WriteFile(filepath.Join(pub, ".env"), []byte("SECRET=1"), 0o644)
@@ -57,10 +57,10 @@ func TestGitDeploy(t *testing.T) {
 		t.Fatalf("hook without git settings: %d", code)
 	}
 
-	if _, body := e.post("/sites/1/git", url.Values{"url": {"http://x.ro/r.git"}, "mode": {"branch"}, "branch": {"main"}, "target": {"public_html"}, "interval": {"0"}}); !strings.Contains(body, "https://") {
+	if _, body := e.post("/sites/1/git", url.Values{"url": {"http://x.ro/r.git"}, "mode": {"branch"}, "branch": {"main"}, "target": {"public_html/blog.ro"}, "interval": {"0"}}); !strings.Contains(body, "https://") {
 		t.Fatal("http url accepted")
 	}
-	if _, body := e.post("/sites/1/git", url.Values{"url": {"file://" + repo}, "mode": {"branch"}, "branch": {"main"}, "target": {"public_html"},
+	if _, body := e.post("/sites/1/git", url.Values{"url": {"file://" + repo}, "mode": {"branch"}, "branch": {"main"}, "target": {"public_html/blog.ro"},
 		"keep": {".env uploads"}, "interval": {"15"}, "token": {"tok-123"}}); !strings.Contains(body, "Setările Git au fost salvate") {
 		t.Fatal(body)
 	}
@@ -87,7 +87,7 @@ func TestGitDeploy(t *testing.T) {
 		t.Fatalf("webhook url changed on save: %q, was %q", hook, early[0])
 	}
 	// Save without token keeps it.
-	e.post("/sites/1/git", url.Values{"url": {"file://" + repo}, "mode": {"branch"}, "branch": {"main"}, "target": {"public_html"}, "keep": {".env uploads"}, "interval": {"15"}})
+	e.post("/sites/1/git", url.Values{"url": {"file://" + repo}, "mode": {"branch"}, "branch": {"main"}, "target": {"public_html/blog.ro"}, "keep": {".env uploads"}, "interval": {"15"}})
 	if g, _ := e.srv.Store.SiteGit(1); g.Token != "tok-123" {
 		t.Fatal("token lost")
 	}
@@ -120,15 +120,15 @@ func TestGitDeploySecrets(t *testing.T) {
 	e.srv.Sites.Git = &gitsync.Git{Home: t.TempDir()}
 	e.srv.Sites.GitWork = t.TempDir()
 	e.post("/sites", url.Values{"domain": {"blog.ro"}, "kind": {"php"}})
-	pub := filepath.Join(e.root, "blog.ro", "public_html")
-	e.post("/sites/1/files/save", url.Values{"path": {"public_html/.env"}, "content": {"LIVE=1"}})
+	pub := filepath.Join(e.root, "blog.ro", "public_html", "blog.ro")
+	e.post("/sites/1/files/save", url.Values{"path": {"public_html/blog.ro/.env"}, "content": {"LIVE=1"}})
 	repo := t.TempDir()
 	os.WriteFile(filepath.Join(repo, "index.php"), []byte("v1"), 0o644)
 	os.WriteFile(filepath.Join(repo, "prod.env"), []byte("REPO=1"), 0o644)
 	gitRun(t, repo, "init", "-q", "-b", "main")
 	gitRun(t, repo, "add", "-A")
 	gitRun(t, repo, "commit", "-q", "-m", "1")
-	e.post("/sites/1/git", url.Values{"url": {"file://" + repo}, "mode": {"branch"}, "branch": {"main"}, "target": {"public_html"}, "keep": {""}, "interval": {"0"}})
+	e.post("/sites/1/git", url.Values{"url": {"file://" + repo}, "mode": {"branch"}, "branch": {"main"}, "target": {"public_html/blog.ro"}, "keep": {""}, "interval": {"0"}})
 	for i := 0; i < 2; i++ {
 		if _, err := e.srv.Sites.DeployGit(t.Context(), 1); err != nil {
 			t.Fatal(err)

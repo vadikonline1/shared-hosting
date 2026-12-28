@@ -14,9 +14,9 @@
     <div class="card">
       <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#info"/></svg>Detalii</h2></div>
       <dl class="kv">
-        <dt>Director</dt><dd><code>{{.Data.Root}}</code></dd>
+        <dt>Director</dt><dd><code class="wrap">{{.Data.Root}}{{if not $s.IsProxied}}/{{$s.DocRoot}}{{end}}</code></dd>
         <dt>Tip</dt><dd>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "python"}}Python{{with .Data.Py}} {{.Version}}{{end}}{{else if eq $s.Kind "rust"}}Rust{{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy → <code>{{$s.Upstream}}</code>{{else}}HTML static{{end}}</dd>
-        <dt>Gazde</dt><dd>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.Wildcard}}, *.{{$s.Domain}}{{end}}{{if $s.PanelAlias}}<div class="mute small">panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}</div>{{end}}</dd>
+        <dt>Gazde</dt><dd>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.Wildcard}}, *.{{$s.Domain}}{{end}}{{if $s.PanelAlias}}<div class="mute small">panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}</div>{{end}}{{range .Data.Hosts}}{{if .ID}}<div>{{.Host}}</div>{{end}}{{end}}</dd>
         {{if $s.HostPort}}<dt>Port local</dt><dd><code>127.0.0.1:{{$s.HostPort}}</code></dd>{{end}}
         <dt>Creat</dt><dd>{{time $s.CreatedAt}}</dd>
       </dl>
@@ -78,6 +78,57 @@
     </div>
   </div>
 </section>
+
+<section id="domains" data-tab>
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Domenii și subdomenii</h2>
+      <p>Fiecare domeniu are folderul lui în <code>public_html/</code>, cu DNS și certificat SSL proprii.</p></div>
+      <div class="row"><button type="button" class="sm" data-open="new-sub"><svg><use href="/static/icons.svg#plus"/></svg>Subdomeniu nou</button>
+      {{if .Admin}}<button type="button" class="ghost sm" data-open="new-host"><svg><use href="/static/icons.svg#globe"/></svg>Alt domeniu</button>{{end}}</div></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Domeniu</th><th>Folder</th><th>SSL</th><th></th></tr></thead>
+      <tbody>
+      {{range .Data.Hosts}}{{$h := .}}
+      <tr>
+        <td><a href="http{{if .SSL}}s{{end}}://{{.Host}}" target="_blank" rel="noopener noreferrer">{{.Host}}</a>
+          <div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}{{range $i, $n := .Names}}{{if $i}}, {{$n}}{{end}}{{end}}</div></td>
+        <td><a href="/sites/{{$s.ID}}/files?p={{.Dir}}"><code class="wrap">{{.Dir}}</code></a>{{if and (not .ID) $s.IsProxied}}<div class="cell-sub">domeniul e servit de aplicație</div>{{end}}</td>
+        <td>{{if .SSL}}<span class="badge on">activ</span>{{if .Shared}}<div class="cell-sub">certificatul wildcard</div>{{end}}{{else}}<span class="badge warn">lipsă</span>{{end}}{{if and .ID .Cert.State.Error}}<div class="cell-sub wrap-any">Ultima încercare a eșuat: {{.Cert.State.Error}}</div>{{end}}</td>
+        <td class="actions">{{if .ID}}
+          {{if not .Shared}}<form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/ssl" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#lock"/></svg>{{if .SSL}}Reemite{{else}}Emite{{end}} SSL</button></form>{{end}}
+          {{if or .Sub $.Admin}}<details class="more"><summary class="btn danger-ghost sm icon" aria-label="Șterge {{.Host}}" title="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></summary>
+            <div class="pop"><form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/delete" class="stack" data-confirm="Ștergi {{.Host}}? Nu va mai răspunde vizitatorilor.">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <label class="check"><input type="checkbox" name="files" value="1"> șterge și folderul cu fișiere</label>
+              <div class="form-actions"><button class="danger">Șterge {{.Host}}</button></div>
+            </form></div></details>{{end}}
+        {{end}}</td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    {{if not $s.DomainDir}}<div class="card-foot">
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Site-ul e făcut înainte ca fiecare domeniu să aibă folderul lui: fișierele lui {{$s.Domain}} sunt direct în <code>public_html/</code>. Le poți muta în <code>public_html/{{$s.Domain}}</code>. Se păstrează setările Git și fișierele secrete; job-urile cron și codul care conțin calea completă trebuie schimbate de tine.</span></p>
+      <form method="post" action="/sites/{{$s.ID}}/domain-dir" data-confirm="Muți fișierele lui {{$s.Domain}} în public_html/{{$s.Domain}}? Site-ul poate lipsi câteva secunde."><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#folder"/></svg>Mută în public_html/{{$s.Domain}}</button></form>
+    </div>{{end}}
+  </div>
+</section>
+{{template "newSubDialog" .}}
+{{if .Admin}}
+<dialog id="new-host" aria-labelledby="new-host-title">
+  <form method="post" action="/sites/{{$s.ID}}/hosts">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="dialog-head"><h2 id="new-host-title">Alt domeniu în {{$s.Domain}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <label class="field">Domeniu<input name="host" placeholder="alt-exemplu.ro" required autocomplete="off" autocapitalize="none" spellcheck="false">
+        <span class="hint">Se creează folderul <code>public_html/&lt;domeniu&gt;</code>; răspunde și www.&lt;domeniu&gt;.</span></label>
+      {{if .Data.CFReady}}<label class="check"><input type="checkbox" name="cloudflare" value="1" checked> Creează înregistrările DNS în Cloudflare</label>{{end}}
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Folosește același utilizator Linux, aceleași baze de date și backup-uri ca {{$s.Domain}}. Pentru un domeniu separat, cu e-mail propriu, creează un „Site nou”.</span></p>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#plus"/></svg>Adaugă domeniul</button></div>
+  </form>
+</dialog>
+{{end}}
 
 {{if $s.IsApp}}
 <section id="app" data-tab>
@@ -232,7 +283,7 @@
       <form method="post" action="/sites/{{$s.ID}}/cron" class="row">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <input name="schedule" placeholder="*/5 * * * *" size="14" required aria-label="Programare" class="mono">
-        <input name="command" placeholder="php public_html/artisan schedule:run" size="44" required aria-label="Comandă" class="mono">
+        <input name="command" placeholder="php {{$s.DocRoot}}/artisan schedule:run" size="44" required aria-label="Comandă" class="mono">
         <button><svg><use href="/static/icons.svg#plus"/></svg>Adaugă</button>
       </form>
     </div>
@@ -245,7 +296,7 @@
       <p>Directorul <a href="/sites/{{$s.ID}}/files?p={{.Data.PrivateDir}}">{{.Data.PrivateDir}}/</a> nu e servit niciodată pe web. Pune aici parole, chei și copii de baze de date: le citește doar aplicația site-ului.</p></div></div>
     <dl class="kv">
       <dt>Cale</dt><dd><code class="wrap">{{.Data.Root}}/{{.Data.PrivateDir}}/</code></dd>
-      {{if eq $s.Kind "php"}}<dt>Citire din PHP</dt><dd><code class="wrap">$cfg = require dirname($_SERVER['DOCUMENT_ROOT']) . '/{{.Data.PrivateDir}}/config.php';</code></dd>
+      {{if eq $s.Kind "php"}}<dt>Citire din PHP</dt><dd><code class="wrap">$cfg = require dirname($_SERVER['DOCUMENT_ROOT']{{if $s.DomainDir}}, 2{{end}}) . '/{{.Data.PrivateDir}}/config.php';</code></dd>
       {{else if $s.IsRust}}<dt>Citire din Rust</dt><dd><code class="wrap">std::fs::read_to_string("{{.Data.Root}}/{{.Data.PrivateDir}}/config.json")</code></dd>
       {{else if $s.IsPython}}<dt>Citire din Python</dt><dd><code class="wrap">open("{{.Data.Root}}/{{.Data.PrivateDir}}/config.json")</code></dd>
       {{else if $s.IsApp}}<dt>În container</dt><dd>{{if eq $s.BuildKind "compose"}}<span class="mute">Un proiect compose își montează singur directoarele.</span>{{else}}<code>{{.Data.PrivateMount}}/</code>, doar citire<div class="mute small">Aplicațiile create mai demult îl primesc la următoarea reinstalare.</div>{{end}}</dd>{{end}}

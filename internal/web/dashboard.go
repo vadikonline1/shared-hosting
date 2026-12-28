@@ -65,7 +65,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 			st.Mail++
 		}
 	}
-	data := map[string]any{"Sites": list, "Stats": &st}
+	data := s.sitesTableData(list, map[string]any{"Sites": list, "Stats": &st})
 	if user(r).IsAdmin() {
 		read := s.SysInfo
 		if read == nil {
@@ -97,5 +97,5 @@ func (s *Server) sitesPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	s.render(w, r, "sites", "Site-uri", s.siteFormData(r, map[string]any{"Sites": list}), "", "")
+	s.render(w, r, "sites", "Site-uri", s.siteFormData(r, s.sitesTableData(list, map[string]any{"Sites": list})), "", "")
 }

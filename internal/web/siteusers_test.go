@@ -53,7 +53,7 @@ func TestSiteUsers(t *testing.T) {
 	if len(seen) != 1 || seen[0].Op != "create" || seen[0].Slug != "user_ro" {
 		t.Fatalf("requests %+v", seen)
 	}
-	if _, err := os.Stat(filepath.Join(e.root, "user.ro", "public_html", "index.html")); err != nil {
+	if _, err := os.Stat(filepath.Join(e.root, "user.ro", "public_html", "user.ro", "index.html")); err != nil {
 		t.Fatal(err)
 	}
 	vh, _ := os.ReadFile(filepath.Join(e.conf, "vhosts", "site_user_ro.conf"))

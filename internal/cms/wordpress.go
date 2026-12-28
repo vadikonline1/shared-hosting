@@ -237,7 +237,10 @@ func (w *WordPress) Install(ctx context.Context, domain string, a Admin, wait ti
 				last = errors.New("redirecționat la HTTPS")
 				continue
 			}
-			if resp.StatusCode != http.StatusOK || !bytes.Contains(page, []byte("install.php")) {
+			// The first page is either the form or, when WordPress can download
+			// translations, its language chooser, which never names install.php.
+			ready := bytes.Contains(page, []byte("install.php")) || bytes.Contains(page, []byte(`id="setup"`))
+			if resp.StatusCode != http.StatusOK || !ready {
 				if bytes.Contains(page, []byte("already installed")) {
 					return nil
 				}

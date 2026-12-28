@@ -14,6 +14,7 @@
       {{else}}<span class="hint" title="Încărcarea e permisă doar în tmp/ (păstrat 72 de ore), public_html/ sau private_html/ (fișiere secrete)">încărcare: în <a href="/sites/{{$s.ID}}/files?p=public_html">public_html</a>, <a href="/sites/{{$s.ID}}/files?p=private_html">private_html</a> sau <a href="/sites/{{$s.ID}}/files?p=tmp">tmp</a></span>{{end}}
     </div>
   </div>
+  {{if and (eq $dir "public_html") (or $s.DomainDir (gt (len .Data.AllHosts) 1))}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#link-2"/></svg><span>Fiecare domeniu are folderul lui: {{range $i, $h := .Data.AllHosts}}{{if $i}}, {{end}}{{if eq .Dir "public_html"}}{{.Host}} (direct aici){{else}}<a href="/sites/{{$s.ID}}/files?p={{.Dir}}">{{.Host}}</a>{{end}}{{end}}.{{if $s.DomainDir}} Fișierele puse direct în <code>public_html/</code> nu apar pe niciun site.{{end}} <a href="/sites/{{$s.ID}}#domains">Domenii și subdomenii</a></span></p>{{end}}
   {{if .Data.InPrivate}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg><span>Fișierele de aici nu pot fi deschise din browser, doar citite de aplicația site-ului. <a href="/sites/{{$s.ID}}#secrets">Cum le citește</a></span></p>{{end}}
   <div class="table-wrap"><table>
     <thead><tr><th>Nume</th><th>Mărime</th><th>Permisiuni</th><th class="hide-sm">Modificat</th><th></th></tr></thead>

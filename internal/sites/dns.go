@@ -3,6 +3,7 @@ package sites
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 
 	"github.com/vadikonline1/shared-hosting/internal/cloudflare"
@@ -88,7 +89,22 @@ func (m *Manager) SyncDNS(ctx context.Context, id int64, proxied bool) error {
 		}
 	}
 	site.CFZone, site.CFProxied = zone, proxied
-	return m.Store.UpdateApp(site)
+	if err := m.Store.UpdateApp(site); err != nil {
+		return err
+	}
+	hosts, err := m.Store.SiteHosts(id)
+	if err != nil {
+		return err
+	}
+	for i := range hosts {
+		// Other domains only when their DNS is managed here already.
+		if h := &hosts[i]; h.CFZone != "" || under(h.Host, site.Domain) {
+			if err := m.syncHostDNS(ctx, site, hosts, h, proxied); err != nil {
+				return fmt.Errorf("%s: %w", h.Host, err)
+			}
+		}
+	}
+	return nil
 }
 
 func (m *Manager) removeDNS(ctx context.Context, site *store.Site) error {

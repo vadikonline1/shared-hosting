@@ -202,6 +202,7 @@ td.actions > *{vertical-align:middle}
 .cell-main{display:flex;align-items:center;gap:10px;font-weight:500;color:var(--text)}
 .cell-main svg{color:var(--muted)}
 a.cell-main:hover{text-decoration:none;color:var(--info)}
+.sub-row td:first-child{padding-left:calc(var(--sp-4) + 24px)}
 .cell-sub{font-size:.75rem;color:var(--muted);font-weight:400}
 td.empty{padding:var(--sp-8) var(--sp-5);text-align:center;color:var(--muted)}
 .kvtable th{width:170px;background:transparent;text-transform:none;letter-spacing:0;font-size:.8125rem;color:var(--muted);font-weight:500;vertical-align:top}
@@ -224,8 +225,8 @@ button.ghost,.btn.ghost,button.secondary,.btn.secondary{background:var(--surface
 button.ghost:hover,.btn.ghost:hover,button.secondary:hover,.btn.secondary:hover{background:var(--surface-3)}
 button.danger,.btn.danger{background:var(--danger);color:var(--on-danger)}
 button.danger:hover,.btn.danger:hover{background:var(--danger-hover)}
-button.danger-ghost{background:transparent;color:var(--danger);border-color:transparent;box-shadow:none}
-button.danger-ghost:hover{background:var(--danger-soft)}
+.btn.danger-ghost,button.danger-ghost{background:transparent;color:var(--danger);border-color:transparent;box-shadow:none}
+.btn.danger-ghost:hover,button.danger-ghost:hover{background:var(--danger-soft)}
 button.link{background:none;border:0;color:var(--info);padding:0;min-height:0}
 button.sm,.btn.sm{min-height:30px;padding:0 10px;font-size:.8125rem}
 button.icon,.btn.icon{width:32px;min-height:32px;padding:0}

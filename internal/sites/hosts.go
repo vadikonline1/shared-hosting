@@ -1,0 +1,547 @@
+package sites
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/ols"
+	"github.com/vadikonline1/shared-hosting/internal/ssl"
+	"github.com/vadikonline1/shared-hosting/internal/store"
+	"github.com/vadikonline1/shared-hosting/internal/validate"
+)
+
+// A site has its own domain and any number of further hosts: subdomains and
+// other domains. Each is served from its own directory, public_html/<host>,
+// by its own vhost, as the site's Linux user. PHP runs there only when the
+// site itself is PHP; an application on a subdomain is a site of its own.
+
+// under reports whether host is a subdomain of domain.
+func under(host, domain string) bool { return strings.HasSuffix(host, "."+domain) }
+
+// parentOf is the domain of the site that host is a subdomain of ("" = none:
+// host is another domain).
+func parentOf(site *store.Site, hosts []store.SiteHost, host string) string {
+	parent := ""
+	if under(host, site.Domain) {
+		parent = site.Domain
+	}
+	for _, h := range hosts {
+		if under(host, h.Host) && len(h.Host) > len(parent) {
+			parent = h.Host
+		}
+	}
+	return parent
+}
+
+// hostNames are the names a host answers on: a domain has www. too.
+func hostNames(site *store.Site, hosts []store.SiteHost, host string) []string {
+	return ols.Hosts(ols.Site{Domain: host, NoWWW: parentOf(site, hosts, host) != ""})
+}
+
+// takenBy says who uses one of the names already ("" = they are free).
+func (m *Manager) takenBy(names ...string) (string, error) {
+	list, err := m.Store.Sites()
+	if err != nil {
+		return "", err
+	}
+	all, err := m.Store.AllSiteHosts()
+	if err != nil {
+		return "", err
+	}
+	used := map[string]string{m.OLS.PanelHost: "panel", ols.WebmailHost(m.OLS.PanelHost): "webmail"}
+	for i := range list {
+		s := &list[i]
+		mine := ols.Hosts(ols.Site{Domain: s.Domain})
+		if s.PanelAlias {
+			mine = append(append(mine, ols.PanelHosts(ols.Site{Domain: s.Domain})...), ols.WebmailHost(s.Domain))
+		}
+		for _, h := range all[s.ID] {
+			mine = append(mine, hostNames(s, all[s.ID], h.Host)...)
+		}
+		for _, n := range mine {
+			used[n] = "site-ul " + s.Domain
+		}
+	}
+	for _, n := range names {
+		if by := used[n]; by != "" {
+			return fmt.Sprintf("%s este deja folosit de %s", n, by), nil
+		}
+	}
+	return "", nil
+}
+
+// AddHost serves one more domain from the site, out of public_html/<host>.
+// With cf, or when the parent domain is in Cloudflare, its DNS records are
+// made there. A host returned with an error exists, but something is left
+// to do.
+func (m *Manager) AddHost(ctx context.Context, siteID int64, name string, cf bool) (*store.SiteHost, error) {
+	name, err := validate.Domain(name)
+	if err != nil {
+		return nil, err
+	}
+	site, err := m.Store.Site(siteID)
+	if err != nil {
+		return nil, err
+	}
+	hosts, err := m.Store.SiteHosts(siteID)
+	if err != nil {
+		return nil, err
+	}
+	parent := parentOf(site, hosts, name)
+	if local, _ := m.Store.LocalDNS(); parent == site.Domain {
+		if _, ok := local[siteID]; ok {
+			recs, _ := m.Store.DNSRecords(siteID)
+			for _, r := range recs {
+				if r.Name == name && (r.Type == "A" || r.Type == "AAAA" || r.Type == "CNAME") {
+					return nil, fmt.Errorf("DNS-ul site-ului are deja o înregistrare %s pentru %s: șterge-o întâi (tab-ul DNS)", r.Type, name)
+				}
+			}
+		}
+	}
+	h := &store.SiteHost{SiteID: siteID, Host: name}
+	fm, err := files.Open(m.OLS.SiteRoot(site.Domain))
+	if err != nil {
+		return nil, err
+	}
+	defer fm.Close()
+
+	m.mu.Lock()
+	by, err := m.takenBy(hostNames(site, hosts, name)...)
+	if err == nil && by != "" {
+		err = errors.New(by)
+	}
+	if err == nil {
+		err = makeHostDir(fm, name, h.DocRoot())
+	}
+	if err == nil {
+		err = m.Store.AddSiteHost(h)
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+
+	var problems []string
+	for _, x := range hosts {
+		cf = cf || x.Host == parent && x.CFZone != ""
+	}
+	if cf || parent == site.Domain && site.CFZone != "" {
+		if err := m.syncHostDNS(ctx, site, append(hosts, *h), h, site.CFProxied); err != nil {
+			problems = append(problems, "DNS Cloudflare: "+err.Error())
+		}
+	}
+	if err := m.Apply(); err != nil {
+		problems = append(problems, "configurarea OLS: "+err.Error())
+	}
+	if len(problems) > 0 {
+		return h, fmt.Errorf("%s a fost creat, dar: %s", name, strings.Join(problems, "; "))
+	}
+	return h, nil
+}
+
+// makeHostDir creates a served directory with a welcome page; one that
+// already has files is used as it is.
+func makeHostDir(fm *files.FM, host, dir string) error {
+	if err := fm.MakeDir(dir); err != nil {
+		return err
+	}
+	ents, err := fm.ReadDir(dir)
+	if err != nil || len(ents) > 0 {
+		return err
+	}
+	return fm.WriteText(dir+"/index.html", fmt.Sprintf(welcome, host, host, dir))
+}
+
+// DeleteHost stops serving a host. Its directory stays unless withFiles.
+func (m *Manager) DeleteHost(ctx context.Context, siteID, hostID int64, withFiles bool) error {
+	site, hosts, h, err := m.host(siteID, hostID)
+	if err != nil {
+		return err
+	}
+	for _, x := range hosts {
+		if parentOf(site, hosts, x.Host) == h.Host {
+			return fmt.Errorf("șterge întâi subdomeniul %s", x.Host)
+		}
+	}
+	if g, err := m.Store.SiteGit(siteID); err == nil && g.Target == h.DocRoot() {
+		return fmt.Errorf("deploy-ul din Git scrie în %s: alege întâi alt director în tab-ul Git", g.Target)
+	}
+	m.removeHostDNS(ctx, site, hosts, h)
+	if err := m.Store.DeleteSiteHost(h.ID); err != nil {
+		return err
+	}
+	if err := m.Apply(); err != nil {
+		return err
+	}
+	m.forgetHostCert(h.Host)
+	if !withFiles {
+		return nil
+	}
+	fm, err := files.Open(m.OLS.SiteRoot(site.Domain))
+	if err != nil {
+		return err
+	}
+	defer fm.Close()
+	secrets, _ := m.Store.SiteSecrets(siteID)
+	for _, x := range secrets {
+		if strings.HasPrefix(x.Path, h.Host+"/") {
+			_ = m.Store.DeleteSiteSecret(siteID, x.Path)
+		}
+	}
+	return errors.Join(fm.Remove(h.DocRoot()), fm.Remove(files.MovedDir+"/"+h.Host))
+}
+
+// host loads one host of a site with the site and its other hosts.
+func (m *Manager) host(siteID, hostID int64) (*store.Site, []store.SiteHost, *store.SiteHost, error) {
+	site, err := m.Store.Site(siteID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	hosts, err := m.Store.SiteHosts(siteID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for i := range hosts {
+		if hosts[i].ID == hostID {
+			return site, hosts, &hosts[i], nil
+		}
+	}
+	return nil, nil, nil, store.ErrNotFound
+}
+
+func (m *Manager) forgetHostCert(host string) {
+	cert, _ := m.OLS.CertPaths(host)
+	_ = os.RemoveAll(filepath.Dir(cert))
+	if m.SSL != nil {
+		if err := m.SSL.Forget(host); err != nil {
+			log.Printf("ssl %s: %v", host, err)
+		}
+	}
+	m.setSSLState(host, SSLState{})
+}
+
+// syncHostDNS points a host's names at this server in Cloudflare.
+func (m *Manager) syncHostDNS(ctx context.Context, site *store.Site, hosts []store.SiteHost, h *store.SiteHost, proxied bool) error {
+	c, err := m.dns()
+	if err != nil {
+		return err
+	}
+	ip := net.ParseIP(m.PublicIP())
+	if ip == nil {
+		return errors.New("IP-ul public al serverului nu e setat (Setări)")
+	}
+	zone, _, err := c.ZoneFor(ctx, h.Host)
+	if err != nil {
+		return err
+	}
+	// Recorded first, so that deleting the host cleans up a partial result.
+	h.CFZone = zone
+	if err := m.Store.SetHostZone(h.ID, zone); err != nil {
+		return err
+	}
+	for _, n := range hostNames(site, hosts, h.Host) {
+		if err := c.Upsert(ctx, zone, addrType(ip), n, ip.String(), proxied); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Manager) removeHostDNS(ctx context.Context, site *store.Site, hosts []store.SiteHost, h *store.SiteHost) {
+	if h.CFZone == "" {
+		return
+	}
+	c, err := m.dns()
+	if err != nil {
+		log.Printf("ștergere DNS %s: %v", h.Host, err)
+		return
+	}
+	for _, n := range hostNames(site, hosts, h.Host) {
+		if err := c.DeleteOwned(ctx, h.CFZone, n); err != nil {
+			log.Printf("ștergere DNS %s: %v", n, err)
+		}
+	}
+}
+
+// siteCertCovers reports whether the site's own certificate is good for the
+// host too (a wildcard one).
+func (m *Manager) siteCertCovers(site *store.Site, host string) bool {
+	if !site.SSL || !site.Wildcard || !under(host, site.Domain) {
+		return false
+	}
+	cert, _ := m.OLS.CertPaths(site.Domain)
+	info, err := ssl.Read(cert)
+	return err == nil && info.Covers(host)
+}
+
+// hostOLS is a host's vhost; so is the site's own, with the same PHP.
+func (m *Manager) hostOLS(site *store.Site, hosts []store.SiteHost, h *store.SiteHost, so ols.Site) ols.Site {
+	o := ols.Site{
+		Domain: h.Host, SiteDomain: site.Domain, DocRoot: h.DocRoot(),
+		Slug: site.Slug + "-h" + strconv.FormatInt(h.ID, 10), Kind: "static",
+		NoWWW: parentOf(site, hosts, h.Host) != "", SSL: h.SSL,
+		User: so.User, Suspended: so.Suspended, Restart: so.Restart, Secrets: so.Secrets,
+	}
+	if site.Kind == "php" {
+		o.Kind, o.PHPBinary, o.DisableFunctions = "php", so.PHPBinary, so.DisableFunctions
+	}
+	if !o.SSL && m.siteCertCovers(site, h.Host) {
+		o.SSL, o.CertDomain = true, site.Domain
+	}
+	o.DenyPaths = m.denyPaths(site, h.DocRoot())
+	return o
+}
+
+// denyPaths are the moved secrets that the web server must refuse by path,
+// relative to a served directory (only with the shared sites user).
+func (m *Manager) denyPaths(site *store.Site, docRoot string) []string {
+	if m.SiteUsers != nil || site.SecretsManual {
+		return nil
+	}
+	var out []string
+	list, _ := m.Store.SiteSecrets(site.ID)
+	for _, x := range list {
+		if rel, ok := strings.CutPrefix(files.PublicDir+"/"+x.Path, docRoot+"/"); ok && !x.Public {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+// ensureDocRoots puts back a served directory that was deleted (SFTP,
+// terminal): without it OpenLiteSpeed drops the vhost.
+func (m *Manager) ensureDocRoots(site *store.Site, hosts []store.SiteHost) {
+	fm, err := files.Open(m.OLS.SiteRoot(site.Domain))
+	if err != nil {
+		return
+	}
+	defer fm.Close()
+	dirs := []string{files.PublicDir}
+	if site.DomainDir {
+		dirs = append(dirs, site.DocRoot())
+	}
+	for _, h := range hosts {
+		dirs = append(dirs, h.DocRoot())
+	}
+	for _, d := range dirs {
+		if err := fm.MakeDir(d); err != nil {
+			log.Printf("%s: %s: %v", site.Domain, d, err)
+		}
+	}
+}
+
+// DocRoots are the served directories of a site, its own domain's first.
+func (m *Manager) DocRoots(site *store.Site) []string {
+	out := []string{site.DocRoot()}
+	hosts, _ := m.Store.SiteHosts(site.ID)
+	for _, h := range hosts {
+		out = append(out, h.DocRoot())
+	}
+	return out
+}
+
+// UseDomainDir moves the files of a site made before every domain had its
+// own directory from public_html to public_html/<domain>. The directories of
+// the other hosts stay. It returns what the user should check afterwards.
+func (m *Manager) UseDomainDir(siteID int64) (note string, err error) {
+	gmu, _ := gitLocks.LoadOrStore(siteID, &sync.Mutex{})
+	if !gmu.(*sync.Mutex).TryLock() {
+		return "", errors.New("un deploy din Git rulează acum: încearcă după ce se termină")
+	}
+	defer gmu.(*sync.Mutex).Unlock()
+	smu, _ := sweepLocks.LoadOrStore(siteID, &sync.Mutex{})
+	smu.(*sync.Mutex).Lock()
+	defer smu.(*sync.Mutex).Unlock()
+
+	site, err := m.Store.Site(siteID)
+	if err != nil {
+		return "", err
+	}
+	if site.DomainDir {
+		return "", errors.New("site-ul folosește deja " + site.DocRoot())
+	}
+	if site.CMSStatus == "installing" {
+		return "", errors.New("WordPress se instalează acum: încearcă după ce se termină")
+	}
+	hosts, err := m.Store.SiteHosts(siteID)
+	if err != nil {
+		return "", err
+	}
+	fm, err := files.Open(m.OLS.SiteRoot(site.Domain))
+	if err != nil {
+		return "", err
+	}
+	defer fm.Close()
+	dst := files.PublicDir + "/" + site.Domain
+	if ents, err := fm.ReadDir(dst); err == nil && len(ents) > 0 {
+		return "", fmt.Errorf("%s există deja și are fișiere: mută-le sau redenumește-l întâi", dst)
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	if err := fm.MakeDir(dst); err != nil {
+		return "", err
+	}
+	stays := map[string]bool{site.Domain: true}
+	for _, h := range hosts {
+		stays[h.Host] = true
+	}
+
+	var undo []func() error
+	defer func() {
+		if err == nil {
+			return
+		}
+		for _, f := range slices.Backward(undo) {
+			err = errors.Join(err, f())
+		}
+		_ = fm.RemoveOne(dst)
+	}()
+	ents, err := fm.ReadDir(files.PublicDir)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range ents {
+		if stays[e.Name()] {
+			continue
+		}
+		from, to := files.PublicDir+"/"+e.Name(), dst+"/"+e.Name()
+		if err := fm.Rename(from, to); err != nil {
+			return "", fmt.Errorf("mutarea %s: %w", from, err)
+		}
+		undo = append(undo, func() error { return fm.Rename(to, from) })
+	}
+	secrets, err := m.Store.SiteSecrets(siteID)
+	if err != nil {
+		return "", err
+	}
+	var moved []string
+	for _, x := range secrets {
+		if first, _, deep := strings.Cut(x.Path, "/"); deep && stays[first] {
+			continue
+		}
+		moved = append(moved, x.Path)
+		if x.Public {
+			continue
+		}
+		old, now := x.Path, site.Domain+"/"+x.Path
+		undo = append(undo, func() error { return fm.RebaseSecret(now, old, now) })
+		if err := fm.RebaseSecret(old, now, now); err != nil {
+			return "", fmt.Errorf("fișierul secret %s: %w", old, err)
+		}
+	}
+	if err := m.Store.MoveToDomainDir(site, moved); err != nil {
+		return "", err
+	}
+	undo = nil // the panel's records follow the files now
+	jobs, _ := m.Store.CronJobs(siteID)
+	for _, j := range jobs {
+		if strings.Contains(j.Command, files.PublicDir) {
+			note = "Verifică job-urile cron: comenzile care conțin public_html/ trebuie să folosească " + dst + "/"
+			break
+		}
+	}
+	return note, m.applyMoved()
+}
+
+// applyMoved is Apply for a change that must not be undone when it fails.
+func (m *Manager) applyMoved() error {
+	if err := m.Apply(); err != nil {
+		return fmt.Errorf("fișierele au fost mutate, dar configurarea OLS a eșuat: %w", err)
+	}
+	return nil
+}
+
+// HostInfo is one domain of a site as the panel shows it.
+type HostInfo struct {
+	ID     int64 // 0 = the site's own domain
+	Host   string
+	Names  []string
+	Dir    string
+	Sub    bool
+	SSL    bool
+	Shared bool // the site's wildcard certificate covers it
+	Cert   Cert
+	CFZone string
+}
+
+// Hosts lists a site's domains, its own first.
+func (m *Manager) Hosts(site *store.Site) []HostInfo {
+	hosts, _ := m.Store.SiteHosts(site.ID)
+	out := []HostInfo{{Host: site.Domain, Names: ols.Hosts(ols.Site{Domain: site.Domain, Wildcard: site.Wildcard}),
+		Dir: site.DocRoot(), SSL: site.SSL, CFZone: site.CFZone}}
+	st := m.sslStates()
+	for i := range hosts {
+		h := &hosts[i]
+		names := hostNames(site, hosts, h.Host)
+		x := HostInfo{ID: h.ID, Host: h.Host, Names: names, Dir: h.DocRoot(), SSL: h.SSL, CFZone: h.CFZone,
+			Sub: parentOf(site, hosts, h.Host) != "", Cert: m.cert(h.Host, site.ID, names, st)}
+		x.Shared = !h.SSL && m.siteCertCovers(site, h.Host)
+		x.SSL = x.SSL || x.Shared
+		out = append(out, x)
+	}
+	return out
+}
+
+// Parents are the domains of a site that can have subdomains here.
+func (m *Manager) Parents(site *store.Site) []string {
+	out := []string{site.Domain}
+	hosts, _ := m.Store.SiteHosts(site.ID)
+	for _, h := range hosts {
+		if parentOf(site, hosts, h.Host) == "" {
+			out = append(out, h.Host)
+		}
+	}
+	return out
+}
+
+// IsSubdomain reports whether name is a subdomain of one of the site's domains.
+func (m *Manager) IsSubdomain(site *store.Site, name string) bool {
+	hosts, _ := m.Store.SiteHosts(site.ID)
+	return parentOf(site, hosts, strings.ToLower(strings.TrimSpace(name))) != ""
+}
+
+// IssueHostSSL gets the certificate of one host of a site.
+func (m *Manager) IssueHostSSL(ctx context.Context, siteID, hostID int64) ([]string, error) {
+	return m.issueHost(ctx, siteID, hostID, false)
+}
+
+func (m *Manager) issueHost(ctx context.Context, siteID, hostID int64, renew bool) (skipped []string, err error) {
+	site, hosts, h, err := m.host(siteID, hostID)
+	if err != nil {
+		return nil, err
+	}
+	var opt ssl.Options
+	names := hostNames(site, hosts, h.Host)
+	if h.CFZone != "" {
+		opt.CloudflareToken = m.Store.Setting(SettingCFToken)
+	}
+	if opt.CloudflareToken == "" {
+		names, skipped, err = m.reachable(ctx, names)
+	}
+	if err == nil {
+		err = m.issue(ctx, names, opt, renew)
+	}
+	if err != nil {
+		m.sslFailed(h.Host, err)
+		return nil, err
+	}
+	if _, err := m.Store.SiteHost(hostID); err != nil {
+		m.forgetHostCert(h.Host) // deleted meanwhile: leave nothing to renew
+		return nil, err
+	}
+	if err := m.Store.SetHostSSL(hostID, true); err != nil {
+		return nil, err
+	}
+	return skipped, m.Apply()
+}

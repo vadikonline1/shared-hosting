@@ -14,7 +14,7 @@ func (s *Server) secretsData(site *store.Site, data map[string]any) {
 	data["PrivateDir"] = files.PrivateDir
 	data["MovedDir"] = files.MovedDir
 	data["PrivateMount"] = sites.PrivateMount
-	data["SecretsPublic"] = sites.ServesPublic(site)
+	data["SecretsPublic"] = s.Sites.ServesPublic(site)
 	data["Secrets"] = s.Sites.Secrets(site)
 }
 

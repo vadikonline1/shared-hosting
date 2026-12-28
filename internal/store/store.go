@@ -47,6 +47,8 @@ type Site struct {
 	// SecretsManual: secrets found in public_html are not moved to
 	// private_html automatically.
 	SecretsManual bool
+	// DomainDir: the domain is served from public_html/<domain> (see DocRoot).
+	DomainDir bool
 
 	// Apps (kind "node", "docker", "python", "rust") and reverse proxies (kind
 	// "proxy"). Python and Rust settings are in SitePython.
@@ -165,6 +167,14 @@ CREATE TABLE IF NOT EXISTS site_secrets (
   at INTEGER NOT NULL,
   public INTEGER NOT NULL DEFAULT 0,      -- put back by the user: leave it there
   PRIMARY KEY (site_id, path)
+);
+CREATE TABLE IF NOT EXISTS site_hosts (
+  id INTEGER PRIMARY KEY,
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  host TEXT NOT NULL UNIQUE,
+  ssl INTEGER NOT NULL DEFAULT 0,
+  cf_zone TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS site_dns (
   site_id INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
@@ -367,6 +377,7 @@ func migrate(db *sql.DB) error {
 		"build_kind":        "TEXT NOT NULL DEFAULT ''",
 		"web_service":       "TEXT NOT NULL DEFAULT ''",
 		"secrets_manual":    "INTEGER NOT NULL DEFAULT 0",
+		"domain_dir":        "INTEGER NOT NULL DEFAULT 0",
 	}); err != nil {
 		return err
 	}
@@ -499,7 +510,7 @@ func (s *Store) DeleteSession(tokenHash string) error {
 
 // --- sites ---
 
-const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service, secrets_manual`
+const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service, secrets_manual, domain_dir`
 
 type scanner interface{ Scan(...any) error }
 
@@ -507,7 +518,7 @@ func scanSite(r scanner) (*Site, error) {
 	var st Site
 	var created int64
 	err := r.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created,
-		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService, &st.SecretsManual)
+		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService, &st.SecretsManual, &st.DomainDir)
 	if err != nil {
 		return nil, err
 	}
@@ -517,9 +528,9 @@ func scanSite(r scanner) (*Site, error) {
 
 func (s *Store) CreateSite(site *Site) error {
 	res, err := s.db.Exec(`INSERT INTO sites(domain, slug, kind, php_version, panel_alias, ssl, created_at,
-		upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, app_source, web_service) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, app_source, web_service, domain_dir) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		site.Domain, site.Slug, site.Kind, site.PHPVersion, site.PanelAlias, site.SSL, time.Now().Unix(),
-		site.Upstream, site.Image, site.Cmd, site.ContainerPort, site.HostPort, site.Env, site.MountPath, site.CFZone, site.CFProxied, site.AppSource, site.WebService)
+		site.Upstream, site.Image, site.Cmd, site.ContainerPort, site.HostPort, site.Env, site.MountPath, site.CFZone, site.CFProxied, site.AppSource, site.WebService, site.DomainDir)
 	if err != nil {
 		return err
 	}

@@ -121,3 +121,22 @@ func TestInstall(t *testing.T) {
 		t.Fatal("expected timeout")
 	}
 }
+
+// With api.wordpress.org reachable, WordPress opens with its language chooser.
+func TestInstallLanguageChooser(t *testing.T) {
+	var posted atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Query().Get("step") == "2" {
+			posted.Store(true)
+			w.Write([]byte(`<h1>Success!</h1><a href="../wp-login.php">Log In</a>`))
+			return
+		}
+		w.Write([]byte(`<form id="setup" method="post" action="?step=1"><select name="language"></select></form>`))
+	}))
+	defer srv.Close()
+	w := &WordPress{HTTPSAddr: "127.0.0.1:1", HTTPAddr: strings.TrimPrefix(srv.URL, "http://")}
+	a := Admin{Title: "Blog", User: "ion", Password: "o-parola-lunga", Email: "ion@x.ro"}
+	if err := w.Install(t.Context(), "blog.ro", a, time.Second); err != nil || !posted.Load() {
+		t.Fatal(err, posted.Load())
+	}
+}
