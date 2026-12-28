@@ -328,7 +328,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		"TSSite": st("turnstile_site_key"), "TSSecret": st("turnstile_secret") != "",
 		"RCSite": st("recaptcha_site_key"), "RCSecret": st("recaptcha_secret") != "",
 		"Updates": s.UpdateTrigger != "", "Update": s.updateStatus(),
-		"TGOn": st(SettingTGToken) != "" && st(SettingTGChat) != "", "TGToken": mask(st(SettingTGToken)), "TGChat": st(SettingTGChat),
+		"TGOn": st(SettingTGToken) != "" && st(SettingTGChat) != "", "TGToken": mask(st(SettingTGToken)), "TGChat": st(SettingTGChat), "TGTopic": st(SettingTGTopic),
 		"Daily": st(SettingNotifyDaily) != "off",
 		"SSLCA": s.Sites.SSLOrder(), "SSLEmail": s.Sites.SSLEmail(), "SSLAuto": s.Sites.SSLAuto(), "Certs": s.Sites.Certs(),
 		"DNSOn": s.Sites.LocalDNSOn(), "Nameservers": strings.Join(s.Sites.Nameservers(), ", "),

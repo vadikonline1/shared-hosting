@@ -186,14 +186,14 @@ Roundcube (cea mai nouă versiune de pe GitHub, verificată la fiecare rulare a 
 
 ## Notificări (e-mail și Telegram)
 
-Panelul verifică serverul la fiecare minut (`internal/monitor`) și trimite doar schimbările de stare, la e-mailul administratorului și, dacă e configurat în Setări → Notificări, pe Telegram (token de bot + chat id):
+Panelul verifică serverul la fiecare minut (`internal/monitor`) și trimite doar schimbările de stare, la e-mailul administratorului și, dacă e configurat în Setări → Notificări, pe Telegram (token de bot + chat id, opțional un topic din grup):
 
 - un serviciu activat (OLS, MariaDB, Exim, Dovecot, rspamd, Redis/Valkey, Docker rootless, cron, unitățile hpanel) nu mai rulează 2 minute la rând, apoi când repornește. Starea se citește cu `systemctl show`, fără privilegii;
 - disc peste 90% (revenire sub 85%), memorie peste 95% timp de 3 minute, load peste 2× numărul de CPU timp de 5 minute;
 - IP blocat permanent, backup eșuat, actualizare reușită sau eșuată;
 - raport zilnic la ora 9 (se poate opri).
 
-Tokenul Telegram stă în baza panelului și nu e afișat întreg. „Salvează și trimite test” salvează doar dacă mesajul de test a ajuns.
+Tokenul Telegram stă în baza panelului și nu e afișat întreg. „Salvează și trimite test” salvează doar dacă mesajul de test a ajuns. Topicul se dă ca ID sau ca link (`https://t.me/c/<grup>/<topic>`, din care se ia și chat id-ul) și se trimite ca `message_thread_id`. Dacă topicul e șters sau închis între timp, notificarea ajunge în grup, ca să nu se piardă.
 
 ## Login prin link pe e-mail
 

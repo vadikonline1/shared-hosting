@@ -133,6 +133,7 @@
     <div class="form-grid">
       <label class="field">Token bot Telegram <span class="hint">de la @BotFather</span><input name="tg_token" class="mono" autocomplete="off" placeholder="{{if .Data.TGToken}}{{.Data.TGToken}} (lasă gol ca să-l păstrezi){{else}}123456789:AA...{{end}}"></label>
       <label class="field">Chat ID <span class="hint">utilizator, grup (-100…) sau @canal</span><input name="tg_chat" class="mono" value="{{.Data.TGChat}}" placeholder="123456789"></label>
+      <label class="field">Topic <span class="hint">opțional: ID sau linkul topicului</span><input name="tg_topic" class="mono" autocomplete="off" value="{{.Data.TGTopic}}" placeholder="45 sau https://t.me/c/1234567890/45"></label>
     </div>
     <label class="check"><input type="checkbox" name="daily" value="1" {{if .Data.Daily}}checked{{end}}> raport zilnic la ora 9 (încărcare, memorie, disc, servicii)</label>
     <div class="form-actions">
@@ -141,7 +142,7 @@
       <button>Salvează</button>
     </div>
   </form>
-  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Chat ID: scrie-i botului un mesaj, apoi deschide <code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code> și copiază <code>chat.id</code>. Pentru un grup, adaugă botul în grup.</span></p>
+  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Chat ID: scrie-i botului un mesaj, apoi deschide <code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code> și copiază <code>chat.id</code>. Pentru un grup, adaugă botul în grup. Pentru un topic, apasă lung (sau clic dreapta) pe topic în Telegram, alege „Copy Link” și lipește linkul în câmpul Topic: chat ID se completează singur. Fără topic, mesajele ajung în grup (în „General”).</span></p>
 </section>
 <section class="card" id="apps" data-tab>
   <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#box"/></svg>Aplicații</h2>{{if .Data.AppsEnabled}}<span class="badge on">Docker rootless</span>{{else}}<span class="badge">indisponibil</span>{{end}}</div>
