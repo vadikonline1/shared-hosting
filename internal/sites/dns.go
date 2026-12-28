@@ -19,6 +19,11 @@ type DNSProvider interface {
 	DeleteOwned(ctx context.Context, zone, name string) error
 	Ensure(ctx context.Context, zone string, r cloudflare.Record, sameKind func(cloudflare.Record) bool) error
 	DeleteOwnedTypes(ctx context.Context, zone, name string, types ...string) error
+	ListRecords(ctx context.Context, zone string) ([]cloudflare.Record, error)
+	GetRecord(ctx context.Context, zone, id string) (cloudflare.Record, error)
+	CreateRecord(ctx context.Context, zone string, r cloudflare.Record) (cloudflare.Record, error)
+	PatchRecord(ctx context.Context, zone, id string, r cloudflare.Record) (cloudflare.Record, error)
+	DeleteRecord(ctx context.Context, zone, id string) error
 }
 
 var ErrNoCFToken = errors.New("configurează mai întâi tokenul Cloudflare în Setări")
@@ -61,7 +66,9 @@ func (m *Manager) aliasHosts(o ols.Site) []string {
 	return h
 }
 
-// SyncDNS points the site's hostnames at this server in Cloudflare.
+// SyncDNS connects a site to Cloudflare: its host names are pointed at this
+// server there, then the other records are synced both ways. For a site
+// already connected it only syncs, and applies a changed proxy choice.
 func (m *Manager) SyncDNS(ctx context.Context, id int64, proxied bool) error {
 	site, err := m.Store.Site(id)
 	if err != nil {
@@ -75,45 +82,57 @@ func (m *Manager) SyncDNS(ctx context.Context, id int64, proxied bool) error {
 	if ip == nil {
 		return errors.New("IP-ul public al serverului nu e setat (Setări)")
 	}
-	typ := "A"
-	if ip.To4() == nil {
-		typ = "AAAA"
-	}
-	zone, _, err := c.ZoneFor(ctx, site.Domain)
-	if err != nil {
-		return err
-	}
-	for _, n := range m.dnsNames(site) {
-		if err := c.Upsert(ctx, zone, typ, n, ip.String(), proxied); err != nil {
+	m.cfMu.Lock()
+	defer m.cfMu.Unlock()
+	if site.CFZone == "" {
+		zone, _, err := c.ZoneFor(ctx, site.Domain)
+		if err != nil {
 			return err
 		}
-	}
-	site.CFZone, site.CFProxied = zone, proxied
-	if err := m.Store.UpdateApp(site); err != nil {
-		return err
-	}
-	hosts, err := m.Store.SiteHosts(id)
-	if err != nil {
-		return err
-	}
-	for i := range hosts {
-		// Other domains only when their DNS is managed here already.
-		if h := &hosts[i]; h.CFZone != "" || under(h.Host, site.Domain) {
-			if err := m.syncHostDNS(ctx, site, hosts, h, proxied); err != nil {
-				return fmt.Errorf("%s: %w", h.Host, err)
+		if err := m.upsertNames(ctx, c, site.ID, zone, m.dnsNames(site), ip, proxied); err != nil {
+			return err
+		}
+		if err := m.Store.SetSiteZone(id, zone, proxied); err != nil {
+			return err
+		}
+		hosts, err := m.Store.SiteHosts(id)
+		if err != nil {
+			return err
+		}
+		site.CFZone, site.CFProxied = zone, proxied
+		for i := range hosts {
+			// Other domains only when their DNS is managed here already.
+			if h := &hosts[i]; h.CFZone != "" || under(h.Host, site.Domain) {
+				if err := m.syncHostDNS(ctx, site, hosts, h, proxied); err != nil {
+					return fmt.Errorf("%s: %w", h.Host, err)
+				}
 			}
 		}
 	}
-	return nil
+	res, err := m.syncSiteLocked(ctx, id)
+	if err = errors.Join(err, res.err()); err != nil {
+		return err
+	}
+	if proxied == site.CFProxied {
+		return nil
+	}
+	if err := m.Store.SetSiteZone(id, site.CFZone, proxied); err != nil {
+		return err
+	}
+	return m.setProxied(ctx, c, site, proxied)
 }
 
-func (m *Manager) removeDNS(ctx context.Context, site *store.Site) error {
-	c, err := m.dns()
+// upsertNames points names at this server, except those left to Cloudflare.
+func (m *Manager) upsertNames(ctx context.Context, c DNSProvider, siteID int64, zone string, names []string, ip net.IP, proxied bool) error {
+	released, err := m.Store.ReleasedDNS(siteID)
 	if err != nil {
 		return err
 	}
-	for _, n := range m.dnsNames(site) {
-		if err := c.DeleteOwned(ctx, site.CFZone, n); err != nil {
+	for _, n := range names {
+		if released["auto:addr "+n] {
+			continue
+		}
+		if err := c.Upsert(ctx, zone, addrType(ip), n, ip.String(), proxied); err != nil {
 			return err
 		}
 	}
@@ -132,5 +151,9 @@ func (m *Manager) SaveCloudflareToken(ctx context.Context, token string) error {
 	if err := c.Verify(ctx); err != nil {
 		return err
 	}
-	return m.Store.SetSetting(SettingCFToken, token)
+	if err := m.Store.SetSetting(SettingCFToken, token); err != nil {
+		return err
+	}
+	m.KickCF()
+	return nil
 }

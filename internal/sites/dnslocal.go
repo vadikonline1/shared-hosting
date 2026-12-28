@@ -3,6 +3,7 @@ package sites
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"slices"
@@ -73,7 +74,7 @@ func addrType(ip net.IP) string {
 
 // autoRecords are the records the panel keeps in a local zone: the site's
 // host names, glue for nameservers inside the zone and, with mail, MX,
-// SPF, DKIM and DMARC.
+// SPF, DKIM and DMARC. The ones left to Cloudflare are out.
 func (m *Manager) autoRecords(site *store.Site) []dnszone.Record {
 	var out []dnszone.Record
 	ip := net.ParseIP(m.PublicIP())
@@ -102,9 +103,10 @@ func (m *Manager) autoRecords(site *store.Site) []dnszone.Record {
 			}
 		}
 	}
+	released, _ := m.Store.ReleasedDNS(site.ID)
 	var ok []dnszone.Record
 	for _, r := range out {
-		if err := r.Check(site.Domain); err == nil {
+		if err := r.Check(site.Domain); err == nil && !released[autoKey(r.Type, r.Name, r.Content)] {
 			ok = append(ok, r)
 		}
 	}
@@ -114,7 +116,7 @@ func (m *Manager) autoRecords(site *store.Site) []dnszone.Record {
 func userRecords(list []store.DNSRecord) []dnszone.Record {
 	out := make([]dnszone.Record, 0, len(list))
 	for _, r := range list {
-		out = append(out, dnszone.Record{Name: r.Name, Type: r.Type, Content: r.Content, TTL: r.TTL, Priority: r.Priority})
+		out = append(out, dnszone.Record{Name: r.Name, Type: r.Type, Content: r.Content, TTL: r.TTL, Priority: r.Priority, Proxied: r.Proxied})
 	}
 	return out
 }
@@ -126,7 +128,14 @@ func (m *Manager) LocalZone(site *store.Site) (dnszone.Zone, error) {
 		return dnszone.Zone{}, err
 	}
 	z := dnszone.Zone{Origin: site.Domain, NS: m.Nameservers()}
-	z.Records = append(m.autoRecords(site), userRecords(recs)...)
+	z.Records = m.autoRecords(site)
+	for _, r := range userRecords(recs) {
+		// Those of the site's other domains, or that only Cloudflare can
+		// serve (CNAME on the domain itself), are not for this zone.
+		if (r.Name == site.Domain || under(r.Name, site.Domain)) && r.Check(site.Domain) == nil {
+			z.Records = append(z.Records, r)
+		}
+	}
 	return z, nil
 }
 
@@ -136,6 +145,14 @@ func (m *Manager) AutoDNSRecords(site *store.Site) []dnszone.Record { return m.a
 // SyncLocalDNS writes every local zone (bumping serials that changed) and
 // asks root to load them.
 func (m *Manager) SyncLocalDNS() error {
+	if err := m.syncLocalDNS(); err != nil {
+		return err
+	}
+	m.KickCF()
+	return nil
+}
+
+func (m *Manager) syncLocalDNS() error {
 	if m.LocalDNS == nil {
 		return nil
 	}
@@ -194,55 +211,173 @@ func (m *Manager) SetLocalDNS(ctx context.Context, siteID int64, on bool) error 
 			return err
 		}
 	}
-	if err := m.Store.SetLocalDNS(site.ID, on); err != nil {
+	if err := m.Store.SetLocalDNS(site.ID, on, m.CFLinked(site)); err != nil {
 		return err
 	}
 	return m.SyncLocalDNS()
 }
 
-// AddDNSRecord adds a user record to a local zone.
-func (m *Manager) AddDNSRecord(siteID int64, r dnszone.Record) error {
+// recordOrigin is the domain of the site that a record's name is part of,
+// and whether that domain is synced with Cloudflare.
+func (m *Manager) recordOrigin(site *store.Site, name string) (string, bool, error) {
+	owners, err := m.cfOwners()
+	if err != nil {
+		return "", false, err
+	}
+	targets, err := m.cfTargets(site)
+	if err != nil {
+		return "", false, err
+	}
+	linked := func(origin string) bool {
+		return slices.ContainsFunc(targets, func(t cfTarget) bool { return t.origin == origin })
+	}
+	name = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
+	origin := originOf(owners, name)
+	if owners[origin] != site.ID || origin != site.Domain && !linked(origin) {
+		origin = site.Domain
+	}
+	full := dnszone.FQDN(name, origin)
+	if by := originOf(owners, full); linked(origin) && owners[by] != site.ID {
+		return "", false, fmt.Errorf("%s ține de site-ul %s", full, by)
+	}
+	return origin, linked(origin), nil
+}
+
+// checkRecord validates a new record, or the new form of record id.
+func (m *Manager) checkRecord(site *store.Site, id int64, r *dnszone.Record) (linked bool, err error) {
+	origin, linked, err := m.recordOrigin(site, r.Name)
+	if err != nil {
+		return false, err
+	}
+	if !linked {
+		local, err := m.Store.LocalDNS()
+		if err != nil {
+			return false, err
+		}
+		if _, ok := local[site.ID]; !ok {
+			return false, errors.New("DNS-ul site-ului nu e servit de acest server și nici legat de Cloudflare")
+		}
+		r.Proxied = false
+		if r.TTL == dnszone.AutoTTL {
+			r.TTL = 0
+		}
+		err = r.Check(origin)
+		if err != nil {
+			return false, err
+		}
+	} else {
+		if r.TTL == 0 {
+			r.TTL = dnszone.AutoTTL
+		}
+		if err := r.CheckFlat(origin); err != nil {
+			return true, err
+		}
+	}
+	recs, err := m.Store.DNSRecords(site.ID)
+	if err != nil {
+		return linked, err
+	}
+	recs = slices.DeleteFunc(recs, func(x store.DNSRecord) bool { return x.ID == id })
+	if len(recs) > 2000 {
+		return linked, errors.New("prea multe înregistrări în zonă")
+	}
+	return linked, dnszone.Conflicts(*r, append(m.autoRecords(site), userRecords(recs)...))
+}
+
+// AddDNSRecord adds a user record, right away in Cloudflare too when the
+// domain is there.
+func (m *Manager) AddDNSRecord(ctx context.Context, siteID int64, r dnszone.Record) error {
+	m.cfMu.Lock()
+	defer m.cfMu.Unlock()
 	site, err := m.Store.Site(siteID)
 	if err != nil {
 		return err
 	}
-	local, err := m.Store.LocalDNS()
+	linked, err := m.checkRecord(site, 0, &r)
 	if err != nil {
 		return err
 	}
-	if _, ok := local[siteID]; !ok {
-		return errors.New("DNS-ul site-ului nu e servit de acest server")
-	}
-	if err := r.Check(site.Domain); err != nil {
+	n := fromZone(r).toStore(siteID)
+	n.UpdatedAt = time.Now().Unix()
+	if err := m.Store.AddDNSRecord(&n); err != nil {
 		return err
 	}
-	z, err := m.LocalZone(site)
+	return m.recordChanged(ctx, siteID, linked, recKey(n.ID), func() error { return m.Store.DeleteDNSRecord(siteID, n.ID) })
+}
+
+// UpdateDNSRecord changes a user record.
+func (m *Manager) UpdateDNSRecord(ctx context.Context, siteID, id int64, r dnszone.Record) error {
+	m.cfMu.Lock()
+	defer m.cfMu.Unlock()
+	site, err := m.Store.Site(siteID)
 	if err != nil {
 		return err
 	}
-	if err := dnszone.Conflicts(r, z.Records); err != nil {
+	recs, err := m.Store.DNSRecords(siteID)
+	if err != nil {
 		return err
 	}
-	if len(z.Records) > 500 {
-		return errors.New("prea multe înregistrări în zonă")
+	i := slices.IndexFunc(recs, func(x store.DNSRecord) bool { return x.ID == id })
+	if i < 0 {
+		return store.ErrNotFound
 	}
-	if err := m.Store.AddDNSRecord(&store.DNSRecord{SiteID: siteID, Name: r.Name, Type: r.Type, Content: r.Content, TTL: r.TTL, Priority: r.Priority}); err != nil {
+	linked, err := m.checkRecord(site, id, &r)
+	if err != nil {
 		return err
 	}
-	return m.SyncLocalDNS()
+	old, n := recs[i], fromZone(r).toStore(siteID)
+	n.ID, n.UpdatedAt = id, time.Now().Unix()
+	if err := m.Store.UpdateDNSRecord(&n); err != nil {
+		return err
+	}
+	return m.recordChanged(ctx, siteID, linked, recKey(id), func() error { return m.Store.UpdateDNSRecord(&old) })
+}
+
+// recordChanged publishes a change of a user record. One that Cloudflare
+// refuses is undone; when Cloudflare can't be reached the change stays and
+// is sent by a later sync.
+func (m *Manager) recordChanged(ctx context.Context, siteID int64, linked bool, key string, undo func() error) error {
+	var res cfResult
+	var err error
+	if linked {
+		res, err = m.syncSiteLocked(ctx, siteID)
+		if e := res.rejected[key]; e != nil {
+			return errors.Join(e, undo())
+		}
+	}
+	if e := m.syncLocalDNS(); e != nil {
+		return e
+	}
+	if err = errors.Join(err, res.err()); err != nil {
+		return fmt.Errorf("salvat în panel, dar sincronizarea cu Cloudflare nu e completă (se reîncearcă): %w", err)
+	}
+	return nil
 }
 
 // DeleteDNSRecord removes a user record.
-func (m *Manager) DeleteDNSRecord(siteID, id int64) error {
+func (m *Manager) DeleteDNSRecord(ctx context.Context, siteID, id int64) error {
+	m.cfMu.Lock()
+	defer m.cfMu.Unlock()
+	site, err := m.Store.Site(siteID)
+	if err != nil {
+		return err
+	}
 	if err := m.Store.DeleteDNSRecord(siteID, id); err != nil {
 		return err
 	}
-	return m.SyncLocalDNS()
+	return m.recordChanged(ctx, siteID, m.CFLinked(site), "", nil)
 }
 
 // syncLocalDNSLogged is SyncLocalDNS for callers that must not fail on it.
 func (m *Manager) syncLocalDNSLogged() {
 	if err := m.SyncLocalDNS(); err != nil {
+		log.Printf("DNS local: %v", err)
+	}
+}
+
+// syncLocalDNSOnly is the same without waking the Cloudflare sync.
+func (m *Manager) syncLocalDNSOnly() {
+	if err := m.syncLocalDNS(); err != nil {
 		log.Printf("DNS local: %v", err)
 	}
 }

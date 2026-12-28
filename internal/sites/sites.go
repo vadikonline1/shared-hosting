@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
@@ -136,6 +137,13 @@ type Manager struct {
 	mu       sync.Mutex // serialises config rendering and port allocation
 	dnsMu    sync.Mutex
 	dnsZones int // zones written last time (-1 before the first write)
+
+	cfMu      sync.Mutex // one change of Cloudflare's records at a time
+	cfStMu    sync.Mutex
+	cfStates  map[int64]CFState
+	cfZones   atomic.Int64
+	cfKickNew sync.Once
+	cfKick    chan struct{} // wakes CFSyncLoop
 }
 
 func (m *Manager) upstream(s *store.Site) string {
@@ -604,14 +612,7 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	for i := range hosts {
-		m.removeHostDNS(ctx, site, hosts, &hosts[i])
-	}
-	if site.CFZone != "" {
-		if err := m.removeDNS(ctx, site); err != nil {
-			log.Printf("ștergere DNS %s: %v", site.Domain, err)
-		}
-	}
+	dropDNS := m.cfRemoval(site, hosts)
 	dbs, err := m.Store.Databases(id)
 	if err != nil {
 		return err
@@ -628,6 +629,7 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	if err := m.Store.DeleteSite(id); err != nil {
 		return err
 	}
+	dropDNS(ctx)
 	if err := m.WriteCron(); err != nil {
 		log.Printf("cron: %v", err)
 	}
@@ -813,7 +815,10 @@ func (m *Manager) SetWildcard(ctx context.Context, id int64, on bool) error {
 				return err
 			}
 		} else if c, err := m.dns(); err == nil {
-			if err := c.DeleteOwned(ctx, site.CFZone, "*."+site.Domain); err != nil {
+			m.cfMu.Lock()
+			err := c.DeleteOwned(ctx, site.CFZone, "*."+site.Domain)
+			m.cfMu.Unlock()
+			if err != nil {
 				return err
 			}
 		}

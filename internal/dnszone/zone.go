@@ -32,7 +32,13 @@ type Record struct {
 	Content  string
 	TTL      int
 	Priority int // MX, SRV
+	// Proxied: through Cloudflare's proxy (A, AAAA, CNAME). Zone files
+	// don't have it.
+	Proxied bool
 }
+
+// Proxiable reports whether Cloudflare can proxy records of a type.
+func Proxiable(typ string) bool { return typ == "A" || typ == "AAAA" || typ == "CNAME" }
 
 // Zone is one zone file.
 type Zone struct {
@@ -47,6 +53,12 @@ var (
 	caaRe    = regexp.MustCompile(`^(0|128) (issue|issuewild|iodef) "[\x21\x23-\x5b\x5d-\x7e]*"$`)
 	srvRe    = regexp.MustCompile(`^([0-9]{1,5}) ([0-9]{1,5}) (\S+)$`)
 	DefaultT = 3600
+)
+
+// AutoTTL is Cloudflare's "automatic" TTL; zone files get autoSeconds.
+const (
+	AutoTTL     = 1
+	autoSeconds = 300
 )
 
 // ValidName reports whether s is a host name (labels of letters, digits,
@@ -87,7 +99,13 @@ func FQDN(name, origin string) string {
 }
 
 // Check validates a record that belongs to origin and normalizes it.
-func (r *Record) Check(origin string) error {
+func (r *Record) Check(origin string) error { return r.check(origin, false) }
+
+// CheckFlat is Check for a zone in Cloudflare, where the domain itself can
+// be a CNAME.
+func (r *Record) CheckFlat(origin string) error { return r.check(origin, true) }
+
+func (r *Record) check(origin string, flat bool) error {
 	r.Type = strings.ToUpper(strings.TrimSpace(r.Type))
 	r.Name = FQDN(r.Name, origin)
 	r.Content = strings.TrimSpace(r.Content)
@@ -97,7 +115,16 @@ func (r *Record) Check(origin string) error {
 	if r.TTL == 0 {
 		r.TTL = DefaultT
 	}
-	if r.TTL < 60 || r.TTL > 86400 {
+	if !Proxiable(r.Type) {
+		r.Proxied = false
+	}
+	if r.Proxied {
+		r.TTL = AutoTTL
+	}
+	if r.Type != "MX" && r.Type != "SRV" {
+		r.Priority = 0
+	}
+	if r.TTL != AutoTTL && r.TTL < 60 || r.TTL > 86400 {
 		return errors.New("TTL între 60 și 86400 de secunde")
 	}
 	if r.Priority < 0 || r.Priority > 65535 {
@@ -116,7 +143,7 @@ func (r *Record) Check(origin string) error {
 			return fmt.Errorf("nume de host invalid: %q", r.Content)
 		}
 		r.Content = h
-		if r.Type == "CNAME" && r.Name == origin {
+		if r.Type == "CNAME" && r.Name == origin && !flat {
 			return errors.New("CNAME nu poate fi pus pe domeniul principal (@)")
 		}
 	case "TXT":
@@ -167,7 +194,8 @@ func Conflicts(r Record, existing []Record) error {
 	return nil
 }
 
-func quoteTXT(s string) string {
+// QuoteTXT writes a text as quoted strings of at most 255 characters.
+func QuoteTXT(s string) string {
 	var parts []string
 	for len(s) > 0 {
 		n := min(len(s), 255)
@@ -187,7 +215,7 @@ func (r Record) rdata() string {
 	case "SRV":
 		return fmt.Sprintf("%d %s.", r.Priority, r.Content)
 	case "TXT":
-		return quoteTXT(r.Content)
+		return QuoteTXT(r.Content)
 	}
 	return r.Content
 }
@@ -205,7 +233,11 @@ func Render(z Zone) []byte {
 		fmt.Fprintf(&b, "@\t%d\tIN\tNS\t%s.\n", DefaultT, n)
 	}
 	for _, r := range z.Records {
-		fmt.Fprintf(&b, "%s.\t%d\tIN\t%s\t%s\n", r.Name, r.TTL, r.Type, r.rdata())
+		ttl := r.TTL
+		if ttl == AutoTTL {
+			ttl = autoSeconds
+		}
+		fmt.Fprintf(&b, "%s.\t%d\tIN\t%s\t%s\n", r.Name, ttl, r.Type, r.rdata())
 	}
 	return []byte(b.String())
 }
@@ -225,4 +257,33 @@ func NextSerial(prev uint32, now time.Time) uint32 {
 		return prev + 1
 	}
 	return base
+}
+
+// UnquoteTXT is the text of a TXT record written with or without quotes
+// (several quoted strings are joined). Anything else is returned as it is.
+func UnquoteTXT(s string) string {
+	t := strings.TrimSpace(s)
+	if !strings.HasPrefix(t, `"`) {
+		return s
+	}
+	var b strings.Builder
+	in := false
+	for i := 0; i < len(t); i++ {
+		switch c := t[i]; {
+		case c == '"':
+			in = !in
+		case !in && (c == ' ' || c == '\t'):
+		case !in:
+			return s
+		case c == '\\' && i+1 < len(t):
+			i++
+			b.WriteByte(t[i])
+		default:
+			b.WriteByte(c)
+		}
+	}
+	if in {
+		return s
+	}
+	return b.String()
 }

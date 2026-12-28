@@ -1,6 +1,7 @@
 // Package cloudflare manages DNS records through the Cloudflare API v4 with
-// a scoped API token (Zone:Read + DNS:Edit). Records hpanel creates carry
-// the comment "hpanel", and only those are ever deleted.
+// a scoped API token (Zone:Read + DNS:Edit). Records hpanel creates by itself
+// carry the comment "hpanel": DeleteOwned touches only those. The two-way
+// sync (records.go) also changes and deletes records it has linked.
 package cloudflare
 
 import (
@@ -16,7 +17,12 @@ import (
 	"time"
 )
 
-const Marker = "hpanel"
+const (
+	Marker = "hpanel"
+	// UserMarker is on records a user added in the panel, so that turning
+	// off mail or a host never takes them along.
+	UserMarker = "hpanel: adăugată din panel"
+)
 
 var ErrNoZone = errors.New("domeniul nu e în contul Cloudflare al acestui token")
 
@@ -31,12 +37,42 @@ func New(token string) *Client {
 }
 
 type apiResp struct {
-	Success bool                       `json:"success"`
-	Errors  []struct{ Message string } `json:"errors"`
-	Result  json.RawMessage            `json:"result"`
+	Success bool `json:"success"`
+	Errors  []struct {
+		Code    int
+		Message string
+	} `json:"errors"`
+	Result     json.RawMessage `json:"result"`
+	ResultInfo struct {
+		TotalPages int `json:"total_pages"`
+	} `json:"result_info"`
+}
+
+// APIError is an answer from Cloudflare that says no.
+type APIError struct {
+	Status int
+	Codes  []int
+	msg    string
+}
+
+func (e *APIError) Error() string { return "cloudflare: " + e.msg }
+
+// Rejected reports whether err means Cloudflare refuses the record itself,
+// so trying again later is pointless (unlike a bad token, a rate limit or a
+// network error).
+func Rejected(err error) bool {
+	var e *APIError
+	return errors.As(err, &e) && e.Status >= 400 && e.Status < 500 &&
+		e.Status != http.StatusUnauthorized && e.Status != http.StatusForbidden && e.Status != http.StatusTooManyRequests
 }
 
 func (c *Client) call(ctx context.Context, method, path string, q url.Values, body, out any) error {
+	_, err := c.callPages(ctx, method, path, q, body, out)
+	return err
+}
+
+// callPages is call that also returns the number of result pages.
+func (c *Client) callPages(ctx context.Context, method, path string, q url.Values, body, out any) (int, error) {
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -48,30 +84,33 @@ func (c *Client) call(ctx context.Context, method, path string, q url.Values, bo
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, rd)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("cloudflare: %w", err)
+		return 0, fmt.Errorf("cloudflare: %w", err)
 	}
 	defer resp.Body.Close()
 	var r apiResp
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&r); err != nil {
-		return fmt.Errorf("cloudflare: %s: %w", resp.Status, err)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&r); err != nil {
+		return 0, fmt.Errorf("cloudflare: %s: %w", resp.Status, err)
 	}
 	if !r.Success {
 		var msgs []string
+		ae := &APIError{Status: resp.StatusCode}
 		for _, e := range r.Errors {
 			msgs = append(msgs, e.Message)
+			ae.Codes = append(ae.Codes, e.Code)
 		}
-		return fmt.Errorf("cloudflare: %s", strings.Join(msgs, "; "))
+		ae.msg = strings.Join(msgs, "; ")
+		return 0, ae
 	}
 	if out != nil {
-		return json.Unmarshal(r.Result, out)
+		return r.ResultInfo.TotalPages, json.Unmarshal(r.Result, out)
 	}
-	return nil
+	return r.ResultInfo.TotalPages, nil
 }
 
 // Verify checks that the token is valid and active.
@@ -113,6 +152,10 @@ type Record struct {
 	Comment string `json:"comment,omitempty"`
 	// Priority is used by MX records only.
 	Priority *int `json:"priority,omitempty"`
+	// Data holds the parts of SRV and CAA records.
+	Data map[string]any `json:"data,omitempty"`
+	// ModifiedOn is set by Cloudflare.
+	ModifiedOn time.Time `json:"modified_on,omitzero"`
 }
 
 // ErrForeign means a record of that kind exists and hpanel did not create it,

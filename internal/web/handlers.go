@@ -240,7 +240,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	data["MalwareOn"] = s.Sites.MalwareOn()
 	data["MalwareOpen"] = s.Store.OpenMalwareCount(site.ID)
 	s.gitData(r, site, data)
-	s.dnsData(site, data)
+	s.dnsData(r, site, data)
 	s.secretsData(site, data)
 	data["PGOn"] = s.Sites.PG != nil
 	data["DBAdmin"] = s.DBAdmin
@@ -286,7 +286,7 @@ func (s *Server) siteDNS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.Sites.SyncDNS(r.Context(), site.ID, r.FormValue("cf_proxied") == "1")
-	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Înregistrările DNS din Cloudflare au fost actualizate")
+	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Panelul și Cloudflare sunt sincronizate")
 }
 
 func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
@@ -331,7 +331,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	system, systemOn := s.OS.ReadState()
 	s.render(w, r, "settings", "Setări", map[string]any{
 		"SystemOn": systemOn, "System": system, "SystemSet": s.OS.Load(), "Hours": hours,
-		"CFToken": masked, "PublicIP": s.Sites.PublicIP(), "AppsEnabled": s.Sites.Apps != nil,
+		"CFToken": masked, "CFSync": s.Sites.CFSyncOn(), "PublicIP": s.Sites.PublicIP(), "AppsEnabled": s.Sites.Apps != nil,
 		"Captcha": s.captcha(), "CaptchaProvider": st("captcha_provider"),
 		"TSSite": st("turnstile_site_key"), "TSSecret": st("turnstile_secret") != "",
 		"RCSite": st("recaptcha_site_key"), "RCSecret": st("recaptcha_secret") != "",
@@ -374,7 +374,15 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			err = s.Store.SetSetting(sites.SettingPublicIP, ip)
 		}
 		if err == nil {
-			err = s.Sites.SyncLocalDNS()
+			err = s.Sites.SyncLocalDNS() // and Cloudflare, soon after
+		}
+	case "cfsync":
+		v := "off"
+		if r.FormValue("cf_sync") == "1" {
+			v = ""
+		}
+		if err = s.Store.SetSetting(sites.SettingCFSync, v); err == nil {
+			s.Sites.KickCF()
 		}
 	case "ssl":
 		err = s.Sites.SaveSSLSettings(r.FormValue("ssl_ca"), r.FormValue("ssl_email"), r.FormValue("ssl_auto") == "1")
@@ -391,7 +399,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	default:
 		err = fmt.Errorf("secțiune necunoscută")
 	}
-	tab := map[string]string{"cloudflare": "#cloudflare", "ip": "#network", "nameservers": "#network", "ssl": "#ssl", "captcha": "#captcha", "telegram": "#notify"}[r.FormValue("section")]
+	tab := map[string]string{"cloudflare": "#cloudflare", "cfsync": "#cloudflare", "ip": "#network", "nameservers": "#network", "ssl": "#ssl", "captcha": "#captcha", "telegram": "#notify"}[r.FormValue("section")]
 	back(w, r, "/settings"+tab, err, "Setări salvate")
 }
 

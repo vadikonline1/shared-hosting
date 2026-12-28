@@ -470,6 +470,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	go m.CleanTmpLoop(ctx)
 	go m.SecretsLoop(ctx, 10*time.Minute)
 	go m.SSLLoop(ctx, time.Hour)
+	go m.CFSyncLoop(ctx)
 	if spool := filepath.Join(cfg.DataDir, "run", "services"); dirExists(spool) {
 		m.Services = &services.Controller{
 			Spool: spool, ResultPath: filepath.Join(stateDir, "services.json"),

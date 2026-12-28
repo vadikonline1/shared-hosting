@@ -190,6 +190,21 @@ CREATE TABLE IF NOT EXISTS dns_records (
   ttl INTEGER NOT NULL,
   priority INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS dns_links (
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  zone TEXT NOT NULL,
+  cf_id TEXT NOT NULL,
+  here TEXT NOT NULL,
+  there TEXT NOT NULL,
+  modified INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (site_id, key)
+);
+CREATE TABLE IF NOT EXISTS dns_released (
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  PRIMARY KEY (site_id, key)
+);
 CREATE TABLE IF NOT EXISTS backup_targets (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
@@ -385,6 +400,12 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if err := addColumns(db, "firewall_rules", map[string]string{"expires_at": "INTEGER NOT NULL DEFAULT 0"}); err != nil {
+		return err
+	}
+	if err := addColumns(db, "dns_records", map[string]string{
+		"proxied":    "INTEGER NOT NULL DEFAULT 0",
+		"updated_at": "INTEGER NOT NULL DEFAULT 0",
+	}); err != nil {
 		return err
 	}
 	if err := addColumns(db, "databases", map[string]string{"engine": "TEXT NOT NULL DEFAULT 'mariadb'"}); err != nil {
@@ -615,6 +636,12 @@ func (s *Store) UpdateApp(st *Site) error {
 	_, err := s.db.Exec(`UPDATE sites SET upstream=?, image=?, cmd=?, container_port=?, host_port=?, env=?, mount_path=?,
 		cf_zone=?, cf_proxied=? WHERE id=?`,
 		st.Upstream, st.Image, st.Cmd, st.ContainerPort, st.HostPort, st.Env, st.MountPath, st.CFZone, st.CFProxied, st.ID)
+	return err
+}
+
+// SetSiteZone records the Cloudflare zone of a site and its proxy choice.
+func (s *Store) SetSiteZone(id int64, zone string, proxied bool) error {
+	_, err := s.db.Exec(`UPDATE sites SET cf_zone=?, cf_proxied=? WHERE id=?`, zone, proxied, id)
 	return err
 }
 
