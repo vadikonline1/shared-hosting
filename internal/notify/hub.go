@@ -39,7 +39,7 @@ func (h *Hub) Notify(subject, body string) {
 			if body != "" {
 				text += "\n\n" + body
 			}
-			if err := t.Send(ctx, text); err != nil {
+			if err := t.SendOrGeneral(ctx, text); err != nil {
 				log.Printf("notificare Telegram: %v", err)
 			}
 		}

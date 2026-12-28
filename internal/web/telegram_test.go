@@ -58,8 +58,32 @@ func TestTelegramSettings(t *testing.T) {
 		t.Fatal("daily report not turned off when unchecked")
 	}
 	e.get("/settings")
+	// A topic link fills both ids; the message goes to that topic.
+	e.post("/settings", url.Values{"section": {"telegram"}, "tg_chat": {"42"}, "tg_topic": {"https://t.me/c/1234567890/45"}, "test": {"1"}})
+	if got.Get("chat_id") != "-1001234567890" || got.Get("message_thread_id") != "45" {
+		t.Fatalf("topic request: %v", got)
+	}
+	if h := TelegramFrom(e.srv.Store); h.ChatID != "-1001234567890" || h.TopicID != "45" {
+		t.Fatalf("topic not saved: %q %q", h.ChatID, h.TopicID)
+	}
+	if _, body := e.get("/settings"); !strings.Contains(body, `name="tg_topic" class="mono" autocomplete="off" value="45"`) {
+		t.Fatal("topic not shown")
+	}
+	// A bad topic changes nothing.
+	e.post("/settings", url.Values{"section": {"telegram"}, "tg_chat": {"42"}, "tg_topic": {"abc"}})
+	if e.srv.Store.Setting(SettingTGChat) != "-1001234567890" || e.srv.Store.Setting(SettingTGTopic) != "45" {
+		t.Fatal("invalid topic saved")
+	}
+	// An empty topic goes back to the chat itself.
+	e.get("/settings")
+	e.post("/settings", url.Values{"section": {"telegram"}, "tg_chat": {"-1001234567890"}, "tg_topic": {""}, "test": {"1"}})
+	if got.Has("message_thread_id") || e.srv.Store.Setting(SettingTGTopic) != "" {
+		t.Fatalf("topic not cleared: %v", got)
+	}
+	e.post("/settings", url.Values{"section": {"telegram"}, "tg_chat": {"-1001234567890"}, "tg_topic": {"45"}})
+	e.get("/settings")
 	e.post("/settings", url.Values{"section": {"telegram"}, "remove": {"1"}})
-	if e.srv.Store.Setting(SettingTGToken) != "" {
+	if e.srv.Store.Setting(SettingTGToken) != "" || e.srv.Store.Setting(SettingTGTopic) != "" {
 		t.Fatal("not removed")
 	}
 }
