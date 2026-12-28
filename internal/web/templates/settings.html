@@ -21,6 +21,20 @@
     <button>Salvează</button>
     {{if .Data.CFToken}}<button class="danger-ghost" name="remove" value="1">Șterge tokenul</button>{{end}}
   </form>
+  {{if .Data.CFToken}}
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#refresh"/></svg>Sincronizare DNS</h2><p>Ce schimbi în panel ajunge imediat în Cloudflare. Ce schimbi în Cloudflare e preluat la verificarea automată, la fiecare 30 de secunde. Dacă aceeași înregistrare s-a schimbat în ambele părți, rămâne varianta mai nouă.</p></div>
+    {{if .Data.CFSync}}<span class="badge on">automată</span>{{else}}<span class="badge">doar manual</span>{{end}}</div>
+  <form method="post" action="/settings" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="cfsync">
+    <label class="check"><input type="checkbox" name="cf_sync" value="1" {{if .Data.CFSync}}checked{{end}}> verifică automat schimbările din Cloudflare</label>
+    <button class="ghost sm">Salvează</button>
+  </form>
+  <form method="post" action="/dns/sync" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="from" value="settings">
+    <button><svg><use href="/static/icons.svg#refresh"/></svg>Sincronizează tot acum</button>
+    <span class="mute small">Leagă și domeniile din contul Cloudflare care nu sunt încă legate. Ce există deja în Cloudflare nu se suprascrie.</span>
+  </form>
+  {{end}}
 </section>
 <section class="card" id="network" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>IP public</h2><p>Adresa spre care panelul creează înregistrările DNS.</p></div></div>

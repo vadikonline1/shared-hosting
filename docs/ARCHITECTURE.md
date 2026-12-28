@@ -99,6 +99,18 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 - La crearea unui site (sau cu „Sincronizează DNS”) panelul găsește zona, creează/actualizează A/AAAA pentru `domeniu`, `www` și, dacă e activ aliasul, `panel`/`admin`, cu sau fără proxy (nor portocaliu). Înregistrările create poartă comentariul `hpanel`; la ștergerea site-ului se șterg doar acelea.
 - Site-urile din Cloudflare primesc certificatul prin **DNS-01** (`acme.sh --dns dns_cf`), deci funcționează și cu proxy-ul Cloudflare pornit.
 
+### Sincronizare DNS în ambele sensuri
+
+- Panelul are două feluri de înregistrări: cele pe care le face singur (gazde, e-mail) și cele din `dns_records` (adăugate de utilizator sau preluate din Cloudflare). Fiecare are în `dns_links` ID-ul din Cloudflare și cum arăta în ambele părți la ultima sincronizare; de acolo se știe care parte s-a schimbat (`internal/sites/cfsync.go`).
+- **Panel → Cloudflare:** imediat, la adăugare, modificare sau ștergere. O înregistrare refuzată de Cloudflare nu rămâne nici în panel. Dacă Cloudflare nu răspunde, schimbarea rămâne în panel și se trimite la sincronizarea următoare.
+- **Cloudflare → panel:** Cloudflare nu anunță schimbările, deci panelul le verifică la 30 de secunde (mai rar cu peste 30 de zone, ca să rămână sub limita de 1200 de cereri în 5 minute). Ajung și în zona BIND, dacă site-ul are DNS local. Se poate opri din Setări → Cloudflare.
+- **Sincronizează tot** (Site-uri sau Setări → Cloudflare; `POST /dns/sync`) leagă și site-urile al căror domeniu e în cont, dar nu erau legate. Ce există deja în Cloudflare nu se suprascrie.
+- **Conflicte:** dacă aceeași înregistrare s-a schimbat în ambele părți, rămâne varianta mai nouă. La prima legare rămâne cea din Cloudflare.
+- **Ștergeri:** se propagă în ambele sensuri. O înregistrare lipsă din listă se consideră ștearsă doar după ce Cloudflare confirmă, după ID, că nu mai există. Fără token, cu token greșit sau fără IP public nu se șterge nimic.
+- **Înregistrările automate** schimbate sau șterse în Cloudflare nu sunt refăcute: panelul le lasă în seama Cloudflare (`dns_released`), iar tabul DNS le arată cu butonul „Restaurează”. Proxy-ul (norul) schimbat în Cloudflare nu contează ca schimbare a înregistrării.
+- Rămân doar în Cloudflare: NS, HTTPS, SVCB, TLSA și alte tipuri necunoscute panelului, plus `_acme-challenge` (TXT). Un subdomeniu care e site separat își are înregistrările la acel site.
+- Clienții văd înregistrările unui domeniu din Cloudflare, dar doar administratorul le schimbă.
+
 ## Cron, SFTP și backup (etapa 3)
 
 - **Cron**: panelul scrie `/srv/hpanel/cron/jobs.json`; `hpanel-cron.service` (`hpanel cron-daemon`) rulează ca `hpsites`, în directorul site-ului, cu `umask 002`, timeout 1h și ieșirea în `<site>/logs/cron.log`. `php` din PATH e versiunea implicită a serverului. Nu se folosește crontab-ul de sistem.
@@ -325,7 +337,9 @@ Instalatorul creează contul MariaDB `hpanel@localhost` cu privilegiile la nivel
 - Backup: `pg_dump --no-owner --no-privileges` în `databases/<nume>.pg.sql`; restaurarea rulează `psql` cu rolul bazei, deci obiectele rămân ale site-ului.
 - Serviciul `postgresql` e în lista „Servicii” și se oprește automat când nu există nicio bază PostgreSQL (dacă oprirea automată e activă); pornește din nou la crearea primei baze.
 
-## DNS local (BIND) pentru domeniile fără Cloudflare
+## DNS local (BIND)
+
+Pentru domeniile fără Cloudflare, sau împreună cu Cloudflare, cu aceleași înregistrări în ambele (vezi „Sincronizare DNS în ambele sensuri”).
 
 - Instalat implicit (`--no-dns` îl sare): `bind9` pe Debian/Ubuntu, `bind` pe Rocky/Alma. Doar autoritar: fără recursivitate, fără transferuri de zonă (AXFR), fără actualizări dinamice, versiune ascunsă, rate limiting pe răspunsuri.
 - `named` rulează doar cât există zone: pornește la prima zonă (controlul serviciilor) și se oprește automat când nu mai e niciuna (dacă oprirea automată e activă). Portul 53 (UDP+TCP) e deschis în firewall de panel doar cât există zone.

@@ -172,6 +172,53 @@ func (f *fakeDNS) DeleteOwnedTypes(_ context.Context, _, name string, types ...s
 	return nil
 }
 
+func (f *fakeDNS) ListRecords(context.Context, string) ([]cloudflare.Record, error) {
+	var out []cloudflare.Record
+	for n, ip := range f.records {
+		out = append(out, cloudflare.Record{ID: "A " + n, Type: "A", Name: n, Content: ip, TTL: 1, Proxied: f.proxied[n], Comment: cloudflare.Marker})
+	}
+	for k, r := range f.typed {
+		r.ID, r.TTL = "T "+k, 1
+		out = append(out, r)
+	}
+	if f.foreignMX != "" {
+		p := 1
+		out = append(out, cloudflare.Record{ID: "MX", Type: "MX", Name: f.foreignMX, Content: "aspmx.l.google.com", TTL: 1, Priority: &p})
+	}
+	return out, nil
+}
+func (f *fakeDNS) GetRecord(ctx context.Context, zone, id string) (cloudflare.Record, error) {
+	list, _ := f.ListRecords(ctx, zone)
+	for _, r := range list {
+		if r.ID == id {
+			return r, nil
+		}
+	}
+	return cloudflare.Record{}, cloudflare.ErrNoRecord
+}
+func (f *fakeDNS) CreateRecord(ctx context.Context, zone string, r cloudflare.Record) (cloudflare.Record, error) {
+	if r.Type == "A" {
+		f.records[r.Name], f.proxied[r.Name] = r.Content, r.Proxied
+		r.ID = "A " + r.Name
+		return r, nil
+	}
+	f.Ensure(ctx, zone, r, nil)
+	r.ID = "T " + r.Type + " " + r.Name + " " + strings.SplitN(r.Content, " ", 2)[0]
+	return r, nil
+}
+func (f *fakeDNS) PatchRecord(ctx context.Context, zone, id string, r cloudflare.Record) (cloudflare.Record, error) {
+	f.DeleteRecord(ctx, zone, id)
+	r.Comment = cloudflare.Marker
+	return f.CreateRecord(ctx, zone, r)
+}
+func (f *fakeDNS) DeleteRecord(_ context.Context, _, id string) error {
+	if n, ok := strings.CutPrefix(id, "A "); ok {
+		delete(f.records, n)
+	}
+	delete(f.typed, strings.TrimPrefix(id, "T "))
+	return nil
+}
+
 type fakeDumper struct{ dumped, imported []string }
 
 func (f *fakeDumper) Dump(_ context.Context, db, path string) error {

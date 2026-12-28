@@ -340,7 +340,17 @@ func (m *Manager) SyncMailDNS(ctx context.Context, siteID int64) ([]MailRecord, 
 	if err != nil {
 		return nil, err
 	}
+	m.cfMu.Lock()
+	defer m.cfMu.Unlock()
+	released, err := m.Store.ReleasedDNS(siteID)
+	if err != nil {
+		return nil, err
+	}
 	for i, r := range recs {
+		if released[autoKey(r.Type, r.Name, r.Content)] {
+			recs[i].Status = "modificată în Cloudflare, lăsată neschimbată"
+			continue
+		}
 		cr := cloudflare.Record{Type: r.Type, Name: r.Name, Content: r.Content}
 		if r.Type == "MX" {
 			p := r.Priority
@@ -355,10 +365,25 @@ func (m *Manager) SyncMailDNS(ctx context.Context, siteID int64) ([]MailRecord, 
 			return recs, err
 		}
 	}
-	return recs, nil
+	res, err := m.syncSiteLocked(ctx, siteID) // ties them to the panel's
+	return recs, errors.Join(err, res.err())
 }
 
 func (m *Manager) removeMailDNS(ctx context.Context, site *store.Site) error {
+	m.cfMu.Lock()
+	defer m.cfMu.Unlock()
+	links, err := m.Store.DNSLinks(site.ID)
+	if err != nil {
+		return err
+	}
+	for key := range links {
+		if !strings.HasPrefix(key, "auto:") || strings.HasPrefix(key, "auto:addr ") {
+			continue
+		}
+		// Synced: what isn't wanted any more goes.
+		res, err := m.syncSiteLocked(ctx, site.ID)
+		return errors.Join(err, res.err())
+	}
 	c, err := m.dns()
 	if err != nil {
 		return err

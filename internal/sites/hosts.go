@@ -96,13 +96,15 @@ func (m *Manager) AddHost(ctx context.Context, siteID int64, name string, cf boo
 		return nil, err
 	}
 	parent := parentOf(site, hosts, name)
-	if local, _ := m.Store.LocalDNS(); parent == site.Domain {
-		if _, ok := local[siteID]; ok {
-			recs, _ := m.Store.DNSRecords(siteID)
-			for _, r := range recs {
-				if r.Name == name && (r.Type == "A" || r.Type == "AAAA" || r.Type == "CNAME") {
-					return nil, fmt.Errorf("DNS-ul site-ului are deja o înregistrare %s pentru %s: șterge-o întâi (tab-ul DNS)", r.Type, name)
-				}
+	if parent != "" {
+		recs, err := m.Store.DNSRecords(siteID)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range recs {
+			// One that leads here already becomes the panel's own.
+			if r.Name == name && isAddr(r.Type) && r.Content != m.PublicIP() {
+				return nil, fmt.Errorf("DNS-ul site-ului are deja o înregistrare %s pentru %s: șterge-o întâi (tab-ul DNS)", r.Type, name)
 			}
 		}
 	}
@@ -134,7 +136,15 @@ func (m *Manager) AddHost(ctx context.Context, siteID int64, name string, cf boo
 		cf = cf || x.Host == parent && x.CFZone != ""
 	}
 	if cf || parent == site.Domain && site.CFZone != "" {
-		if err := m.syncHostDNS(ctx, site, append(hosts, *h), h, site.CFProxied); err != nil {
+		m.cfMu.Lock()
+		err := m.syncHostDNS(ctx, site, append(hosts, *h), h, site.CFProxied)
+		if err == nil {
+			var res cfResult
+			res, err = m.syncSiteLocked(ctx, siteID)
+			err = errors.Join(err, res.err())
+		}
+		m.cfMu.Unlock()
+		if err != nil {
 			problems = append(problems, "DNS Cloudflare: "+err.Error())
 		}
 	}
@@ -177,10 +187,10 @@ func (m *Manager) DeleteHost(ctx context.Context, siteID, hostID int64, withFile
 	if g, err := m.Store.SiteGit(siteID); err == nil && g.Target == h.DocRoot() {
 		return fmt.Errorf("deploy-ul din Git scrie în %s: alege întâi alt director în tab-ul Git", g.Target)
 	}
-	m.removeHostDNS(ctx, site, hosts, h)
 	if err := m.Store.DeleteSiteHost(h.ID); err != nil {
 		return err
 	}
+	m.removeHostDNS(ctx, site, hosts, h)
 	if err := m.Apply(); err != nil {
 		return err
 	}
@@ -222,7 +232,8 @@ func (m *Manager) host(siteID, hostID int64) (*store.Site, []store.SiteHost, *st
 	return nil, nil, nil, store.ErrNotFound
 }
 
-// syncHostDNS points a host's names at this server in Cloudflare.
+// syncHostDNS points a host's names at this server in Cloudflare. m.cfMu must
+// be held.
 func (m *Manager) syncHostDNS(ctx context.Context, site *store.Site, hosts []store.SiteHost, h *store.SiteHost, proxied bool) error {
 	c, err := m.dns()
 	if err != nil {
@@ -241,12 +252,7 @@ func (m *Manager) syncHostDNS(ctx context.Context, site *store.Site, hosts []sto
 	if err := m.Store.SetHostZone(h.ID, zone); err != nil {
 		return err
 	}
-	for _, n := range hostNames(site, hosts, h.Host) {
-		if err := c.Upsert(ctx, zone, addrType(ip), n, ip.String(), proxied); err != nil {
-			return err
-		}
-	}
-	return nil
+	return m.upsertNames(ctx, c, site.ID, zone, hostNames(site, hosts, h.Host), ip, proxied)
 }
 
 func (m *Manager) removeHostDNS(ctx context.Context, site *store.Site, hosts []store.SiteHost, h *store.SiteHost) {
@@ -258,7 +264,13 @@ func (m *Manager) removeHostDNS(ctx context.Context, site *store.Site, hosts []s
 		log.Printf("ștergere DNS %s: %v", h.Host, err)
 		return
 	}
+	m.cfMu.Lock()
+	defer m.cfMu.Unlock()
+	released, _ := m.Store.ReleasedDNS(site.ID)
 	for _, n := range hostNames(site, hosts, h.Host) {
+		if released["auto:addr "+n] {
+			continue
+		}
 		if err := c.DeleteOwned(ctx, h.CFZone, n); err != nil {
 			log.Printf("ștergere DNS %s: %v", n, err)
 		}

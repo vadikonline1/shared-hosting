@@ -117,6 +117,7 @@ var funcs = template.FuncMap{
 	"mode":          func(m fs.FileMode) string { return fmt.Sprintf("%04o", uint32(m.Perm())) },
 	"time":          func(t time.Time) string { return t.Format("2006-01-02 15:04") },
 	"schedName":     backup.ScheduleName,
+	"autoName":      sites.AutoName,
 	"malwareStatus": malwareStatus,
 	"ruleName":      shield.RuleName,
 	"list":          func(v ...string) []string { return v },
@@ -197,7 +198,11 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /sites/{id}/terminal", s.terminalPage)
 	authed.HandleFunc("GET /ws/terminal/{id}", s.terminalWS)
 	authed.HandleFunc("POST /sites/{id}/dns/records", s.dnsAdd)
+	authed.HandleFunc("POST /sites/{id}/dns/records/{rec}", s.dnsEdit)
 	authed.HandleFunc("POST /sites/{id}/dns/records/{rec}/delete", s.dnsDelete)
+	authed.HandleFunc("POST /sites/{id}/dns/sync", adminOnly(s.dnsSync))
+	authed.HandleFunc("POST /sites/{id}/dns/restore", adminOnly(s.dnsRestore))
+	authed.HandleFunc("POST /dns/sync", adminOnly(s.dnsSyncAll))
 	authed.HandleFunc("GET /sites/{id}/logs", s.logs)
 	authed.HandleFunc("POST /sites/{id}/cron", s.cronAdd)
 	authed.HandleFunc("POST /sites/{id}/cron/{job}/{op}", s.cronOp)

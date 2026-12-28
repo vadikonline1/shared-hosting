@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="page-head">
   <div><h1>Site-uri</h1><p>Domeniile găzduite pe acest server: fișiere, baze de date, e-mail, SSL și aplicații.</p></div>
-  <div class="actions">{{if .Data.Parents}}<button type="button" class="ghost" data-open="new-sub"><svg><use href="/static/icons.svg#globe"/></svg>Subdomeniu nou</button>{{end}}{{if .Admin}}<button type="button" data-open="new-site"><svg><use href="/static/icons.svg#plus"/></svg>Site nou</button>{{end}}</div>
+  <div class="actions">{{if and .Admin .Data.CFReady}}<form method="post" action="/dns/sync" class="inline" data-confirm="Sincronizezi DNS-ul tuturor site-urilor cu Cloudflare, în ambele sensuri? Domeniile din contul Cloudflare care nu sunt încă legate se leagă acum; ce există deja în Cloudflare nu se suprascrie."><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost"><svg><use href="/static/icons.svg#refresh"/></svg>Sincronizează tot DNS-ul</button></form>{{end}}{{if .Data.Parents}}<button type="button" class="ghost" data-open="new-sub"><svg><use href="/static/icons.svg#globe"/></svg>Subdomeniu nou</button>{{end}}{{if .Admin}}<button type="button" data-open="new-site"><svg><use href="/static/icons.svg#plus"/></svg>Site nou</button>{{end}}</div>
 </div>
 <section class="card">
   <div class="toolbar"><div class="search"><svg class="i i-sm"><use href="/static/icons.svg#search"/></svg><input type="search" placeholder="Caută domeniu, tip, upstream…" data-filter="#sites-table" aria-label="Caută site"></div>
