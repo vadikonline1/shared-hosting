@@ -17,8 +17,16 @@ BRANCH="${HPANEL_UPDATE_BRANCH:-main}"
 
 install -d -o root -g hpanel -m 0750 /var/lib/hpanel-state 2>/dev/null || install -d -m 0750 /var/lib/hpanel-state
 exec 9>/run/hpanel-update.lock
-flock -n 9 || { echo "o actualizare rulează deja"; exit 0; }
-exec >>"$LOG" 2>&1
+if [[ -n "${HPANEL_UPDATE_TTY:-}" ]]; then
+  flock -n 9 || { echo "Aștept să se termine actualizarea care rulează acum..."; flock -w 3600 9 || exit 1; }
+else
+  flock -n 9 || { echo "o actualizare rulează deja"; exit 0; }
+fi
+if [[ -n "${HPANEL_UPDATE_TTY:-}" ]]; then
+  exec > >(tee -a "$LOG") 2>&1   # run by hand, through install.sh
+else
+  exec >>"$LOG" 2>&1
+fi
 echo "=== $(date -Is) verificare actualizări"
 
 status() { # result, commit, message

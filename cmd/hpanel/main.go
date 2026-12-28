@@ -12,6 +12,10 @@
 //	hpanel cron-daemon -jobs <file>  run site cron jobs (as the sites user)
 //	hpanel python-daemon      root, from hpanel-python.service only: keep the
 //	                          Python and Rust sites running, each as its site's user
+//	hpanel setup              installer only (root): the one-time page on port 8080
+//	                          (panel address, e-mail, admin password)
+//	hpanel admin-hash <user>  installer only: like admin, with a bcrypt hash
+//	hpanel php-in-use         list the PHP versions chosen by sites
 //	hpanel ols-prepare <httpd_config.conf> <sites user> <include path>
 //	                          installer only (root): prepare OLS's main config
 //	hpanel firewall-apply     root, from hpanel-firewall units only: load the
@@ -66,6 +70,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/osupdate"
 	"github.com/vadikonline1/shared-hosting/internal/outmail"
 	"github.com/vadikonline1/shared-hosting/internal/pyapp"
+	"github.com/vadikonline1/shared-hosting/internal/setup"
 	"github.com/vadikonline1/shared-hosting/internal/sftpd"
 	"github.com/vadikonline1/shared-hosting/internal/shield"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
@@ -74,6 +79,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/sysinfo"
 	"github.com/vadikonline1/shared-hosting/internal/term"
 	"github.com/vadikonline1/shared-hosting/internal/web"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func main() {
@@ -83,6 +89,11 @@ func main() {
 		// The one subcommand meant for root: a pure text transform of
 		// httpd_config.conf, run by the installer. It reads no panel state.
 		olsPrepare(flag.Arg(1), flag.Arg(2), flag.Arg(3))
+		return
+	}
+	if flag.Arg(0) == "setup" {
+		// Root, from the installer only, before anything is configured.
+		setupPage(flag.Args()[1:])
 		return
 	}
 	if flag.Arg(0) == "firewall-apply" {
@@ -208,7 +219,11 @@ func main() {
 		defer closeFn()
 		must(m.Apply())
 	case "admin":
-		adminCmd(cfg, flag.Arg(1))
+		adminCmd(cfg, flag.Arg(1), false)
+	case "admin-hash":
+		adminCmd(cfg, flag.Arg(1), true)
+	case "php-in-use":
+		phpInUse(cfg)
 	case "firewall-seed":
 		firewallSeed(cfg, *cfgPath, flag.Args()[1:])
 	case "unban":
@@ -400,7 +415,69 @@ func mailDir(cfg *config.Config) *mail.Dir {
 	return &mail.Dir{Path: cfg.Mail.Dir, VmailDir: cfg.Mail.VmailDir, ReloadTrigger: cfg.Mail.ReloadTrigger, Selector: cfg.Mail.DKIMSelector}
 }
 
-func adminCmd(cfg *config.Config, user string) {
+// setupPage serves the installer's page until it is filled in; the installer
+// opens and closes the port in the firewall around it.
+func setupPage(args []string) {
+	fs := flag.NewFlagSet("setup", flag.ExitOnError)
+	listen := fs.String("listen", ":8080", "address of the page")
+	out := fs.String("out", "", "file for the answers")
+	ips := fs.String("ips", "", "addresses of this server, separated by commas")
+	host := fs.String("hostname", "", "suggested panel address")
+	email := fs.String("email", "", "suggested e-mail")
+	wait := fs.Duration("wait", 2*time.Hour, "give up after")
+	_ = fs.Parse(args)
+	if *out == "" {
+		log.Fatal("folosire: hpanel setup -out <fișier> [-listen :8080] [-ips ...]")
+	}
+	l, err := net.Listen("tcp", *listen)
+	if err != nil {
+		log.Fatalf("pagina de configurare nu poate porni: %v", err)
+	}
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	var addrs []net.IP
+	for _, s := range strings.Split(*ips, ",") {
+		if ip := net.ParseIP(strings.TrimSpace(s)); ip != nil {
+			addrs = append(addrs, ip)
+		}
+	}
+	cert, fingerprint, err := setup.Certificate(addrs)
+	must(err)
+	page := &web.SetupPage{Code: setup.NewCode(), Host: *host, Email: *email, WrongDelay: time.Second,
+		Done: make(chan struct{}), Save: func(a setup.Answers) error { return a.Write(*out) }}
+	h, err := page.Handler()
+	must(err)
+	fmt.Print("\n============================================================\n Deschide în browser și completează adresa panelului, e-mailul și parola:\n\n")
+	for _, ip := range addrs {
+		fmt.Printf("   https://%s/?cod=%s\n", net.JoinHostPort(ip.String(), port), page.Code)
+	}
+	fmt.Printf("\n Cod de instalare: %s\n Browserul te avertizează că certificatul e self-signed: continuă.\n Amprenta lui (SHA-256): %s\n\n Aștept... (portul %s se închide după ce trimiți formularul)\n============================================================\n",
+		page.Code, fingerprint, port)
+	ctx, cancel := context.WithTimeout(context.Background(), *wait)
+	defer cancel()
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	if err := setup.Serve(ctx, l, cert, h, page.Done, 5*time.Second); err != nil {
+		log.Fatalf("configurarea nu a fost făcută: %v", err)
+	}
+}
+
+// phpInUse prints the versions that sites chose, one per line.
+func phpInUse(cfg *config.Config) {
+	st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
+	must(err)
+	defer st.Close()
+	all, err := st.Sites()
+	must(err)
+	seen := map[string]bool{}
+	for _, s := range all {
+		if s.PHPVersion != "" && !seen[s.PHPVersion] {
+			seen[s.PHPVersion] = true
+			fmt.Println(s.PHPVersion)
+		}
+	}
+}
+
+func adminCmd(cfg *config.Config, user string, hashed bool) {
 	if user == "" {
 		log.Fatal("folosire: hpanel admin <utilizator>  (parola se citește de pe stdin)")
 	}
@@ -411,7 +488,12 @@ func adminCmd(cfg *config.Config, user string) {
 	if err != nil && pw == "" {
 		log.Fatal("lipsește parola pe stdin")
 	}
-	hash, err := auth.HashPassword(strings.TrimRight(pw, "\r\n"))
+	hash := strings.TrimRight(pw, "\r\n")
+	if hashed {
+		_, err = bcrypt.Cost([]byte(hash))
+	} else {
+		hash, err = auth.HashPassword(hash)
+	}
 	must(err)
 	must(st.CreateAdmin(user, hash))
 	fmt.Printf("admin %q salvat\n", user)

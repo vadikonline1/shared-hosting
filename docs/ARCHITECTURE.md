@@ -117,9 +117,24 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 - **SFTP**: server SFTP integrat în panel (`golang.org/x/crypto/ssh` + `pkg/sftp`), implicit pe portul 2222. Conturile sunt virtuale (în baza panelului, parolă bcrypt și/sau chei publice), fiecare închis prin `os.Root` în directorul unui site. Fără shell, exec, port forwarding sau symlink-uri. Fișierele rămân `hpanel:hpsites`, deci PHP le poate citi. SSH-ul de sistem (22) rămâne doar pentru administratorul serverului.
 - **Backup**: restic, cu destinații local (`/var/backups/hpanel/...`), S3 sau Google Drive (prin rclone, configurat din variabile de mediu, fără fișier). Parola repo-ului e generată de panel. Fiecare backup conține fișierele site-ului și câte un dump `mariadb-dump` per bază. Programare zilnică (ora din panel, sau oprit), retenție `--keep-daily/--keep-weekly`. Restaurarea nu suprascrie nimic: merge în `<site>/restore-<data>/`, iar un dump se poate importa apoi din panel.
 
+## Prima configurare
+
+Pe un server nou, `install.sh` fără `--hostname` și `--email` construiește binarul și pornește `hpanel setup` (root, pachetele `internal/setup` și `internal/web/setup.go`): o singură pagină, pe portul 8080, cu adresa panelului, e-mailul și parola contului `admin`.
+
+- Pagina cere codul afișat în terminal (50 de biți aleatori, inclus în link). Altfel, oricine găsește portul înaintea administratorului și-ar putea pune parola lui. Codurile greșite sunt verificate pe rând, cu o secundă pauză.
+- Doar HTTPS, cu un certificat self-signed care există numai în memorie; amprenta lui e afișată în terminal. Pe același port, `http://` e redirecționat spre `https://`, deci parola nu circulă necriptată.
+- Portul e deschis în firewalld (doar runtime) sau ufw cât timp pagina rulează și închis imediat după. La final, firewall-ul panelului îl blochează ca pe orice port care nu e public. Fără răspuns, pagina se oprește după 2 ore.
+- Răspunsurile stau în `/etc/hpanel/setup.answers` (root 0600, parola doar ca hash bcrypt) până există contul `admin`, ca o instalare întreruptă să nu întrebe din nou.
+
+Dacă panelul e deja instalat și `install.sh` rulează fără opțiuni, el pornește doar `install/update.sh` și apoi actualizarea sistemului. Cu opțiuni, sau dacă panelul nu răspunde, rulează instalarea completă peste cea existentă, cu opțiunile salvate în `/etc/hpanel/install.args`; cele date acum au prioritate.
+
 ## PHP per site
 
-Implicit, fiecare site folosește cel mai nou lsphp instalat de root. Alte versiuni se instalează cu `--php-extra 8.3,8.4`, iar panelul le detectează din `/usr/local/lsws/lsphpXY/bin/lsphp`. Un administrator alege pe pagina site-ului versiunea și `disable_functions`. Acestea ajung în vhost-ul OLS (`path` al extprocessor-ului și `php_admin_value`). Panelul acceptă doar nume de funcții valide, maxim 100.
+La o instalare nouă se instalează doar cel mai nou lsphp, folosit implicit de toate site-urile. La actualizări versiunea rămâne aceeași și primește patch-uri (la rularea installerului și noaptea, prin `hpanel-os-update.service`). Se trece la alta doar cu `--php-upgrade` sau când versiunea a dispărut din repo.
+
+Pachetul `openlitespeed` depinde de un PHP mai vechi (acum `lsphp83`), pe care panelul nu îl folosește. `install/php/ols-php.sh` face pe server un pachet gol, `hpanel-ols-php`, care declară acele nume (`Provides`), deci apt și dnf nu îl mai aduc, nici la actualizările OLS. Pe serverele care îl au deja, e scos dacă niciun site nu l-a ales și nu e în `--php-extra`. Pe Debian/Ubuntu, `admin_php` (consola proprie a OLS, închisă de firewall) e deviat cu `dpkg-divert` spre PHP-ul panelului.
+
+Alte versiuni se instalează cu `--php-extra 8.5`, iar panelul le detectează din `/usr/local/lsws/lsphpXY/bin/lsphp`. Un administrator alege pe pagina site-ului versiunea și `disable_functions`. Acestea ajung în vhost-ul OLS (`path` al extprocessor-ului și `php_admin_value`). Panelul acceptă doar nume de funcții valide, maxim 100.
 
 Procesele lsphp detașate supraviețuiesc unui restart grațios al OLS. De aceea numele socket-ului LSAPI conține un hash al binarului și al setărilor: la o schimbare, OLS pornește un proces nou, iar cel vechi se oprește când e inactiv. Cron-ul site-ului primește în PATH directorul aceleiași versiuni. Daemonul cron acceptă doar `/usr/local/lsws/lsphpNN/bin`.
 

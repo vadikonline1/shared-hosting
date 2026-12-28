@@ -12,10 +12,18 @@ Rulează ca root **doar la instalare**. După aceea panelul rulează ca utilizat
 ```bash
 git clone https://github.com/vadikonline1/shared-hosting.git
 cd shared-hosting
-sudo ./install/install.sh --hostname panel.exemplu.ro --email tu@exemplu.ro
+sudo ./install/install.sh
 ```
 
-Opțiuni: `--ssh-port 22`, `--sftp-port 2222`, `--open-ports 8080`, `--no-mail`, `--no-antispam`, `--no-webmail`, `--no-antivirus`, `--no-postgres`, `--no-phpmyadmin`, `--no-pgadmin`, `--python 3.14,3.13` (versiunile Python pentru site-uri; implicit cele mai noi două) sau `--no-python`, `--no-rust` (fără compilatorul Rust și site-urile Rust), `--no-dns`, `--shared-sites-user`, `--firewall auto|nftables|firewalld|none`, `--no-docker`, `--no-auto-update`, `--php-extra 8.3,8.4` (alte versiuni PHP, alese per site din panel; cea mai nouă rămâne implicită).
+Pe un server nou, instalatorul afișează un link de forma `https://IP-ul-serverului:8080/?cod=...`. Acolo completezi adresa panelului, e-mailul și parola contului `admin`. După ce trimiți formularul, pagina dispare, portul 8080 se închide și instalarea continuă în terminal. Dacă serverul e în spatele firewall-ului unui furnizor de cloud, deschide acolo portul 8080 până termini formularul (alt port: `--setup-port`).
+
+Dacă panelul e deja instalat, aceeași comandă face doar actualizarea și nu mai întreabă nimic: panelul din `main`, plus patch-urile pentru PHP, OpenLiteSpeed și sistem.
+
+Fără browser: `sudo ./install/install.sh --hostname panel.exemplu.ro --email tu@exemplu.ro`. Parola e generată și afișată la final.
+
+PHP: se instalează doar ultima versiune, iar patch-urile ei vin automat în fiecare noapte. Trecerea la o versiune nouă se face manual, cu `sudo ./install/install.sh --php-upgrade`. Se face singură doar dacă versiunea instalată dispare din repo și nu mai primește patch-uri.
+
+Opțiuni (se păstrează la rulările următoare; `--with-X` anulează un `--no-X`): `--ssh-port 22`, `--sftp-port 2222`, `--open-ports 8080`, `--no-mail`, `--no-antispam`, `--no-webmail`, `--no-antivirus`, `--no-postgres`, `--no-phpmyadmin`, `--no-pgadmin`, `--python 3.14,3.13` (versiunile Python pentru site-uri; implicit cele mai noi două) sau `--no-python`, `--no-rust` (fără compilatorul Rust și site-urile Rust), `--no-dns`, `--shared-sites-user`, `--firewall auto|nftables|firewalld|none`, `--no-docker`, `--no-auto-update`, `--php-extra 8.5` (și alte versiuni PHP, alese per site din panel; doar dacă ai site-uri care nu merg pe ultima).
 
 Firewall: public sunt doar 80/443 și porturile de e-mail. SSH și SFTP sunt permise doar pentru IP-ul de pe care instalezi. Alte IP-uri se adaugă din panel → Firewall.
 
@@ -23,7 +31,7 @@ Protecție: atacurile, scanările și parolele ghicite sunt blocate automat, pe 
 
 Actualizări: panelul se actualizează singur din `main`, iar sistemul își instalează noaptea actualizările de securitate, inclusiv OpenLiteSpeed și PHP. Ora, starea și repornirea serverului sunt în panel → Setări → Sistem.
 
-DNS-ul pentru `panel.exemplu.ro` trebuie să indice serverul înainte de emiterea certificatului. Instalatorul afișează parola contului `admin` la final.
+DNS-ul pentru `panel.exemplu.ro` trebuie să indice serverul înainte de emiterea certificatului.
 
 ## Rulare locală (Docker)
 
