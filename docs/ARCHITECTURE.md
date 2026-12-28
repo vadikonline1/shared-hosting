@@ -339,7 +339,7 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Fila „Git” a unui site: repository HTTPS, sursa (un branch sau cel mai nou tag de versiune `vX.Y.Z`, adică release-ul), token opțional pentru repository privat, directorul țintă (`public_html`, sau `app` la aplicații), numele de păstrat (ex. `.env uploads`) și verificarea automată (15 min, oră, zi).
 - Rulează ca utilizatorul panelului cu `git`: `ls-remote`, apoi `fetch --depth 1` într-o clonă privată (`/var/lib/hpanel/git`) și `git archive`. Tokenul ajunge doar în mediul procesului git, ca antet HTTP, nu în argumente, URL sau fișiere. Sunt permise doar URL-uri https.
 - Deploy: fișierele curente se arhivează în `backup/git/` (ultimele 5), conținutul vechi e înlocuit (în afară de numele păstrate), apoi site-ul se repornește (PHP: procese noi, aplicații: container repornit). Link-urile simbolice din repository sunt ignorate.
-- Webhook: `POST https://<panel>/hooks/git/<id>/<secret>` pornește un deploy; secretul e generat de panel. Verificarea automată face deploy doar când commit-ul s-a schimbat.
+- Webhook: `POST https://<panel>/hooks/git/<id>/<secret>` pornește un deploy; tokenul e generat de panel. Adresa și tokenul se văd în fila „Git” și înainte de salvarea repository-ului (tabelul `site_hook`), dar webhook-ul răspunde 404 până atunci. Verificarea automată face deploy doar când commit-ul s-a schimbat.
 
 ## Acces SFTP temporar
 

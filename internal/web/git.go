@@ -25,8 +25,17 @@ func (s *Server) gitData(r *http.Request, site *store.Site, data map[string]any)
 	data["GitIntervals"] = sites.GitIntervals
 	if g, err := s.Store.SiteGit(site.ID); err == nil {
 		data["Git"] = g
-		data["GitHook"] = fmt.Sprintf("https://%s/hooks/git/%d/%s", s.PanelHost, site.ID, g.HookSecret)
 	}
+	if s.Sites.Git == nil {
+		return
+	}
+	secret, err := s.Sites.GitHookSecret(site.ID)
+	if err != nil {
+		log.Printf("webhook git site %d: %v", site.ID, err)
+		return
+	}
+	data["GitHookToken"] = secret
+	data["GitHook"] = fmt.Sprintf("https://%s/hooks/git/%d/%s", s.linkHost(r), site.ID, secret)
 }
 
 func (s *Server) gitSave(w http.ResponseWriter, r *http.Request) {

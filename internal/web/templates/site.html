@@ -292,7 +292,6 @@
     {{if not .Data.GitOn}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>git nu e instalat pe server.</div></div>{{else}}
     {{with .Data.Git}}<dl class="kv">
       <dt>Ultimul deploy</dt><dd>{{if .LastAt.IsZero}}—{{else}}{{time .LastAt}} · <code>{{.LastRef}}</code> {{if .LastSHA}}<code>{{slice .LastSHA 0 12}}</code>{{end}} {{if eq .LastStatus "ok"}}<span class="badge on">ok</span>{{else}}<span class="badge err">eșuat</span> <span class="mute small">{{.LastStatus}}</span>{{end}}{{end}}</dd>
-      <dt>Webhook</dt><dd><code class="wrap">{{$.Data.GitHook}}</code><div class="mute small">POST la această adresă (GitHub/GitLab/Gitea → Webhooks) pornește un deploy. Adresa e secretă.</div></dd>
     </dl>{{end}}
     <form method="post" action="/sites/{{$s.ID}}/git" class="stack git-form">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -311,6 +310,17 @@
     </form>
     {{end}}
   </div>
+  {{with .Data.GitHook}}<div class="card" id="git-webhook">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#link"/></svg>Webhook</h2>
+      <p>GitHub, GitLab sau Gitea apelează această adresă la fiecare push și site-ul se actualizează singur.</p></div></div>
+    {{if not $.Data.Git}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Webhook-ul începe să funcționeze după ce salvezi repository-ul mai sus. Adresa și tokenul rămân aceleași.</div></div>{{end}}
+    <dl class="kv">
+      <dt>Adresă (Payload URL)</dt><dd class="row"><code class="wrap">{{.}}</code><button type="button" class="ghost sm" data-copy="{{.}}"><svg><use href="/static/icons.svg#copy"/></svg><span>Copiază adresa</span></button></dd>
+      <dt>Token generat</dt><dd class="row"><code class="wrap">{{$.Data.GitHookToken}}</code><button type="button" class="ghost sm" data-copy="{{$.Data.GitHookToken}}"><svg><use href="/static/icons.svg#copy"/></svg><span>Copiază tokenul</span></button></dd>
+      <dt>Unde se pune</dt><dd>În repository: Settings → Webhooks → Add webhook. Lipește adresa, alege evenimentul „push” (sau „tag”, dacă sursa e ultimul release) și salvează.</dd>
+    </dl>
+    <p class="mute small">Tokenul e deja inclus în adresă, deci câmpul „Secret” poate rămâne gol. Nu publica adresa: cine o are poate porni un deploy. Panelul trebuie să fie accesibil din internet; altfel folosește „Verificare automată”.</p>
+  </div>{{end}}
 </section>
 
 <section id="dns" data-tab>
