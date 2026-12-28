@@ -8,10 +8,20 @@
 # unprivileged users and starts the panel as "hpanel". Afterwards nothing of
 # hpanel runs as root except fixed systemd units (see docs/ARCHITECTURE.md).
 #
-#   sudo ./install/install.sh --hostname panel.example.com --email you@example.com \
+#   sudo ./install/install.sh
+#
+# On a new server it opens a one-time page on port 8080 (address, e-mail and
+# admin password), then closes the port and installs. On a server that already
+# has the panel it only updates. Options, saved for later runs:
+#
+#        [--hostname panel.example.com --email you@example.com]  (no page: the
+#                                 admin password is generated and printed)
+#        [--setup-port 8080]     (port of the one-time page)
 #        [--ssh-port 22] [--sftp-port 2222] [--open-ports 8080] [--no-docker] [--no-mail]
 #        [--firewall auto|nftables|firewalld|none] [--no-auto-update] [--update-repo URL]
-#        [--php-extra 8.3,8.4]   (other PHP versions, selectable per site) [--no-antispam]
+#        [--php-upgrade]         (move to the newest PHP; without it an installed
+#                                 server keeps its version and gets its patches)
+#        [--php-extra 8.5]       (other PHP versions, selectable per site) [--no-antispam]
 #        [--no-webmail]          (Roundcube at webmail.<hostname>, needs the mail server)
 #        [--no-pull]             (do not fetch the latest main before installing)
 #        [--no-antivirus]        (ClamAV for uploads, skipped anyway below 2 GB RAM,
@@ -25,6 +35,7 @@
 #        [--shared-sites-user]   (all sites run as hpanel's shared "hpsites" user, in
 #                                 /home/hpsites; default: one Linux user per site,
 #                                 hp_<slug>, with the site in /home/<domain>)
+#        [--with-X]              (undoes a --no-X saved by an earlier run)
 #
 # Auto-update (default on): a root-owned clone in /opt/hpanel/src is checked
 # hourly; when main moves, this installer is re-run with the same arguments
@@ -59,7 +70,26 @@ WITH_RUST=1
 SITE_USERS=1
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SELF_PULL=1
+PHP_UPGRADE=0
+SETUP_PORT=8080
 ORIG_ARGS=("$@")
+
+die() { echo "EROARE: $*" >&2; exit 1; }
+log() { echo -e "\n==> $*"; }
+warn() { echo "ATENȚIE: $*" >&2; }
+
+[[ $EUID -eq 0 ]] || die "instalarea trebuie rulată ca root: sudo $0"
+
+# Installed: the panel has its configuration and its admin account. The
+# options of the last run stay, the ones given now win.
+INSTALLED=0
+[[ -f /etc/hpanel/config.json && -f /etc/hpanel/install.args && -f /var/lib/hpanel/panel.db ]] && INSTALLED=1
+if [[ -f /etc/hpanel/install.args ]]; then
+  declare -a ARGS=()
+  # shellcheck disable=SC1091
+  . /etc/hpanel/install.args   # root 0600, written below: ARGS=(...)
+  set -- "${ARGS[@]}" "$@"
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -86,13 +116,23 @@ while [[ $# -gt 0 ]]; do
     --no-python) WITH_PYTHON=0; shift ;;
     --no-rust) WITH_RUST=0; shift ;;
     --shared-sites-user) SITE_USERS=0; shift ;;
+    --php-upgrade) PHP_UPGRADE=1; shift ;;
+    --setup-port) SETUP_PORT="$2"; shift 2 ;;
+    --with-docker) WITH_DOCKER=1; shift ;;
+    --with-mail) WITH_MAIL=1; shift ;;
+    --with-auto-update) AUTO_UPDATE=1; shift ;;
+    --with-antispam) WITH_ANTISPAM=1; shift ;;
+    --with-webmail) WITH_WEBMAIL=1; shift ;;
+    --with-antivirus) WITH_AV=1; shift ;;
+    --with-postgres) WITH_PG=1; shift ;;
+    --with-dns) WITH_DNS=1; shift ;;
+    --with-phpmyadmin) WITH_PMA=1; shift ;;
+    --with-pgadmin) WITH_PGADMIN=1; shift ;;
+    --with-python) WITH_PYTHON=1; shift ;;
+    --with-rust) WITH_RUST=1; shift ;;
     *) echo "Argument necunoscut: $1" >&2; exit 2 ;;
   esac
 done
-
-die() { echo "EROARE: $*" >&2; exit 1; }
-log() { echo -e "\n==> $*"; }
-warn() { echo "ATENȚIE: $*" >&2; }
 
 # Run by hand from a clone on main: get the latest main first and restart
 # with it, so a manual install never installs an old version. The auto-update
@@ -115,13 +155,43 @@ if [[ $SELF_PULL == 1 && -z "${HPANEL_PULLED:-}" ]] && git -C "$REPO_DIR" rev-pa
   fi
 fi
 
-[[ $EUID -eq 0 ]] || die "instalarea trebuie rulată ca root (o singură dată)"
-[[ -n "$HOSTNAME_PANEL" && -n "$EMAIL" ]] || die "folosire: $0 --hostname panel.example.com --email you@example.com"
-[[ "$HOSTNAME_PANEL" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "hostname invalid"
+check_identity() {
+  [[ "$HOSTNAME_PANEL" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "hostname invalid: $HOSTNAME_PANEL"
+  [[ "$EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || die "e-mail invalid: $EMAIL"
+}
 [[ -z "$OPEN_PORTS" || "$OPEN_PORTS" =~ ^[0-9]+(,[0-9]+)*$ ]] || die "--open-ports: listă de porturi separate prin virgulă"
 [[ -z "$PHP_EXTRA" || "$PHP_EXTRA" =~ ^[0-9]\.[0-9]+(,[0-9]\.[0-9]+)*$ ]] || die "--php-extra: versiuni separate prin virgulă, ex. 8.3,8.4"
 [[ -z "$PY_VERSIONS" || "$PY_VERSIONS" =~ ^3\.[0-9]+(,3\.[0-9]+)*$ ]] || die "--python: versiuni separate prin virgulă, ex. 3.14,3.13"
 [[ "$SFTP_PORT" =~ ^[0-9]+$ && "$SFTP_PORT" -ge 1024 ]] || die "--sftp-port: un port >= 1024 (panelul nu are voie să deschidă porturi privilegiate)"
+[[ "$SETUP_PORT" =~ ^[0-9]+$ && "$SETUP_PORT" -ge 1 && "$SETUP_PORT" -le 65535 ]] || die "--setup-port: un port între 1 și 65535"
+
+# Already installed and run without options: only update, through the same
+# script as the hourly check (it goes back to the previous version when the
+# new one fails), then the patches of PHP and of the system. The full
+# installer below runs only when that is not possible or the panel is down.
+panel_answers() {
+  systemctl is-active -q hpanel && curl -skf --noproxy '*' -o /dev/null --max-time 10 https://127.0.0.1/login
+}
+if [[ $INSTALLED == 1 && ${#ORIG_ARGS[@]} == 0 && -d /opt/hpanel/src/.git ]]; then
+  echo "==> Panelul e deja instalat: fac doar actualizarea (log: /var/log/hpanel-update.log)"
+  UPDATED=0
+  HPANEL_UPDATE_TTY=1 bash "$REPO_DIR/install/update.sh" && UPDATED=1
+  if panel_answers; then
+    if [[ -f /etc/systemd/system/hpanel-os-update.service ]]; then
+      echo "==> Patch-uri pentru PHP, OpenLiteSpeed și sistem (log: /var/log/hpanel-os-update.log)"
+      runuser -u hpanel -- sh -c 'echo "install $(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > /var/lib/hpanel/run/os-update-request'
+      # An update of systemd or dbus cuts this connection; the service goes on.
+      systemctl start hpanel-os-update.service 2>/dev/null || true
+      while [[ "$(systemctl show -P ActiveState hpanel-os-update.service 2>/dev/null || echo activating)" == activating ]]; do sleep 3; done
+      [[ "$(systemctl show -P Result hpanel-os-update.service)" == success ]] \
+        || die "actualizarea sistemului a avut probleme: vezi /var/log/hpanel-os-update.log"
+    fi
+    [[ $UPDATED == 1 ]] || die "actualizarea panelului a eșuat, dar panelul merge: vezi /var/log/hpanel-update.log"
+    echo "==> Gata: totul e la zi."
+    exit 0
+  fi
+  warn "panelul nu răspunde: rulez din nou toată instalarea, cu aceleași setări (datele rămân)"
+fi
 
 . /etc/os-release
 case "$ID" in
@@ -169,9 +239,21 @@ RUST_USER=hprust
 MAIL_DIR=/var/lib/hpanel-mail
 VMAIL_DIR=/var/vmail
 
+# One at a time with the hourly update and the nightly system updates. Run by
+# update.sh, the installer already has the lock, as file descriptor 9.
+if [[ "$(readlink "/proc/$$/fd/9" 2>/dev/null)" != /run/hpanel-update.lock ]]; then
+  exec 9>/run/hpanel-update.lock
+  flock -n 9 || { echo "Aștept să se termine actualizarea care rulează acum..."; flock -w 3600 9 || die "o altă actualizare rulează de peste o oră"; }
+fi
+
 # ---------------------------------------------------------------- packages
 # needrestart would restart services (this update among them) after each apt run.
 export NEEDRESTART_SUSPEND=1
+# New servers often run their own apt at first boot: wait for it.
+if [[ $FAMILY == debian ]]; then
+  echo 'DPkg::Lock::Timeout "900";' > /run/hpanel-apt.conf
+  export APT_CONFIG=/run/hpanel-apt.conf
+fi
 pkg_install() {
   if [[ $FAMILY == debian ]]; then
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@"
@@ -204,20 +286,109 @@ else
 fi
 systemctl enable --now "$CRON_SVC"
 
-log "OpenLiteSpeed (repo oficial LiteSpeed)"
-if [[ ! -x "$LSWS/bin/lswsctrl" ]]; then
-  wget -qO - https://repo.litespeed.sh | bash
-  pkg_install openlitespeed
-fi
+# ---------------------------------------------------------- panel's binary
+BUILT=0
+build_panel() {
+  [[ $BUILT == 0 ]] || return 0
+  BUILT=1
+  log "Binarul hpanel"
+  install -d -o root -g root -m 0755 "$BIN_DIR"
+  if [[ -x "$REPO_DIR/bin/hpanel" ]]; then
+    install -o root -g root -m 0755 "$REPO_DIR/bin/hpanel" "$BIN_DIR/hpanel"
+  else
+    GO_VER="$(awk '/^go /{print $2}' "$REPO_DIR/go.mod")"
+    case "$(uname -m)" in x86_64) GOARCH=amd64 ;; aarch64|arm64) GOARCH=arm64 ;; *) die "arhitectură nesuportată: $(uname -m)" ;; esac
+    GOROOT_TMP="$(mktemp -d)"
+    curl -fsSL "https://go.dev/dl/go${GO_VER}.linux-${GOARCH}.tar.gz" | tar -xz -C "$GOROOT_TMP"
+    (cd "$REPO_DIR" && CGO_ENABLED=0 HOME="$GOROOT_TMP" GOPATH="$GOROOT_TMP/gopath" GOCACHE="$GOROOT_TMP/cache" \
+       "$GOROOT_TMP/go/bin/go" build -trimpath -o "$BIN_DIR/hpanel" ./cmd/hpanel)
+    rm -rf "$GOROOT_TMP"
+    chown root:root "$BIN_DIR/hpanel"; chmod 0755 "$BIN_DIR/hpanel"
+  fi
+}
 
-log "PHP: ultima versiune lsphp disponibilă"
+# ------------------------------------------------- address, e-mail, password
+# The answers of the page wait in a root-only file (the password as a bcrypt
+# hash) until the admin account exists, so a second try does not ask again.
+ANSWERS="$ETC/setup.answers"
+ADMIN_HASH=""
+read_answers() {
+  [[ -f "$ANSWERS" ]] || return 0
+  [[ -n "$HOSTNAME_PANEL" ]] || HOSTNAME_PANEL="$(sed -n 's/^hostname=//p' "$ANSWERS")"
+  [[ -n "$EMAIL" ]] || EMAIL="$(sed -n 's/^email=//p' "$ANSWERS")"
+  ADMIN_HASH="$(sed -n 's/^password_hash=//p' "$ANSWERS")"
+}
+SETUP_FW=""
+close_setup_port() {
+  case "$SETUP_FW" in
+    firewalld) firewall-cmd -q --remove-port="$SETUP_PORT/tcp" || true ;;
+    ufw) ufw delete allow "$SETUP_PORT/tcp" >/dev/null || true ;;
+  esac
+  SETUP_FW=""
+}
+open_setup_port() {
+  if systemctl is-active --quiet firewalld; then
+    # Runtime only: a restart of firewalld closes it too.
+    firewall-cmd -q --query-port="$SETUP_PORT/tcp" || { firewall-cmd -q --add-port="$SETUP_PORT/tcp"; SETUP_FW=firewalld; }
+  elif command -v ufw >/dev/null && LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active' \
+      && ! LC_ALL=C ufw status | grep -qE "^$SETUP_PORT(/tcp)? +ALLOW"; then
+    ufw allow "$SETUP_PORT/tcp" >/dev/null; SETUP_FW=ufw
+  fi
+}
+server_ips() {
+  local ip
+  ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -1)"
+  # Behind NAT (most clouds) the public address is not on the server.
+  if [[ -z "$ip" || "$ip" =~ ^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.) ]]; then
+    local pub
+    pub="$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)"
+    [[ "$pub" =~ ^[0-9.]+$ ]] && ip="${ip:+$ip,}$pub"
+  fi
+  [[ -n "$ip" ]] || ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "$ip"
+}
+read_answers
+if [[ -z "$HOSTNAME_PANEL" || -z "$EMAIL" ]]; then
+  build_panel
+  log "Configurare din browser (portul $SETUP_PORT)"
+  install -d -m 0700 "$ETC"
+  trap close_setup_port EXIT
+  open_setup_port
+  "$BIN_DIR/hpanel" setup -listen ":$SETUP_PORT" -ips "$(server_ips)" -out "$ANSWERS" \
+    -hostname "$HOSTNAME_PANEL" -email "$EMAIL" || die "configurarea din browser nu s-a făcut; rulează din nou $0"
+  close_setup_port
+  trap - EXIT
+  HOSTNAME_PANEL=""; EMAIL=""   # the form's values win over the suggestions
+  read_answers
+  echo "Portul $SETUP_PORT e închis. Panel: $HOSTNAME_PANEL, e-mail: $EMAIL"
+fi
+check_identity
+
+log "Repo oficial LiteSpeed"
+[[ -x "$LSWS/bin/lswsctrl" ]] || wget -qO - https://repo.litespeed.sh | bash
+
+# The newest PHP on a new server. Afterwards the version stays (its patches
+# come here and every night, hpanel-os-update.service); another version comes
+# only with --php-upgrade, or when the repository no longer has this one.
+log "PHP"
 if [[ $FAMILY == debian ]]; then
-  PHP_PKG="$(apt-cache search --names-only '^lsphp[0-9]+$' | awk '{print $1}' | sort -V | tail -1)"
+  repo_php() { apt-cache madison $(apt-cache pkgnames lsphp | grep -E '^lsphp[0-9]+$') 2>/dev/null | awk '{print $1}' | sort -Vu; }
   EXTS=(common mysql curl intl imagick opcache redis)
 else
-  PHP_PKG="$(dnf -q list --available --showduplicates 'lsphp[0-9][0-9]' 'lsphp[0-9][0-9][0-9]' 2>/dev/null \
-    | awk '{print $1}' | grep -oE '^lsphp[0-9]+' | sort -Vu | tail -1)"
+  repo_php() { dnf -q repoquery --qf '%{name}\n' 'lsphp[0-9][0-9]' 'lsphp[0-9][0-9][0-9]' 2>/dev/null | grep -E '^lsphp[0-9]+$' | sort -Vu; }
   EXTS=(common mysqlnd process intl opcache pecl-redis pecl-imagick xml mbstring gd)
+fi
+PHP_REPO="$(repo_php || true)"
+PHP_NEWEST="$(tail -1 <<<"$PHP_REPO")"
+PHP_PKG="$PHP_NEWEST"
+PHP_NOW="$(sed -n 's/.*"php": { "version": "\([0-9]\)\.\([0-9]*\)".*/lsphp\1\2/p' "$ETC/config.json" 2>/dev/null || true)"
+if [[ -n "$PHP_NOW" && -x "$LSWS/$PHP_NOW/bin/lsphp" && $PHP_UPGRADE == 0 && "$PHP_NOW" != "$PHP_NEWEST" ]]; then
+  if [[ -z "$PHP_REPO" ]] || grep -qx "$PHP_NOW" <<<"$PHP_REPO"; then
+    PHP_PKG="$PHP_NOW"
+    [[ -n "$PHP_NEWEST" ]] && echo "Există PHP mai nou (${PHP_NEWEST#lsphp}); treci la el cu: sudo ./install/install.sh --php-upgrade"
+  else
+    warn "${PHP_NOW} nu mai e în repo și nu mai primește patch-uri: trec la $PHP_NEWEST"
+  fi
 fi
 [[ -n "$PHP_PKG" ]] || die "nu am găsit pachete lsphp în repo"
 PHP_NUM="${PHP_PKG#lsphp}"                       # 85
@@ -225,6 +396,8 @@ PHP_VERSION="${PHP_NUM:0:1}.${PHP_NUM:1}"        # 8.5
 EXTRA=()
 for ext in "${EXTS[@]}"; do pkg_available "$PHP_PKG-$ext" && EXTRA+=("$PHP_PKG-$ext"); done
 pkg_install "$PHP_PKG" "${EXTRA[@]}"
+# dnf install leaves an installed package as it is; apt-get install updates it.
+[[ $FAMILY == rhel ]] && { dnf upgrade -y -q "$PHP_PKG" "${EXTRA[@]}" || warn "patch-urile PHP nu s-au instalat acum; se reîncearcă noaptea"; }
 PHP_BIN="$LSWS/$PHP_PKG/bin/lsphp"
 [[ -x "$PHP_BIN" ]] || die "lipsește $PHP_BIN"
 echo "PHP implicit: $PHP_VERSION ($PHP_BIN)"
@@ -244,6 +417,11 @@ if [[ -n "$PHP_EXTRA" ]]; then
     fi
   done
 fi
+
+log "OpenLiteSpeed (fără PHP-ul vechi din dependențele lui)"
+PHP_PKG="$PHP_PKG" PHP_EXTRA="$PHP_EXTRA" FAMILY="$FAMILY" LSWS="$LSWS" bash "$REPO_DIR/install/php/ols-php.sh" prepare \
+  || warn "OpenLiteSpeed va instala și versiunea de PHP din dependențele lui"
+[[ -x "$LSWS/bin/lswsctrl" ]] || pkg_install openlitespeed
 
 # ------------------------------------------------------------------- users
 log "Utilizatori fără privilegii"
@@ -275,19 +453,7 @@ install -d -o root -g root -m 0755 "$BIN_DIR"
 install -d -o root -g "$PANEL_USER" -m 0750 /var/lib/hpanel-state   # root-written status, read by the panel
 touch "$DATA_DIR/run/ols-reload"; chown "$PANEL_USER:$PANEL_USER" "$DATA_DIR/run/ols-reload"
 
-log "Binarul hpanel"
-if [[ -x "$REPO_DIR/bin/hpanel" ]]; then
-  install -o root -g root -m 0755 "$REPO_DIR/bin/hpanel" "$BIN_DIR/hpanel"
-else
-  GO_VER="$(awk '/^go /{print $2}' "$REPO_DIR/go.mod")"
-  case "$(uname -m)" in x86_64) GOARCH=amd64 ;; aarch64|arm64) GOARCH=arm64 ;; *) die "arhitectură nesuportată: $(uname -m)" ;; esac
-  GOROOT_TMP="$(mktemp -d)"
-  curl -fsSL "https://go.dev/dl/go${GO_VER}.linux-${GOARCH}.tar.gz" | tar -xz -C "$GOROOT_TMP"
-  (cd "$REPO_DIR" && CGO_ENABLED=0 HOME="$GOROOT_TMP" GOPATH="$GOROOT_TMP/gopath" GOCACHE="$GOROOT_TMP/cache" \
-     "$GOROOT_TMP/go/bin/go" build -trimpath -o "$BIN_DIR/hpanel" ./cmd/hpanel)
-  rm -rf "$GOROOT_TMP"
-  chown root:root "$BIN_DIR/hpanel"; chmod 0755 "$BIN_DIR/hpanel"
-fi
+build_panel
 
 log "Certificat self-signed temporar pentru :443"
 if [[ ! -f "$SSL_DIR/default.crt" ]]; then
@@ -305,6 +471,8 @@ OLD_GROUP="$(awk '$1=="group"{print $2}' "$HTTPD")"
 [[ -f "$OLS_CONF/main.conf" ]] || { echo "# rendered by hpanel" > "$OLS_CONF/main.conf"; chown "$PANEL_USER:$PANEL_USER" "$OLS_CONF/main.conf"; }
 # Removes listeners already bound to :80/:443, sets user/group, adds the include.
 "$BIN_DIR/hpanel" ols-prepare "$HTTPD" "$SITES_USER" "$OLS_CONF/main.conf"
+# The stock config points at the PHP that came with OLS.
+sed -i -E "s#^(\s*path\s+)(\\\$SERVER_ROOT/|$LSWS/)?lsphp[0-9]+/bin/lsphp\s*\$#\1$PHP_BIN#" "$HTTPD"
 # OLS's own dirs (cgid socket dir, admin tmp/logs) were made for the old group.
 if [[ -n "$OLD_GROUP" && "$OLD_GROUP" != "$SITES_USER" ]]; then
   find "$LSWS" -xdev -group "$OLD_GROUP" -exec chgrp -h "$SITES_USER" {} + 2>/dev/null || true
@@ -817,9 +985,15 @@ fi
 log "Cont de administrator"
 ADMIN_PASS=""
 if [[ ! -f "$DATA_DIR/panel.db" ]]; then
-  ADMIN_PASS="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 20)"
-  printf '%s\n' "$ADMIN_PASS" | runuser -u "$PANEL_USER" -- "$BIN_DIR/hpanel" -config "$ETC/config.json" admin admin
+  if [[ -n "$ADMIN_HASH" ]]; then
+    printf '%s\n' "$ADMIN_HASH" | runuser -u "$PANEL_USER" -- "$BIN_DIR/hpanel" -config "$ETC/config.json" admin-hash admin
+    ADMIN_PASS="cea aleasă în pagina de configurare"
+  else
+    ADMIN_PASS="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 20)"
+    printf '%s\n' "$ADMIN_PASS" | runuser -u "$PANEL_USER" -- "$BIN_DIR/hpanel" -config "$ETC/config.json" admin admin
+  fi
 fi
+rm -f "$ANSWERS"
 
 if [[ -f "$ETC/firewall.json" ]]; then
   log "Firewall: IP-uri permise pentru SSH/SFTP"
@@ -864,16 +1038,22 @@ sleep 2
 systemctl start hpanel-ols-reload.service || warn "OpenLiteSpeed: vezi journalctl -u hpanel-ols-reload"
 systemctl --no-pager --lines=0 status hpanel || die "hpanel nu a pornit: journalctl -u hpanel"
 
+# The old PHP that earlier versions of this installer let OLS bring in.
+if PHP_USED="$(runuser -u "$PANEL_USER" -- "$BIN_DIR/hpanel" -config "$ETC/config.json" php-in-use)"; then
+  PHP_PKG="$PHP_PKG" PHP_EXTRA="$PHP_EXTRA" PHP_USED="$PHP_USED" FAMILY="$FAMILY" LSWS="$LSWS" \
+    bash "$REPO_DIR/install/php/ols-php.sh" clean || warn "PHP-ul vechi nu a putut fi scos"
+fi
+
 cat <<DONE
 
 ============================================================
  hpanel instalat ($PRETTY_NAME).
 
- Panel:      https://$HOSTNAME_PANEL   (certificat self-signed până
+ Panel:      https://$HOSTNAME_PANEL sau https://$PUBLIC_IP   (certificat self-signed până
              apeși "Emite SSL pentru panel" în dashboard)
  Utilizator: admin
  Parolă:     ${ADMIN_PASS:-<neschimbată>}
- PHP:        $PHP_VERSION (implicit pentru site-uri noi)
+ PHP:        $PHP_VERSION (patch-urile se instalează automat; altă versiune: --php-upgrade)
  Firewall:   $FIREWALL ($FW_PORTS)
  Protecție:  $( [[ $FIREWALL != none ]] && echo "atacurile și scanările sunt blocate automat (panel → Protecție)" || echo "nu (cere firewall)" )
  SFTP:       port $SFTP_PORT (conturi create din panel, per site)

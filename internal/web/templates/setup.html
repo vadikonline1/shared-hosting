@@ -1,0 +1,30 @@
+{{define "content"}}
+{{with .Data}}
+{{if eq .Step "done"}}
+<h1>Gata, instalarea continuă</h1>
+<p class="sub">Pagina aceasta și portul ei se închid acum. Instalarea merge mai departe în terminal și durează câteva minute.</p>
+<p>La final intri în panel la <a href="https://{{.Host}}">https://{{.Host}}</a>, cu utilizatorul <code>admin</code> și parola aleasă.</p>
+<p class="small">Cât timp <code>{{.Host}}</code> nu indică spre server în DNS, merge și <a href="https://{{.IP}}">https://{{.IP}}</a>. Browserul te avertizează despre certificat până emiți SSL din panel.</p>
+{{else if eq .Step "closed"}}
+<h1>Configurarea s-a făcut deja</h1>
+<p class="sub">Urmărește instalarea în terminal.</p>
+{{else if eq .Step "code"}}
+<h1>Codul de instalare</h1>
+<p class="sub">E afișat în terminalul în care rulează instalarea.</p>
+<form method="post" action="/cod">
+  <label class="field">Cod<span class="input-icon"><svg class="i i-sm"><use href="/static/icons.svg#key"/></svg><input name="cod" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus></span></label>
+  <button>Continuă</button>
+</form>
+{{else}}
+<h1>Configurează panelul</h1>
+<p class="sub">O singură dată, la instalare.</p>
+<form method="post" action="/">
+  <label class="field">Adresa panelului<span class="input-icon"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg><input name="hostname" value="{{.Host}}" placeholder="panel.exemplu.ro" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus></span><span class="hint">Un domeniu sau subdomeniu care va indica spre acest server.</span></label>
+  <label class="field">E-mail<span class="input-icon"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg><input name="email" type="email" value="{{.Email}}" placeholder="tu@exemplu.ro" autocomplete="email" required></span><span class="hint">Pentru certificatele SSL și notificări.</span></label>
+  <label class="field">Parola contului admin<span class="input-icon"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg><input name="password" type="password" minlength="10" maxlength="72" autocomplete="new-password" required></span><span class="hint">Cel puțin 10 caractere.</span></label>
+  <label class="field">Repetă parola<span class="input-icon"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg><input name="password2" type="password" minlength="10" maxlength="72" autocomplete="new-password" required></span></label>
+  <button>Instalează</button>
+</form>
+{{end}}
+{{end}}
+{{end}}
