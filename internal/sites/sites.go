@@ -130,6 +130,8 @@ type Manager struct {
 	Resolve func(ctx context.Context, host string) ([]string, error)
 	sslMu   sync.Mutex // one certificate at a time
 	stateMu sync.Mutex // SettingSSLState
+	kickNew sync.Once
+	kicks   chan struct{} // wakes SSLLoop
 
 	mu       sync.Mutex // serialises config rendering and port allocation
 	dnsMu    sync.Mutex
@@ -154,6 +156,11 @@ func (m *Manager) toOLS(s store.Site) ols.Site {
 	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard,
 		Suspended: s.Suspended, Restart: s.RestartGen, User: m.siteUser(&s), Secrets: !s.SecretsManual,
 		DocRoot: s.DocRoot(), DenyPaths: m.denyPaths(&s, s.DocRoot())}
+	if !o.SSL {
+		if by := m.SharedCert(s.Domain); by != "" {
+			o.SSL, o.CertDomain = true, by
+		}
+	}
 	if s.Kind == "php" {
 		o.PHPBinary = m.phpBinary(s.PHPVersion)
 		if disableOK(s.DisableFunctions) {
@@ -636,16 +643,12 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	if filepath.Dir(root) != filepath.Clean(m.OLS.SitesRoot) || strings.Contains(site.Domain, "/") {
 		return errors.New("cale de site neașteptată, nu șterg fișierele")
 	}
+	names := []string{site.Domain}
 	for _, h := range hosts {
-		m.forgetHostCert(h.Host)
+		names = append(names, h.Host)
 	}
-	cert, _ := m.OLS.CertPaths(site.Domain)
-	_ = os.RemoveAll(filepath.Dir(cert))
-	if m.SSL != nil {
-		if err := m.SSL.Forget(site.Domain); err != nil {
-			log.Printf("ssl %s: %v", site.Domain, err)
-		}
-		m.setSSLState(site.Domain, SSLState{})
+	if err := m.forgetCerts(names...); err != nil {
+		log.Printf("ssl %s: %v", site.Domain, err)
 	}
 	if m.SiteUsers != nil {
 		return m.SiteUsers.Delete(site.Domain, site.Slug)
@@ -815,8 +818,12 @@ func (m *Manager) SetWildcard(ctx context.Context, id int64, on bool) error {
 			}
 		}
 	}
-	if on && site.SSL {
-		_, err := m.IssueSSL(ctx, id)
+	cert, _ := m.OLS.CertPaths(site.Domain)
+	if info, _ := ssl.Read(cert); on && site.SSL && !hasWildcard(info, site.Domain) {
+		res, err := m.IssueSSL(ctx, id)
+		if err == nil && !res.Wildcard {
+			err = fmt.Errorf("*.%s e activ, dar certificatul acoperă doar domeniile create în panel: %w", site.Domain, res.Problem)
+		}
 		return err
 	}
 	return m.Apply()

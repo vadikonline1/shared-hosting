@@ -4,6 +4,7 @@
 package ssl
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/pem"
@@ -15,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -64,11 +66,38 @@ func (a *AcmeSh) bin() string { return filepath.Join(a.Home, "acme.sh") }
 
 func (a *AcmeSh) run(ctx context.Context, env []string, args ...string) (string, error) {
 	base := []string{"--home", a.Home, "--config-home", filepath.Join(a.Home, "data")}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	cmd := exec.CommandContext(ctx, a.bin(), append(base, args...)...)
 	cmd.Env = append(append(os.Environ(), "LE_WORKING_DIR="+a.Home), env...)
-	cmd.WaitDelay = 5 * time.Second // a curl left behind must not hold us
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	// Its subshells and curl too: a stopped acme.sh must not go on beside
+	// the next one.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
+	out := &watcher{stop: stop}
+	cmd.Stdout, cmd.Stderr = out, out
+	err := cmd.Run()
+	return out.buf.String(), err
+}
+
+// lost is what acme.sh prints when it has already failed (a DNS record it
+// couldn't add) but keeps asking an empty address, for 6 minutes.
+const lost = "Cannot make POST request to ,"
+
+// watcher collects the output and stops the command once it is lost.
+type watcher struct {
+	buf  bytes.Buffer // not embedded: its ReadFrom would bypass Write
+	stop func()
+}
+
+func (w *watcher) Write(p []byte) (int, error) {
+	n, err := w.buf.Write(p)
+	// The line may have come in pieces.
+	if b := w.buf.Bytes(); bytes.Contains(b[max(0, len(b)-n-len(lost)):], []byte(lost)) {
+		w.stop()
+	}
+	return n, err
 }
 
 // Issue gets one certificate for all domains (HTTP-01 through the shared
@@ -135,7 +164,7 @@ var (
 	stampRe = regexp.MustCompile(`^\[[^\]]*\] `)
 	colorRe = regexp.MustCompile("\x1b\\[[0-9;]*m")
 	// acme.sh's own hints, useless to somebody who only sees the panel.
-	noiseRe = regexp.MustCompile(`(?i)--debug|--force|--log|please (add|check) .*log|how-to-debug|^see: |"type":|"status":`)
+	noiseRe = regexp.MustCompile(`(?i)--debug|--force|--log|please (add|check) .*log|how-to-debug|^see: |libcurl-errors|Cannot make POST request to ,|"type":|"status":`)
 	errRe   = regexp.MustCompile(`(?i)"detail"|error|invalid|refused|cannot|can not|failed|rate ?limit|too many|timeout|not `)
 )
 

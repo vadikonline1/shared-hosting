@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -20,17 +21,17 @@ func (s *Server) hostsData(site *store.Site, data map[string]any) {
 // sitesTableData adds what the site list shows under each site.
 func (s *Server) sitesTableData(list []store.Site, data map[string]any) map[string]any {
 	hosts, _ := s.Store.AllSiteHosts()
-	shared := map[int64]bool{} // served with the site's wildcard certificate
+	// On HTTPS, with their own certificate or their parent domain's.
+	siteSSL, hostSSL := map[int64]bool{}, map[int64]bool{}
 	var parents []string
 	for i := range list {
 		parents = append(parents, s.Sites.Parents(&list[i])...)
-		if list[i].Wildcard && len(hosts[list[i].ID]) > 0 {
-			for _, h := range s.Sites.Hosts(&list[i]) {
-				shared[h.ID] = h.Shared
-			}
+		siteSSL[list[i].ID] = s.https(&list[i])
+		for _, h := range hosts[list[i].ID] {
+			hostSSL[h.ID] = h.SSL || s.Sites.SharedCert(h.Host) != ""
 		}
 	}
-	data["SiteHosts"], data["SharedSSL"], data["Parents"] = hosts, shared, parents
+	data["SiteHosts"], data["SiteSSL"], data["HostSSL"], data["Parents"] = hosts, siteSSL, hostSSL, parents
 	return data
 }
 
@@ -65,6 +66,11 @@ func (s *Server) addHost(w http.ResponseWriter, r *http.Request, site *store.Sit
 	msg := ""
 	if h != nil {
 		msg = fmt.Sprintf("%s: %s, cu folderul %s", done, h.Host, h.DocRoot())
+		if by := s.Sites.SharedCert(h.Host); by != "" {
+			msg += ". HTTPS e activ, cu certificatul lui " + by
+		} else if s.Sites.SSLAuto() {
+			msg += ". Certificatul SSL se emite singur, în câteva minute, dacă DNS-ul duce spre acest server"
+		}
 	}
 	back(w, r, fmt.Sprintf("/sites/%d#domains", site.ID), err, msg)
 }
@@ -90,12 +96,9 @@ func (s *Server) siteHostOp(w http.ResponseWriter, r *http.Request) {
 	to, msg := fmt.Sprintf("/sites/%d#domains", site.ID), ""
 	switch r.PathValue("op") {
 	case "ssl":
-		var skipped []string
-		skipped, err = s.Sites.IssueHostSSL(issueCtx(r), site.ID, id)
-		msg = "Certificat SSL emis și instalat"
-		if len(skipped) > 0 {
-			msg += ". Fără " + strings.Join(skipped, ", ") + ": DNS-ul lor nu duce spre acest server"
-		}
+		var res sites.Issued
+		res, err = s.Sites.IssueHostSSL(issueCtx(r), site.ID, id)
+		msg = issuedMsg(res)
 		to = s.sslReturn(r, to)
 	case "delete":
 		if h, herr := s.Store.SiteHost(id); herr != nil || !user(r).IsAdmin() && !s.Sites.IsSubdomain(site, h.Host) {

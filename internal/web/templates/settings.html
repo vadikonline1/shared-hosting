@@ -53,7 +53,7 @@
       <label class="field">E-mail de contact <span class="hint">obligatoriu pentru ZeroSSL</span><input name="ssl_email" type="email" value="{{.Data.SSLEmail}}" placeholder="admin@exemplu.ro" autocomplete="off"></label>
     </div>
     <label class="check"><input type="checkbox" name="ssl_auto" value="1" {{if .Data.SSLAuto}}checked{{end}}> emite automat certificat pentru domeniile al căror DNS duce direct la acest server</label>
-    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>După emitere, site-ul trece pe HTTPS. Domeniile aflate în spatele unui proxy (norul portocaliu Cloudflare) primesc certificat doar la apăsarea butonului. DNS-ul se compară cu IP-ul public din Rețea{{with .Data.PublicIP}} (<code>{{.}}</code>){{end}}.</span></p>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Domeniile cu DNS în Cloudflare primesc certificat wildcard (<code>domeniu</code> + <code>*.domeniu</code>), folosit automat de toate subdomeniile. La celelalte, subdomeniile se adaugă în certificatul domeniului, care se emite din nou. După emitere, site-ul trece pe HTTPS. Domeniile aflate în spatele unui proxy (norul portocaliu Cloudflare) primesc certificat doar la apăsarea butonului. DNS-ul se compară cu IP-ul public din Rețea{{with .Data.PublicIP}} (<code>{{.}}</code>){{end}}.</span></p>
     <div class="form-actions"><button>Salvează</button></div>
   </form>
   <div class="card-head"><div><h2>Certificate pe domenii</h2></div></div>
@@ -61,7 +61,7 @@
     <thead><tr><th>Domeniu</th><th>Certificat</th><th>Expiră</th><th></th></tr></thead>
     <tbody>{{range .Data.Certs}}<tr>
       <td>{{if .SiteID}}<a href="/sites/{{.SiteID}}">{{.Name}}</a>{{else}}{{.Name}}<div class="cell-sub">panel</div>{{end}}</td>
-      <td>{{if .Info}}{{.Info.Issuer}}{{if .Missing}}<div class="cell-sub wrap-any">fără {{range $i, $h := .Missing}}{{if $i}}, {{end}}{{$h}}{{end}}</div>{{end}}{{else}}<span class="badge warn">lipsă</span>{{end}}{{if .State.Error}}<div class="cell-sub wrap-any">Ultima încercare a eșuat: {{.State.Error}}</div>{{end}}</td>
+      <td>{{if .Info}}{{.Info.Issuer}}{{if .Missing}}<div class="cell-sub wrap-any">fără {{range $i, $h := .Missing}}{{if $i}}, {{end}}{{$h}}{{end}}</div>{{end}}{{else if .Shared}}<span class="mute">certificatul lui {{.Shared}}</span>{{else}}<span class="badge warn">lipsă</span>{{end}}{{if .State.Error}}<div class="cell-sub wrap-any">Ultima încercare a eșuat: {{.State.Error}}</div>{{end}}</td>
       <td class="nowrap">{{if .Info}}{{.Info.NotAfter.Format "2006-01-02"}}<div class="cell-sub">{{if .Low}}<span class="badge err">{{.Days}} zile</span>{{else}}{{.Days}} zile{{end}}</div>{{end}}</td>
       <td><form method="post" action="{{if .HostID}}/sites/{{.SiteID}}/hosts/{{.HostID}}/ssl{{else if .SiteID}}/sites/{{.SiteID}}/ssl{{else}}/panel/ssl{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="from" value="settings"><button class="ghost sm">{{if .Info}}Reemite{{else}}Emite{{end}}</button></form></td></tr>{{end}}</tbody>
   </table></div>

@@ -150,7 +150,7 @@ var funcs = template.FuncMap{
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
 	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "malware", "shield", "dbfull"} {
-		t, err := template.New("layout.html").Funcs(funcs).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
+		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
 		}
@@ -350,6 +350,12 @@ type page struct {
 	Quarantined int
 	// Malware: open antivirus detections (admins; sidebar badge).
 	Malware int
+}
+
+// https reports whether a site's domain is on HTTPS, with its own certificate
+// or its parent domain's.
+func (s *Server) https(site *store.Site) bool {
+	return site.SSL || s.Sites.SharedCert(site.Domain) != ""
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title string, data any, flash, errMsg string) {

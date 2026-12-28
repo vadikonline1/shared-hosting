@@ -7,8 +7,6 @@ import (
 	"io/fs"
 	"log"
 	"net"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +14,6 @@ import (
 
 	"github.com/vadikonline1/shared-hosting/internal/files"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
-	"github.com/vadikonline1/shared-hosting/internal/ssl"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/validate"
 )
@@ -144,6 +141,9 @@ func (m *Manager) AddHost(ctx context.Context, siteID int64, name string, cf boo
 	if err := m.Apply(); err != nil {
 		problems = append(problems, "configurarea OLS: "+err.Error())
 	}
+	if m.SharedCert(name) == "" {
+		m.sslSoon(certRoot(site, append(hosts, *h), name))
+	}
 	if len(problems) > 0 {
 		return h, fmt.Errorf("%s a fost creat, dar: %s", name, strings.Join(problems, "; "))
 	}
@@ -184,7 +184,9 @@ func (m *Manager) DeleteHost(ctx context.Context, siteID, hostID int64, withFile
 	if err := m.Apply(); err != nil {
 		return err
 	}
-	m.forgetHostCert(h.Host)
+	if err := m.forgetCerts(h.Host); err != nil {
+		return err
+	}
 	if !withFiles {
 		return nil
 	}
@@ -218,17 +220,6 @@ func (m *Manager) host(siteID, hostID int64) (*store.Site, []store.SiteHost, *st
 		}
 	}
 	return nil, nil, nil, store.ErrNotFound
-}
-
-func (m *Manager) forgetHostCert(host string) {
-	cert, _ := m.OLS.CertPaths(host)
-	_ = os.RemoveAll(filepath.Dir(cert))
-	if m.SSL != nil {
-		if err := m.SSL.Forget(host); err != nil {
-			log.Printf("ssl %s: %v", host, err)
-		}
-	}
-	m.setSSLState(host, SSLState{})
 }
 
 // syncHostDNS points a host's names at this server in Cloudflare.
@@ -274,15 +265,13 @@ func (m *Manager) removeHostDNS(ctx context.Context, site *store.Site, hosts []s
 	}
 }
 
-// siteCertCovers reports whether the site's own certificate is good for the
-// host too (a wildcard one).
-func (m *Manager) siteCertCovers(site *store.Site, host string) bool {
-	if !site.SSL || !site.Wildcard || !under(host, site.Domain) {
-		return false
+// hostShared is the domain whose certificate a host uses instead of its own
+// ("" = none). A subdomain prefers its domain's.
+func (m *Manager) hostShared(h *store.SiteHost, isDomain bool) string {
+	if h.SSL && isDomain {
+		return ""
 	}
-	cert, _ := m.OLS.CertPaths(site.Domain)
-	info, err := ssl.Read(cert)
-	return err == nil && info.Covers(host)
+	return m.SharedCert(h.Host)
 }
 
 // hostOLS is a host's vhost; so is the site's own, with the same PHP.
@@ -296,8 +285,8 @@ func (m *Manager) hostOLS(site *store.Site, hosts []store.SiteHost, h *store.Sit
 	if site.Kind == "php" {
 		o.Kind, o.PHPBinary, o.DisableFunctions = "php", so.PHPBinary, so.DisableFunctions
 	}
-	if !o.SSL && m.siteCertCovers(site, h.Host) {
-		o.SSL, o.CertDomain = true, site.Domain
+	if by := m.hostShared(h, !o.NoWWW); by != "" {
+		o.SSL, o.CertDomain = true, by
 	}
 	o.DenyPaths = m.denyPaths(site, h.DocRoot())
 	return o
@@ -470,7 +459,7 @@ type HostInfo struct {
 	Dir    string
 	Sub    bool
 	SSL    bool
-	Shared bool // the site's wildcard certificate covers it
+	Shared string // the domain whose certificate it uses ("" = its own)
 	Cert   Cert
 	CFZone string
 }
@@ -480,14 +469,18 @@ func (m *Manager) Hosts(site *store.Site) []HostInfo {
 	hosts, _ := m.Store.SiteHosts(site.ID)
 	out := []HostInfo{{Host: site.Domain, Names: ols.Hosts(ols.Site{Domain: site.Domain, Wildcard: site.Wildcard}),
 		Dir: site.DocRoot(), SSL: site.SSL, CFZone: site.CFZone}}
+	if !site.SSL {
+		out[0].Shared = m.SharedCert(site.Domain)
+		out[0].SSL = out[0].Shared != ""
+	}
 	st := m.sslStates()
 	for i := range hosts {
 		h := &hosts[i]
 		names := hostNames(site, hosts, h.Host)
 		x := HostInfo{ID: h.ID, Host: h.Host, Names: names, Dir: h.DocRoot(), SSL: h.SSL, CFZone: h.CFZone,
 			Sub: parentOf(site, hosts, h.Host) != "", Cert: m.cert(h.Host, site.ID, names, st)}
-		x.Shared = !h.SSL && m.siteCertCovers(site, h.Host)
-		x.SSL = x.SSL || x.Shared
+		x.Shared = m.hostShared(h, !x.Sub)
+		x.SSL = x.SSL || x.Shared != ""
 		out = append(out, x)
 	}
 	return out
@@ -509,39 +502,4 @@ func (m *Manager) Parents(site *store.Site) []string {
 func (m *Manager) IsSubdomain(site *store.Site, name string) bool {
 	hosts, _ := m.Store.SiteHosts(site.ID)
 	return parentOf(site, hosts, strings.ToLower(strings.TrimSpace(name))) != ""
-}
-
-// IssueHostSSL gets the certificate of one host of a site.
-func (m *Manager) IssueHostSSL(ctx context.Context, siteID, hostID int64) ([]string, error) {
-	return m.issueHost(ctx, siteID, hostID, false)
-}
-
-func (m *Manager) issueHost(ctx context.Context, siteID, hostID int64, renew bool) (skipped []string, err error) {
-	site, hosts, h, err := m.host(siteID, hostID)
-	if err != nil {
-		return nil, err
-	}
-	var opt ssl.Options
-	names := hostNames(site, hosts, h.Host)
-	if h.CFZone != "" {
-		opt.CloudflareToken = m.Store.Setting(SettingCFToken)
-	}
-	if opt.CloudflareToken == "" {
-		names, skipped, err = m.reachable(ctx, names)
-	}
-	if err == nil {
-		err = m.issue(ctx, names, opt, renew)
-	}
-	if err != nil {
-		m.sslFailed(h.Host, err)
-		return nil, err
-	}
-	if _, err := m.Store.SiteHost(hostID); err != nil {
-		m.forgetHostCert(h.Host) // deleted meanwhile: leave nothing to renew
-		return nil, err
-	}
-	if err := m.Store.SetHostSSL(hostID, true); err != nil {
-		return nil, err
-	}
-	return skipped, m.Apply()
 }

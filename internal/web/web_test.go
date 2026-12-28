@@ -3,6 +3,7 @@ package web
 import (
 	"archive/tar"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -46,6 +47,9 @@ type fakeSSL struct {
 	calls   []string         // authority of every request
 	fail    map[string]error // by authority
 	forgot  []string
+	noDNS01 error      // the wildcard validation fails
+	badHost string     // HTTP validation of this name fails
+	names   [][]string // of every certificate issued
 }
 
 func (f *fakeSSL) Forget(d string) error { f.forgot = append(f.forgot, d); return nil }
@@ -56,6 +60,13 @@ func (f *fakeSSL) Issue(_ context.Context, d []string, cert, key string, opt ssl
 	if err := f.fail[opt.CA]; err != nil {
 		return err
 	}
+	if opt.CloudflareToken != "" && f.noDNS01 != nil {
+		return f.noDNS01
+	}
+	if opt.CloudflareToken == "" && slices.Contains(d, f.badHost) {
+		return errors.New("validare eșuată: " + f.badHost)
+	}
+	f.names = append(f.names, d)
 	os.MkdirAll(filepath.Dir(cert), 0o700)
 	os.WriteFile(cert, testCert(ssl.CAName(opt.CA), time.Now(), 90*24*time.Hour, d...), 0o600)
 	return os.WriteFile(key, []byte("k"), 0o600)
@@ -119,6 +130,7 @@ func (f *fakeApps) Logs(_ context.Context, n string, _ int) (string, error) {
 }
 
 type fakeDNS struct {
+	noZone    []string          // domains outside the Cloudflare account
 	records   map[string]string // name -> ip
 	proxied   map[string]bool
 	typed     map[string]cloudflare.Record // "TYPE name prefix" -> record (Ensure)
@@ -127,6 +139,9 @@ type fakeDNS struct {
 
 func (f *fakeDNS) Verify(context.Context) error { return nil }
 func (f *fakeDNS) ZoneFor(_ context.Context, d string) (string, string, error) {
+	if slices.Contains(f.noZone, d) {
+		return "", "", cloudflare.ErrNoZone
+	}
 	return "zone1", d, nil
 }
 func (f *fakeDNS) Upsert(_ context.Context, _, _, name, content string, proxied bool) error {
