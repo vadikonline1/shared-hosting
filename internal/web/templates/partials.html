@@ -13,7 +13,7 @@
   <tr data-row>
     <td><a class="cell-main" href="/sites/{{.ID}}"><svg class="i"><use href="/static/icons.svg#globe"/></svg><span>{{.Domain}}{{if .IsProxied}}{{if .Upstream}}<span class="cell-sub"> → {{.Upstream}}</span>{{else if .Image}}<span class="cell-sub"> · {{.Image}}</span>{{end}}{{end}}</span></a></td>
     <td><span class="tag">{{template "kind" .}}</span></td>
-    <td>{{if .SSL}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
+    <td>{{if index $.Data.SiteSSL .ID}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
     <td class="hide-sm">{{if .CFZone}}<span class="badge info">Cloudflare{{if .CFProxied}} · proxy{{end}}</span>{{else}}<span class="mute small">manual</span>{{end}}</td>
     <td class="hide-sm mute nowrap">{{time .CreatedAt}}</td>
     <td class="actions"><a class="btn ghost sm" href="/sites/{{.ID}}">Administrează<svg><use href="/static/icons.svg#chevron-right"/></svg></a></td>
@@ -22,7 +22,7 @@
   <tr data-row class="sub-row">
     <td><a class="cell-main" href="/sites/{{$site.ID}}/files?p={{.DocRoot}}"><svg class="i"><use href="/static/icons.svg#folder"/></svg><span>{{.Host}}<span class="cell-sub"> · în {{$site.Domain}}</span></span></a></td>
     <td><span class="tag">{{if eq $site.Kind "php"}}PHP {{$site.PHPVersion}}{{else}}HTML static{{end}}</span></td>
-    <td>{{if or .SSL (index $.Data.SharedSSL .ID)}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
+    <td>{{if index $.Data.HostSSL .ID}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
     <td class="hide-sm">{{if .CFZone}}<span class="badge info">Cloudflare</span>{{else}}<span class="mute small">manual</span>{{end}}</td>
     <td class="hide-sm mute nowrap">{{time .CreatedAt}}</td>
     <td class="actions"><a class="btn ghost sm" href="/sites/{{$site.ID}}#domains">Domenii<svg><use href="/static/icons.svg#chevron-right"/></svg></a></td>
@@ -148,7 +148,7 @@
     <span class="site-icon"><svg class="i i-lg"><use href="/static/icons.svg#{{template "kindicon" $s}}"/></svg></span>
     <div>
       <h1>{{$s.Domain}}</h1>
-      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if $s.SSL}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if $s.Suspended}}<span class="badge warn">oprit</span>{{end}}{{if $s.CMS}}{{if eq $s.CMSStatus "installing"}}<span class="badge info">WordPress se instalează</span>{{else if ne $s.CMSStatus "ok"}}<span class="badge err">WordPress: eroare</span>{{end}}{{end}}</p>
+      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if https $s}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if $s.Suspended}}<span class="badge warn">oprit</span>{{end}}{{if $s.CMS}}{{if eq $s.CMSStatus "installing"}}<span class="badge info">WordPress se instalează</span>{{else if ne $s.CMSStatus "ok"}}<span class="badge err">WordPress: eroare</span>{{end}}{{end}}</p>
     </div>
   </div>
   <div class="actions">

@@ -29,8 +29,9 @@
     </div>
     <div>
       <div class="card">
-        <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#lock"/></svg>SSL</h2>{{if and $s.SSL .Data.Cert.Low}}<span class="badge err">expiră în {{.Data.Cert.Days}} zile</span>{{else if $s.SSL}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</div>
+        <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#lock"/></svg>SSL</h2>{{if and $s.SSL .Data.Cert.Low}}<span class="badge err">expiră în {{.Data.Cert.Days}} zile</span>{{else if https $s}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</div>
         {{with .Data.Cert}}
+        {{if .Shared}}<p class="small">Folosește certificatul lui <strong>{{.Shared}}</strong>.{{if .Missing}} <span class="mute wrap-any">Nu acoperă {{range $i, $h := .Missing}}{{if $i}}, {{end}}{{$h}}{{end}}.</span>{{end}}</p>{{end}}
         {{if .Info}}<dl class="kv">
           <dt>Emis de</dt><dd>{{.Info.Issuer}}</dd>
           <dt>Expiră</dt><dd>{{.Info.NotAfter.Format "2006-01-02"}} <span class="mute">({{.Days}} zile, se reînnoiește singur)</span></dd>
@@ -39,16 +40,16 @@
         </dl>{{end}}
         {{if .State.Error}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div class="wrap-any">Ultima încercare a eșuat: {{.State.Error}}</div></div>{{end}}
         {{end}}
-        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if $s.CFZone}}Validare prin DNS Cloudflare.{{else}}Domeniul trebuie să aibă DNS spre acest server; numele fără DNS (www, panel) sunt lăsate deoparte.{{if and .Data.SSLAuto (not $s.SSL)}} Certificatul se emite singur, în cel mult o oră după ce DNS-ul e corect.{{end}}{{end}}</span></p>
+        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if $s.CFZone}}Certificat wildcard, prin DNS Cloudflare: acoperă {{$s.Domain}} și <code>*.{{$s.Domain}}</code>, deci subdomeniile noi au HTTPS imediat.{{else}}Subdomeniile intră în același certificat, care se emite din nou când adaugi unul. Wildcard (<code>*.{{$s.Domain}}</code>) se poate doar cu DNS-ul în Cloudflare. Numele al căror DNS nu duce spre acest server sunt lăsate deoparte.{{if and .Data.SSLAuto (not $s.SSL)}} Certificatul se emite singur, în cel mult o oră după ce DNS-ul e corect.{{end}}{{end}}</span></p>
         <form method="post" action="/sites/{{$s.ID}}/ssl">
           <input type="hidden" name="csrf" value="{{.CSRF}}">
           <button class="{{if $s.SSL}}ghost{{end}}"><svg><use href="/static/icons.svg#refresh"/></svg>{{if $s.SSL}}Reemite{{else}}Emite{{end}} certificatul</button>
         </form>
         {{if and .Admin $s.CFZone}}<hr class="divider">
-        <div class="row"><span class="small grow">Subdomenii wildcard <code>*.{{$s.Domain}}</code>{{if $s.Wildcard}} <span class="badge on">active</span>{{end}}</span>
+        <div class="row"><span class="small grow">Site-ul răspunde pe orice subdomeniu <code>*.{{$s.Domain}}</code>{{if $s.Wildcard}} <span class="badge on">active</span>{{end}}</span>
         <form method="post" action="/sites/{{$s.ID}}/wildcard" class="inline">
           <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="{{if $s.Wildcard}}0{{else}}1{{end}}">
-          <button class="ghost sm">{{if $s.Wildcard}}Oprește *.{{$s.Domain}}{{else}}Wildcard *.{{$s.Domain}}{{end}}</button>
+          <button class="ghost sm">{{if $s.Wildcard}}Oprește{{else}}Pornește{{end}}</button>
         </form></div>{{end}}
       </div>
       {{if and .Admin (eq $s.Kind "php")}}
@@ -82,7 +83,7 @@
 <section id="domains" data-tab>
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Domenii și subdomenii</h2>
-      <p>Fiecare domeniu are folderul lui în <code>public_html/</code>, cu DNS și certificat SSL proprii.</p></div>
+      <p>Fiecare domeniu are folderul lui în <code>public_html/</code>, cu DNS propriu. Subdomeniile folosesc certificatul SSL al domeniului lor.</p></div>
       <div class="row"><button type="button" class="sm" data-open="new-sub"><svg><use href="/static/icons.svg#plus"/></svg>Subdomeniu nou</button>
       {{if .Admin}}<button type="button" class="ghost sm" data-open="new-host"><svg><use href="/static/icons.svg#globe"/></svg>Alt domeniu</button>{{end}}</div></div>
     <div class="table-wrap"><table>
@@ -93,7 +94,7 @@
         <td><a href="http{{if .SSL}}s{{end}}://{{.Host}}" target="_blank" rel="noopener noreferrer">{{.Host}}</a>
           <div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}{{range $i, $n := .Names}}{{if $i}}, {{$n}}{{end}}{{end}}</div></td>
         <td><a href="/sites/{{$s.ID}}/files?p={{.Dir}}"><code class="wrap">{{.Dir}}</code></a>{{if and (not .ID) $s.IsProxied}}<div class="cell-sub">domeniul e servit de aplicație</div>{{end}}</td>
-        <td>{{if .SSL}}<span class="badge on">activ</span>{{if .Shared}}<div class="cell-sub">certificatul wildcard</div>{{end}}{{else}}<span class="badge warn">lipsă</span>{{end}}{{if and .ID .Cert.State.Error}}<div class="cell-sub wrap-any">Ultima încercare a eșuat: {{.Cert.State.Error}}</div>{{end}}</td>
+        <td>{{if .SSL}}<span class="badge on">activ</span>{{if .Shared}}<div class="cell-sub">certificatul lui {{.Shared}}</div>{{end}}{{else}}<span class="badge warn">lipsă</span>{{end}}{{if and .ID .Cert.State.Error}}<div class="cell-sub wrap-any">Ultima încercare a eșuat: {{.Cert.State.Error}}</div>{{end}}</td>
         <td class="actions">{{if .ID}}
           {{if not .Shared}}<form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/ssl" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#lock"/></svg>{{if .SSL}}Reemite{{else}}Emite{{end}} SSL</button></form>{{end}}
           {{if or .Sub $.Admin}}<details class="more"><summary class="btn danger-ghost sm icon" aria-label="Șterge {{.Host}}" title="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></summary>

@@ -188,7 +188,7 @@ func (s *Server) siteWildcard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	on := r.FormValue("on") == "1"
-	err := s.Sites.SetWildcard(r.Context(), site.ID, on)
+	err := s.Sites.SetWildcard(issueCtx(r), site.ID, on)
 	msg := "Subdomeniile wildcard au fost oprite"
 	if on {
 		msg = "Subdomeniile wildcard (*." + site.Domain + ") sunt active"
@@ -417,12 +417,22 @@ func (s *Server) siteSSL(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	skipped, err := s.Sites.IssueSSL(issueCtx(r), site.ID)
+	res, err := s.Sites.IssueSSL(issueCtx(r), site.ID)
+	back(w, r, s.sslReturn(r, fmt.Sprintf("/sites/%d", site.ID)), err, issuedMsg(res))
+}
+
+func issuedMsg(res sites.Issued) string {
 	msg := "Certificat SSL emis și instalat"
-	if len(skipped) > 0 {
-		msg += ". Fără " + strings.Join(skipped, ", ") + ": DNS-ul lor nu duce spre acest server"
+	if res.Wildcard {
+		msg = "Certificat SSL wildcard emis și instalat, valabil și pentru subdomenii"
 	}
-	back(w, r, s.sslReturn(r, fmt.Sprintf("/sites/%d", site.ID)), err, msg)
+	if len(res.Skipped) > 0 {
+		msg += ". Fără " + strings.Join(res.Skipped, ", ") + ": DNS-ul lor nu duce spre acest server"
+	}
+	if res.Problem != nil {
+		msg += ". Nu acoperă tot ce ar trebui, detaliile sunt lângă certificat"
+	}
+	return msg
 }
 
 // issueCtx survives a closed browser tab: an order cut half way still counts

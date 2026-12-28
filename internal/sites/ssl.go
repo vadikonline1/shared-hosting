@@ -8,15 +8,12 @@ import (
 	"log"
 	"net"
 	"net/mail"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
-	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
 // Settings of the certificates.
@@ -156,10 +153,9 @@ func (m *Manager) issue(ctx context.Context, hosts []string, opt ssl.Options, re
 		}
 		opt.CA = ca
 		// Otherwise acme.sh would keep a certificate it considers good.
-		opt.Force = renew || cur != nil && (cur.CA != ca || cur.Due(time.Now()))
+		opt.Force = renew || cur != nil && (cur.CA != ca || cur.Due(time.Now()) || len(uncovered(cur, hosts)) > 0)
 		err := m.SSL.Issue(ctx, hosts, cert, key, opt)
 		if err == nil {
-			m.setSSLState(name, SSLState{})
 			return nil
 		}
 		errs = append(errs, err)
@@ -217,63 +213,6 @@ func (m *Manager) reachable(ctx context.Context, hosts []string) (ok, skipped []
 	return ok, skipped, nil
 }
 
-// sslPlan is what a site's certificate should cover, and how to prove it.
-func (m *Manager) sslPlan(site *store.Site) ([]string, ssl.Options, error) {
-	var opt ssl.Options
-	if site.CFZone != "" {
-		opt.CloudflareToken = m.Store.Setting(SettingCFToken)
-	}
-	if site.Wildcard {
-		// *.<domain> covers www, panel. and admin.; only DNS-01 can prove it.
-		if opt.CloudflareToken == "" {
-			return nil, opt, errors.New("certificatul wildcard cere DNS-ul site-ului în Cloudflare (Sincronizează DNS)")
-		}
-		return []string{site.Domain, "*." + site.Domain}, opt, nil
-	}
-	o := m.toOLS(*site)
-	hosts := ols.Hosts(o)
-	if site.PanelAlias {
-		hosts = append(hosts, m.aliasHosts(o)...)
-	}
-	return hosts, opt, nil
-}
-
-// IssueSSL gets a certificate covering the site's hostnames (and the panel
-// aliases when enabled), then switches the site to HTTPS. It returns the
-// hostnames left out because their DNS doesn't lead here.
-func (m *Manager) IssueSSL(ctx context.Context, id int64) ([]string, error) {
-	return m.issueSite(ctx, id, false)
-}
-
-func (m *Manager) issueSite(ctx context.Context, id int64, renew bool) (skipped []string, err error) {
-	site, err := m.Store.Site(id)
-	if err != nil {
-		return nil, err
-	}
-	hosts, opt, err := m.sslPlan(site)
-	if err == nil && opt.CloudflareToken == "" {
-		hosts, skipped, err = m.reachable(ctx, hosts)
-	}
-	if err == nil {
-		err = m.issue(ctx, hosts, opt, renew)
-	}
-	if err != nil {
-		m.sslFailed(site.Domain, err)
-		return nil, err
-	}
-	if _, err := m.Store.Site(id); err != nil {
-		// Deleted meanwhile: leave nothing to renew.
-		cert, _ := m.OLS.CertPaths(site.Domain)
-		_ = os.RemoveAll(filepath.Dir(cert))
-		_ = m.SSL.Forget(site.Domain)
-		return nil, err
-	}
-	if err := m.Store.SetSiteSSL(id, true); err != nil {
-		return nil, err
-	}
-	return skipped, m.Apply()
-}
-
 // IssuePanelSSL gets a certificate for the main panel hostname.
 func (m *Manager) IssuePanelSSL(ctx context.Context) error {
 	if err := m.issuePanelHost(ctx, m.OLS.PanelHost, false); err != nil {
@@ -299,80 +238,13 @@ func (m *Manager) issuePanelHost(ctx context.Context, host string, renew bool) e
 		m.sslFailed(host, err)
 		return err
 	}
+	m.setSSLState(host, SSLState{})
 	if host == m.OLS.PanelHost {
 		if err := m.SyncMailTLS(); err != nil {
 			log.Printf("certificat e-mail: %v", err)
 		}
 	}
 	return m.Apply()
-}
-
-// Cert is one row of the certificate list.
-type Cert struct {
-	Name    string
-	SiteID  int64     // 0 = the panel's
-	HostID  int64     // another domain of that site
-	Info    *ssl.Info // nil = none
-	Missing []string  // names of the site the certificate doesn't cover
-	State   SSLState
-}
-
-// Days left until the certificate expires.
-func (c Cert) Days() int { return c.Info.Days(time.Now()) }
-
-// Low: the renewals didn't work and the end is near.
-func (c Cert) Low() bool { return c.Info != nil && c.Info.Due(time.Now()) }
-
-func (m *Manager) cert(name string, id int64, hosts []string, st map[string]SSLState) Cert {
-	c := Cert{Name: name, SiteID: id, State: st[name]}
-	file, _ := m.OLS.CertPaths(name)
-	if info, err := ssl.Read(file); err == nil {
-		c.Info = info
-		for _, h := range hosts {
-			if !info.Covers(h) && !slices.Contains(info.Hosts, h) {
-				c.Missing = append(c.Missing, h)
-			}
-		}
-	}
-	return c
-}
-
-// SiteCert describes a site's certificate.
-func (m *Manager) SiteCert(site *store.Site) Cert {
-	hosts, _, _ := m.sslPlan(site)
-	return m.cert(site.Domain, site.ID, hosts, m.sslStates())
-}
-
-func (m *Manager) panelNames() []string {
-	names := []string{m.OLS.PanelHost}
-	if m.OLS.WebmailOn() {
-		names = append(names, ols.WebmailHost(m.OLS.PanelHost))
-	}
-	return names
-}
-
-// Certs lists the certificates of the panel and of every site.
-func (m *Manager) Certs() []Cert {
-	st := m.sslStates()
-	var out []Cert
-	for _, n := range m.panelNames() {
-		out = append(out, m.cert(n, 0, nil, st))
-	}
-	list, _ := m.Store.Sites()
-	for i := range list {
-		hosts, _, _ := m.sslPlan(&list[i])
-		out = append(out, m.cert(list[i].Domain, list[i].ID, hosts, st))
-		more, _ := m.Store.SiteHosts(list[i].ID)
-		for _, h := range more {
-			if !h.SSL && m.siteCertCovers(&list[i], h.Host) {
-				continue
-			}
-			c := m.cert(h.Host, list[i].ID, hostNames(&list[i], more, h.Host), st)
-			c.HostID = h.ID
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 // SSLLoop looks after the certificates until ctx ends.
@@ -384,73 +256,13 @@ func (m *Manager) SSLLoop(ctx context.Context, every time.Duration) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-m.sslKicks():
+			// A moment for the new DNS records, and for more new hosts.
+			t.Reset(20 * time.Second)
+			continue
 		case <-t.C:
 		}
 		m.CheckSSL(ctx)
 		t.Reset(every)
 	}
-}
-
-// CheckSSL issues missing certificates (when automatic SSL is on), renews
-// those acme.sh's cron job didn't, and extends a certificate when more of
-// the site's names lead here.
-func (m *Manager) CheckSSL(ctx context.Context) {
-	for _, c := range m.Certs() {
-		if ctx.Err() != nil {
-			return
-		}
-		if time.Now().Before(c.State.Next) {
-			continue
-		}
-		what := m.sslWork(ctx, &c)
-		if what == "" {
-			continue
-		}
-		var err error
-		if c.HostID != 0 {
-			_, err = m.issueHost(ctx, c.SiteID, c.HostID, c.Info != nil)
-		} else if c.SiteID == 0 {
-			err = m.issuePanelHost(ctx, c.Name, c.Info != nil)
-		} else {
-			_, err = m.issueSite(ctx, c.SiteID, c.Info != nil)
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		if err == nil {
-			log.Printf("ssl %s: certificat %s", c.Name, what)
-			m.Store.AddAudit("sistem", "", "certificat SSL "+what+": "+c.Name)
-			continue
-		}
-		log.Printf("ssl %s: %v", c.Name, err)
-		// Only an expiring certificate is urgent, and one failure may pass.
-		if fails := c.State.Fails + 1; c.Low() && (fails == 3 || fails > 3 && c.Days() < 7) && m.Notify != nil {
-			m.Notify("⚠️ Certificatul SSL al "+c.Name+" nu se poate reînnoi",
-				fmt.Sprintf("Expiră în %d zile (%s).\n%v", c.Days(), c.Info.NotAfter.Format("2006-01-02"), err))
-		}
-	}
-}
-
-// sslWork decides what a certificate needs now ("" = nothing).
-func (m *Manager) sslWork(ctx context.Context, c *Cert) string {
-	if c.Low() {
-		return "reînnoit"
-	}
-	if !m.SSLAuto() {
-		return ""
-	}
-	if c.Info == nil {
-		// Behind a proxy that talks plain HTTP to this server, the redirect
-		// to HTTPS would loop, so only names that lead straight here.
-		if m.pointsHere(ctx, c.Name) {
-			return "emis"
-		}
-		return ""
-	}
-	for _, h := range c.Missing {
-		if m.pointsHere(ctx, c.Name) && m.pointsHere(ctx, h) {
-			return "extins"
-		}
-	}
-	return ""
 }

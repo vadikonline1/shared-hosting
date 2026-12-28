@@ -166,24 +166,23 @@ func TestHostDNSAndSSL(t *testing.T) {
 	if e.dns.records["blog.multi.ro"] != "203.0.113.7" || e.dns.records["www.blog.multi.ro"] != "" {
 		t.Fatalf("%v", e.dns.records)
 	}
+	if _, body := e.get("/settings"); !strings.Contains(body, "/sites/1/hosts/1/ssl") {
+		t.Fatal("subdomain without a certificate not listed")
+	}
+	// Asked for the subdomain, the certificate is the domain's, wildcard.
 	e.post("/sites/1/hosts/1/ssl", url.Values{})
-	if !slices.Equal(e.ssl.domains, []string{"blog.multi.ro"}) || e.ssl.opt.CloudflareToken == "" {
+	if !slices.Equal(e.ssl.domains, []string{"multi.ro", "*.multi.ro"}) || e.ssl.opt.CloudflareToken == "" {
 		t.Fatalf("%v", e.ssl.domains)
 	}
-	if c := e.conff("vhosts/site_multi_ro-h1.conf"); !strings.Contains(c, "/blog.multi.ro/fullchain.pem") {
+	if c := e.conff("vhosts/site_multi_ro-h1.conf"); !strings.Contains(c, "/multi.ro/fullchain.pem") {
 		t.Fatalf("%s", c)
 	}
-	if _, body := e.get("/settings"); !strings.Contains(body, "/sites/1/hosts/1/ssl") {
-		t.Fatal("certificate not listed")
-	}
-	// With a wildcard certificate a new subdomain has HTTPS from the start.
-	e.post("/sites/1/ssl", url.Values{})
-	e.post("/sites/1/wildcard", url.Values{"on": {"1"}})
+	// A new subdomain has HTTPS from the start.
 	e.post("/sites/subdomain", url.Values{"name": {"api"}, "parent": {"multi.ro"}})
 	if c := e.conff("vhosts/site_multi_ro-h2.conf"); !strings.Contains(c, "/multi.ro/fullchain.pem") {
 		t.Fatalf("%s", c)
 	}
-	if _, body := e.get("/sites/1"); !strings.Contains(body, "certificatul wildcard") {
+	if _, body := e.get("/sites/1"); !strings.Contains(body, "certificatul lui multi.ro") {
 		t.Fatal("shared certificate not shown")
 	}
 	calls := len(e.ssl.calls)
@@ -194,6 +193,7 @@ func TestHostDNSAndSSL(t *testing.T) {
 
 	// Another domain is issued by itself, www. left out without DNS.
 	e.hosts = map[string]string{"www.alt.ro": "", "panel.host.ro": ""}
+	e.dns.noZone = []string{"alt.ro"}
 	e.post("/sites/1/hosts", url.Values{"host": {"alt.ro"}})
 	e.srv.Sites.CheckSSL(t.Context())
 	if !slices.Equal(e.ssl.domains, []string{"alt.ro"}) {

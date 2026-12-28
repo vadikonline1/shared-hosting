@@ -52,7 +52,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	st := dashStats{Sites: len(list)}
 	for i := range list {
-		if list[i].SSL {
+		if s.https(&list[i]) {
 			st.SSL++
 		}
 		if list[i].IsProxied() {

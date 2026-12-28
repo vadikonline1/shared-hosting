@@ -50,6 +50,25 @@ func TestIssue(t *testing.T) {
 	}
 }
 
+// After a DNS record it couldn't add, acme.sh retries nonsense for minutes.
+func TestIssueStopsWhenLost(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "acme.sh"), []byte(`#!/bin/sh
+echo "[Fri Dec 25 20:00:00 UTC 2026] Error adding TXT record to domain: _acme-challenge.shop.ro"
+echo "[Fri Dec 25 20:00:00 UTC 2026] Please refer to https://curl.haxx.se/libcurl/c/libcurl-errors.html for error code: 3"
+printf "[Fri Dec 25 20:00:00 UTC 2026] Cannot make POST"
+sleep 0.2
+echo " request to , let's try again. Sleeping for 2 seconds. (1/20)"
+exec sleep 25
+`), 0o755)
+	a := &AcmeSh{Home: d}
+	start := time.Now()
+	err := a.Issue(context.Background(), []string{"shop.ro", "*.shop.ro"}, filepath.Join(d, "f"), filepath.Join(d, "k"), Options{CloudflareToken: "x"})
+	if err == nil || err.Error() != "Let's Encrypt: Error adding TXT record to domain: _acme-challenge.shop.ro" || time.Since(start) > 20*time.Second {
+		t.Fatalf("%v after %v", err, time.Since(start))
+	}
+}
+
 func TestForget(t *testing.T) {
 	d := t.TempDir()
 	a := &AcmeSh{Home: d}

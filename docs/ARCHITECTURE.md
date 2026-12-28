@@ -128,7 +128,7 @@ Fiecare domeniu al unui site are folderul lui în `public_html/`:
 - Subdomeniile se creează din pagina **Site-uri** → „Subdomeniu nou” (și de clienți, pentru site-urile lor) sau din tab-ul **Domenii** al site-ului; alt domeniu îl adaugă doar administratorul. Sunt în tabela `site_hosts`, codul e în `internal/sites/hosts.go`. Un nume folosit deja (de alt site, `www.`, `panel.`, `admin.`, `webmail.`) e refuzat, și la „Site nou”.
 - Fiecare are vhost propriu (`site_<slug>-h<id>`), cu loguri separate (`logs/<gazdă>-access.log`), dar același utilizator Linux, `open_basedir`, versiune PHP, baze de date, backup și suspendare ca site-ul. PHP rulează doar dacă site-ul e PHP; subdomeniile unei aplicații (Node.js, Python, proxy…) sunt statice. O aplicație pe un subdomeniu e un „Site nou” cu numele complet.
 - DNS: subdomeniile intră singure în zona Cloudflare sau locală a site-ului; pentru alt domeniu se bifează Cloudflare la adăugare.
-- SSL: certificat propriu, emis și reînnoit ca al site-urilor; dacă site-ul are certificat wildcard, îl folosește pe acela.
+- SSL: un subdomeniu folosește certificatul domeniului său (vezi „SSL”); un domeniu suplimentar are certificatul lui.
 - Ștergerea păstrează folderul, dacă nu se bifează „șterge și folderul”. File managerul refuză ștergerea sau redenumirea folderului unui domeniu, iar unul dispărut (SFTP) se reface la următoarea aplicare a configurației.
 - Git: directorul țintă poate fi folderul oricărui domeniu al site-ului.
 - **Site-urile create înainte** rămân servite din `public_html/` (coloana `domain_dir` = 0); folderele subdomeniilor sunt refuzate pe domeniul principal. Butonul din tab-ul Domenii mută fișierele în `public_html/<domeniu>`, împreună cu ținta Git și fișierele secrete, și pune totul la loc dacă ceva eșuează.
@@ -300,7 +300,13 @@ Internet ──:80/:443──► OpenLiteSpeed (master root, workeri hpsites)
 
 - acme.sh e instalat în `/var/lib/hpanel/acme` și rulează ca `hpanel`.
 - Provocarea HTTP-01 e servită din `/srv/hpanel/acme/.well-known/acme-challenge/`, mapat pe **toate** vhost-urile, deci funcționează și pentru `panel.<domeniu>`.
-- Un certificat per site acoperă `domeniu`, `www`, plus `panel` și `admin` dacă aliasul e activ.
+- Un domeniu și subdomeniile lui folosesc **un singur certificat**, al domeniului (`internal/sites/certs.go`):
+  - Când DNS-ul domeniului e în contul Cloudflare al panelului, certificatul e **wildcard**: `domeniu` + `*.domeniu`, prin DNS-01. Subdomeniile noi au HTTPS imediat. `*.` acoperă un singur nivel, deci `a.b.domeniu` e trecut separat.
+  - Altfel, sau dacă wildcard-ul nu reușește, certificatul listează `domeniu`, `www`, aliasurile panelului și toate subdomeniile din panel (HTTP-01). Un subdomeniu nou e adăugat și certificatul se emite din nou, la câteva zeci de secunde după creare.
+  - Un certificat wildcard bun nu e înlocuit cu unul mai slab doar pentru că reînnoirea a eșuat o dată; se trece la varianta cu listă abia când expirarea e aproape. Dacă un subdomeniu nu poate fi validat, domeniul primește totuși certificat fără el.
+  - Un subdomeniu primește certificat propriu doar când al domeniului nu-l poate acoperi (de exemplu domeniul e găzduit în altă parte). Când domeniul îl acoperă, certificatul propriu e șters.
+  - Un site separat pe un subdomeniu (`app.domeniu`) folosește și el certificatul domeniului, până are unul al lui.
+- Certificatele emise înainte pentru domeniile din Cloudflare devin wildcard la prima verificare orară (dacă emiterea automată e pornită).
 - Autoritatea se alege în Setări → SSL. Dacă prima refuză (limite, întreruperi), se încearcă a doua. ZeroSSL deschide contul singur, cu adresa de e-mail de acolo.
 - La HTTP-01, un nume fără DNS spre server ar bloca tot certificatul, așa că `www`, `panel` etc. care nu duc aici sunt lăsate deoparte și adăugate automat când DNS-ul lor e corect.
 - La fiecare oră panelul (`Manager.CheckSSL`) emite certificatele lipsă pentru domeniile al căror DNS duce direct la IP-ul public al serverului. Cele din spatele unui proxy nu se emit automat: dacă proxy-ul vorbește HTTP cu serverul, redirecționarea spre HTTPS ar face buclă. Eșecurile se reiau după 1, 2, 4… până la 24 de ore (autoritățile limitează validările eșuate).
