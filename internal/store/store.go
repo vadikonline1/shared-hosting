@@ -307,6 +307,54 @@ CREATE TABLE IF NOT EXISTS mail_quarantine (
   released_by TEXT NOT NULL DEFAULT '',
   release_note TEXT NOT NULL DEFAULT ''
 );
+-- Journal of the mail sent from this server, read from Exim's log.
+CREATE TABLE IF NOT EXISTS out_messages (
+  id INTEGER PRIMARY KEY,
+  exim_id TEXT NOT NULL UNIQUE,
+  at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  site_id INTEGER REFERENCES sites(id) ON DELETE CASCADE,
+  source TEXT NOT NULL DEFAULT '',      -- site | mailbox | local ('' = not known yet)
+  sender_key TEXT NOT NULL DEFAULT '',  -- site:<id> | box:<address> | local:<user or domain>
+  sender TEXT NOT NULL DEFAULT '',      -- envelope sender
+  hfrom TEXT NOT NULL DEFAULT '',
+  subject TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0,
+  script TEXT NOT NULL DEFAULT '',
+  cwd TEXT NOT NULL DEFAULT '',
+  score REAL,                           -- rspamd (NULL = not scanned)
+  trans INTEGER NOT NULL DEFAULT 0,
+  hold TEXT NOT NULL DEFAULT '',        -- why it was held (X-HPanel-Hold)
+  nrcpt INTEGER NOT NULL DEFAULT 0,
+  nsent INTEGER NOT NULL DEFAULT 0,
+  nfailed INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'queued' -- queued sent partial failed deferred held deleted limit
+);
+CREATE INDEX IF NOT EXISTS out_messages_at ON out_messages(at);
+CREATE INDEX IF NOT EXISTS out_messages_sender ON out_messages(sender_key, at);
+CREATE INDEX IF NOT EXISTS out_messages_site ON out_messages(site_id, at);
+CREATE INDEX IF NOT EXISTS out_messages_updated ON out_messages(updated_at);
+CREATE TABLE IF NOT EXISTS out_rcpts (
+  msg_id INTEGER NOT NULL REFERENCES out_messages(id) ON DELETE CASCADE,
+  addr TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'queued', -- queued sent failed deferred deleted
+  detail TEXT NOT NULL DEFAULT '',      -- answer of the receiving server
+  at INTEGER NOT NULL,
+  PRIMARY KEY (msg_id, addr)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS mail_alerts (
+  id INTEGER PRIMARY KEY,
+  sender_key TEXT NOT NULL,
+  site_id INTEGER REFERENCES sites(id) ON DELETE CASCADE,
+  level TEXT NOT NULL,                  -- suspect | spam
+  points INTEGER NOT NULL,
+  reasons TEXT NOT NULL,                -- one per line
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  closed_at INTEGER NOT NULL DEFAULT 0,
+  closed_by TEXT NOT NULL DEFAULT ''    -- '' = closed by itself
+);
+CREATE INDEX IF NOT EXISTS mail_alerts_key ON mail_alerts(sender_key, closed_at);
 CREATE TABLE IF NOT EXISTS malware_scans (
   scan_id TEXT PRIMARY KEY,
   seen_at INTEGER NOT NULL

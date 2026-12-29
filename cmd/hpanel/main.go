@@ -339,6 +339,7 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 	if cfg.Mail.Dir != "" {
 		m.Mail, m.MailHost = mailDir(cfg), cfg.Hostname
 		m.OutQueue = &outmail.Queue{Bin: eximBin()}
+		m.EximLog = cfg.Shield.EximLog
 	}
 	hub := &notify.Hub{
 		Mailer:   &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, To: cfg.SMTP.To},
@@ -550,6 +551,8 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	}
 	// Sites over their mail limits or sending spam go into quarantine.
 	go m.QuarantineLoop(ctx, 30*time.Second)
+	// Journal of the mail sent from here, and who sends spam.
+	go m.MailLogLoop(ctx)
 	// Malware found by Linux Malware Detect: recorded and notified.
 	go m.MalwareLoop(ctx, time.Minute)
 	if m.Backups != nil {

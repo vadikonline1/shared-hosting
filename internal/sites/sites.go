@@ -121,6 +121,8 @@ type Manager struct {
 	// OutQueue reads and changes Exim's queue (mail held for quarantined
 	// sites); nil when the mail server isn't installed.
 	OutQueue *outmail.Queue
+	// EximLog is Exim's main log, the source of the mail journal ("" = off).
+	EximLog string
 
 	LocalDNS   *dnszone.Writer
 	OnDNSPorts func()

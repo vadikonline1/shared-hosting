@@ -1,0 +1,121 @@
+{{define "crumbs"}}<a href="/">hpanel</a><svg><use href="/static/icons.svg#chevron-right"/></svg>{{with .Data.Site}}<a href="/sites/{{.ID}}">{{.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg>{{end}}{{if .Data.Message}}<a href="{{.Data.Base}}">Jurnal e-mail</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Mesaj</span>{{else}}<span>Jurnal e-mail</span>{{end}}{{end}}
+
+{{define "mailStatus"}}{{if eq . "sent"}}<span class="badge on">livrat</span>{{else if eq . "failed"}}<span class="badge err">nelivrat</span>{{else if eq . "partial"}}<span class="badge warn">parțial</span>{{else if eq . "deferred"}}<span class="badge warn">se reîncearcă</span>{{else if eq . "held"}}<span class="badge err">reținut</span>{{else if eq . "deleted"}}<span class="badge">șters</span>{{else if eq . "limit"}}<span class="badge err">refuzat</span>{{else}}<span class="badge info">în coadă</span>{{end}}{{end}}
+
+{{define "mailScoreCell"}}{{with mailScore .}}{{if .Spam}}<span class="badge err">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{else}}<span class="mute">–</span>{{end}}{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+{{if $d.Message}}{{with $d.Message}}
+<div class="page-head">
+  <div><h1>{{if eq .Status "limit"}}Căsuță peste limita pe oră{{else if .Subject}}{{.Subject}}{{else}}(fără subiect){{end}}</h1><p>{{template "mailStatus" .Status}} {{time .At}} · trimis de <b>{{$d.Name}}</b></p></div>
+  <div class="actions"><a class="btn ghost" href="{{$d.Base}}"><svg><use href="/static/icons.svg#arrow-left"/></svg>Înapoi</a>
+  {{if and $.Admin (eq .Status "held")}}<a class="btn" href="/quarantine/msg/{{.EximID}}"><svg><use href="/static/icons.svg#search"/></svg>Vezi conținutul</a>{{end}}</div>
+</div>
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>Detalii</h2></div>
+  <dl class="kv">
+    <dt>Trimis de</dt><dd>{{if eq .Source "site"}}codul site-ului <b>{{$d.Name}}</b>{{else if eq .Source "mailbox"}}căsuța <b>{{$d.Name}}</b> (webmail sau program de e-mail){{else}}server, <code>{{$d.Name}}</code> (niciun site identificat){{end}}</dd>
+    <dt>From</dt><dd><code class="wrap">{{or .HFrom "–"}}</code></dd>
+    <dt>Expeditor tehnic</dt><dd><code class="wrap">{{or .Sender "–"}}</code></dd>
+    {{if .Script}}<dt>Script PHP</dt><dd><code class="wrap">{{.Script}}</code></dd>{{end}}
+    {{if .Cwd}}<dt>Pornit din</dt><dd><code class="wrap">{{.Cwd}}</code></dd>{{end}}
+    {{if ne .Status "limit"}}<dt>Scor spam</dt><dd>{{template "mailScoreCell" .Score}} <span class="mute small">de la 10 pare spam, de la 15 e reținut dacă îl trimite un site</span></dd>
+    <dt>Tip</dt><dd>{{if .Trans}}tranzacțional (expeditor permis){{else}}obișnuit{{end}}</dd>
+    <dt>Mărime</dt><dd>{{size .Size}}</dd>{{end}}
+    {{if .Hold}}<dt>{{if eq .Status "limit"}}Refuzat{{else}}Reținut{{end}}</dt><dd>{{holdReason .Hold}}</dd>{{end}}
+    <dt>ID Exim</dt><dd><code class="wrap">{{.EximID}}</code></dd>
+  </dl>
+</section>
+{{if ne .Status "limit"}}<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#users"/></svg>Destinatari ({{.NRcpt}})</h2><p>Răspunsul primit de la serverul fiecărui destinatar.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Adresă</th><th>Stare</th><th>Răspuns</th><th class="hide-sm">Când</th></tr></thead>
+    <tbody>{{range $d.Rcpts}}<tr><td class="wrap-any">{{.Addr}}</td><td>{{template "mailStatus" .State}}</td><td class="small wrap-any">{{or .Detail "–"}}</td><td class="mute nowrap hide-sm">{{time .At}}</td></tr>
+    {{else}}<tr><td colspan="4" class="empty">Niciun destinatar înregistrat.</td></tr>{{end}}</tbody>
+  </table></div>
+</section>{{end}}
+{{end}}{{else}}
+<div class="page-head">
+  <div><h1>Jurnal e-mail</h1><p>{{with $d.Site}}Ce s-a trimis de pe <b>{{.Domain}}</b>: codul site-ului și căsuțele lui.{{else}}Tot ce se expediază de pe server: site-uri, căsuțe și sistem. Se păstrează {{$d.Keep}} de zile, fără conținutul mesajelor.{{end}}</p></div>
+  <div class="actions"><a class="btn ghost" href="{{$d.CSV}}"><svg><use href="/static/icons.svg#download"/></svg>Descarcă CSV</a></div>
+</div>
+{{if not $d.On}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Serverul de e-mail nu e instalat, deci jurnalul nu se completează.</div></div>{{end}}
+
+{{range $d.Alerts}}
+<section class="card danger-zone">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#alert"/></svg><a href="/maillog?key={{.Key}}">{{.Name}}</a> {{if eq .Level "spam"}}<span class="badge err">trimite spam</span>{{else}}<span class="badge warn">suspect</span>{{end}}</h2>
+    <p>Din {{time .CreatedAt}} · {{.Points}} puncte (suspect de la 3, spam de la 8)</p></div></div>
+  <ul>{{range .Reasons}}<li>{{.}}</li>{{end}}</ul>
+  <div class="card-foot row wrap">
+    <a class="btn sm" href="/maillog?key={{.Key}}"><svg><use href="/static/icons.svg#search"/></svg>Vezi mesajele</a>
+    {{if .Box}}{{if .SiteID}}<a class="btn ghost sm" href="/sites/{{.SiteID}}#mail"><svg><use href="/static/icons.svg#key"/></svg>Schimbă parola căsuței</a>{{end}}
+    {{else if index $d.Quarantined .SiteID}}<a class="btn ghost sm" href="/quarantine"><svg><use href="/static/icons.svg#shield"/></svg>Site oprit, în carantină</a>
+    {{else if .SiteID}}<form method="post" action="/quarantine/add" class="inline" data-confirm="Pui {{.Name}} în carantină? Site-ul va fi oprit."><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="site" value="{{.SiteID}}"><input type="hidden" name="note" value="spam văzut în jurnalul de e-mail"><button class="danger-ghost sm"><svg><use href="/static/icons.svg#stop"/></svg>Pune site-ul în carantină</button></form>{{end}}
+    {{if or .Box (not (index $d.Quarantined .SiteID))}}<form method="post" action="/maillog/alerts/{{.ID}}/close" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#check"/></svg>Am verificat, e în regulă</button></form>{{end}}
+  </div>
+</section>
+{{end}}
+
+<div class="stats">
+  <div class="stat"><span class="stat-icon"><svg class="i"><use href="/static/icons.svg#mail"/></svg></span><div><div class="stat-label">Mesaje</div><div class="stat-value">{{$d.Totals.Messages}}</div><div class="stat-meta">către {{$d.Totals.Rcpts}} destinatari</div></div></div>
+  <div class="stat"><span class="stat-icon green"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg></span><div><div class="stat-label">Livrate</div><div class="stat-value">{{$d.Totals.Sent}}</div><div class="stat-meta">destinatari</div></div></div>
+  <div class="stat"><span class="stat-icon{{if $d.Totals.Failed}} red{{end}}"><svg class="i"><use href="/static/icons.svg#x"/></svg></span><div><div class="stat-label">Nelivrate</div><div class="stat-value">{{$d.Totals.Failed}}</div><div class="stat-meta">destinatari</div></div></div>
+  <div class="stat"><span class="stat-icon amber"><svg class="i"><use href="/static/icons.svg#shield"/></svg></span><div><div class="stat-label">Reținute</div><div class="stat-value">{{$d.Totals.Held}}</div><div class="stat-meta">{{if $d.Totals.Refused}}{{$d.Totals.Refused}} refuzați peste limită{{else}}mesaje{{end}}</div></div></div>
+</div>
+
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#search"/></svg>Mesaje{{with $d.KeyName}} trimise de {{.}}{{end}}</h2></div>
+  <form method="get" action="{{$d.Base}}" class="row wrap">
+    {{with $d.F.Key}}<input type="hidden" name="key" value="{{.}}">{{end}}
+    <label class="field grow">Caută<input name="q" type="search" value="{{$d.F.Search}}" placeholder="adresă, subiect sau script"></label>
+    <label class="field">Stare<select name="status">{{range $d.Statuses}}<option value="{{.Value}}" {{if eq .Value $d.F.Status}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <label class="field">Perioadă<select name="period">{{range $d.Periods}}<option value="{{.Value}}" {{if eq .Value $d.Period}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <button>Filtrează</button>
+    {{if $d.Filtered}}<a class="btn ghost" href="{{$d.Base}}">Toate</a>{{end}}
+  </form>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Când</th><th>De la / către</th><th>Subiect</th><th>Stare</th><th class="hide-sm">Scor spam</th><th></th></tr></thead>
+    <tbody>{{range $d.List}}<tr>
+      <td class="mute nowrap">{{time .At}}</td>
+      <td class="wrap-any"><span class="cell-main">{{or .HFrom .Sender "–"}}</span><div class="mute small">{{if eq .Status "limit"}}{{.NRcpt}} destinatari refuzați{{else}}→ {{.FirstRcpt}}{{if gt .NRcpt 1}} (din {{.NRcpt}}){{end}}{{end}}{{if and (not $d.Site) (eq .Source "site")}} · site {{.Domain}}{{else if eq .Source "mailbox"}} · căsuță{{else if eq .Source "local"}} · server{{end}}</div></td>
+      <td class="wrap-any">{{if .Subject}}{{.Subject}}{{else if eq .Status "limit"}}<span class="mute">limita pe oră a căsuței</span>{{else}}<span class="mute">(fără subiect)</span>{{end}}{{if .Script}}<div class="mute small">{{.Script}}</div>{{end}}</td>
+      <td>{{template "mailStatus" .Status}}</td>
+      <td class="hide-sm">{{template "mailScoreCell" .Score}}</td>
+      <td class="actions"><a class="btn ghost sm" href="{{$d.Base}}/{{.ID}}">Detalii</a></td></tr>
+    {{else}}<tr><td colspan="6" class="empty">{{if $d.Filtered}}Niciun mesaj nu se potrivește.{{else}}Niciun e-mail trimis în perioada aleasă.{{end}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{if or $d.Prev $d.Next}}<div class="card-foot row">{{with $d.Prev}}<a class="btn ghost sm" href="{{.}}">Mai noi</a>{{end}}<span class="mute small">Pagina {{$d.Page}}</span>{{with $d.Next}}<a class="btn ghost sm" href="{{.}}">Mai vechi</a>{{end}}</div>{{end}}
+</section>
+
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Cine trimite cel mai mult</h2><p>Primii 10, pentru filtrele de mai sus.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Expeditor</th><th>Mesaje</th><th>Destinatari</th><th>Livrate</th><th>Nelivrate</th><th class="hide-sm">Reținute</th><th class="hide-sm">Scor maxim</th></tr></thead>
+    <tbody>{{range $d.Senders}}<tr><td class="wrap-any"><a href="{{$d.Base}}?key={{.Key}}&amp;period={{$d.Period}}">{{.Name}}</a>{{if .Refused}} <span class="badge err">peste limită</span>{{end}}</td><td>{{.Messages}}</td><td>{{.Rcpts}}</td><td>{{.Sent}}</td><td>{{.Failed}}</td><td class="hide-sm">{{.Held}}</td><td class="hide-sm">{{template "mailScoreCell" .MaxScore}}</td></tr>
+    {{else}}<tr><td colspan="7" class="empty">Nimeni, deocamdată.</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+
+{{if not $d.Site}}<div class="grid grid-side">
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Alerte închise</h2><p>Ultimele 20, din 90 de zile.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Expeditor</th><th>Motive</th><th>Închisă</th></tr></thead>
+    <tbody>{{range $d.History}}<tr><td class="wrap-any">{{.Name}}</td><td class="small wrap-any">{{range .Reasons}}<div>{{.}}</div>{{end}}</td><td class="small"><span class="nowrap">{{time .ClosedAt}}</span> {{if .ClosedBy}}de {{.ClosedBy}}{{else}}automat, s-a liniștit{{end}}</td></tr>
+    {{else}}<tr><td colspan="3" class="empty">Nicio alertă până acum.</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Setări</h2></div>
+  <form method="post" action="/maillog/settings" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="field">Jurnalul se păstrează<select name="days">{{range $d.Days}}<option value="{{.}}" {{if eq . $d.Keep}}selected{{end}}>{{.}} de zile</option>{{end}}</select></label>
+    <label class="check"><input type="checkbox" name="auto" value="1" {{if $d.Auto}}checked{{end}}> pune automat în carantină site-ul care trimite spam</label>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>În fiecare minut se analizează ultimele 24 de ore ale fiecărui expeditor: conținut de spam, refuzuri ca spam, adrese inexistente, același subiect către multe adrese, volum neobișnuit, expeditor din alt domeniu. Volumul singur dă doar alertă, nu carantină. Limitele sunt în <a href="/quarantine">Carantină e-mail</a>.</span></p>
+    <div class="form-actions"><button class="sm">Salvează</button></div>
+  </form>
+</section>
+</div>{{end}}
+{{end}}
+{{end}}

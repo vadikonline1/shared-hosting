@@ -497,7 +497,8 @@
   {{with .Data.Out}}
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>E-mailuri trimise de site</h2>
-      <p>Limite pentru ce trimite codul site-ului (formulare, PHP <code>mail()</code>, cron, SMTP local). Peste limită sau cu spam, site-ul intră în carantină.</p></div></div>
+      <p>Limite pentru ce trimite codul site-ului (formulare, PHP <code>mail()</code>, cron, SMTP local). Peste limită sau cu spam, site-ul intră în carantină.</p></div>
+      <a class="btn ghost sm" href="/sites/{{$s.ID}}/maillog"><svg><use href="/static/icons.svg#mail"/></svg>Jurnal e-mail</a></div>
     <dl class="kv">
       <dt>Pe oră / pe zi</dt><dd>{{if .Limits.PerHour}}{{.Limits.PerHour}}{{else}}nelimitat{{end}} / {{if .Limits.PerDay}}{{.Limits.PerDay}}{{else}}nelimitat{{end}} destinatari</dd>
       <dt>Într-un mesaj</dt><dd>{{if .Limits.MaxRcpt}}cel mult {{.Limits.MaxRcpt}} destinatari{{else}}nelimitat{{end}}</dd>

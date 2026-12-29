@@ -1,0 +1,51 @@
+2026-12-29 19:10:21 1xicaT-000000007hJ-0Fh8 hpanel-out site=shop n=1 score=6.6 action=add_header class= hold= hfrom=contact@shop.ro script=0:form.php cwd=/home/hp_shop/public_html
+2026-12-29 19:10:21 1xicaT-000000007hJ-0Fh8 <= hp_shop@panel.host.ro U=hp_shop P=local S=459 T="Ofert\304\203 nou\304\203 \"azi\" T=x" for a@ex.com
+2026-12-29 19:10:21 1xicaT-000000007hJ-0Fh8 => a@ex.com F=<hp_shop@panel.host.ro> R=dnslookup T=remote_smtp H=127.0.0.1 [127.0.0.1] C="250 2.0.0 queued as ABC"
+2026-12-29 19:10:21 1xicaT-000000007hJ-0Fh8 Completed
+2026-12-29 19:10:21 1xicaT-000000007hM-0dtx hpanel-out site=shop n=1 score=6.6 action=add_header class= hold= hfrom=contact@shop.ro script=0:form.php cwd=/home/hp_shop/public_html
+2026-12-29 19:10:21 1xicaT-000000007hM-0dtx <= hp_shop@panel.host.ro U=hp_shop P=local S=465 T="Ofert\304\203 nou\304\203 \"azi\" T=x" for bad1@ex.com
+2026-12-29 19:10:21 1xicaT-000000007hM-0dtx ** bad1@ex.com F=<hp_shop@panel.host.ro> R=dnslookup T=remote_smtp H=127.0.0.1 [127.0.0.1]: SMTP error from remote mail server after RCPT TO:<bad1@ex.com>: 550 5.1.1 User unknown
+2026-12-29 19:10:21 1xicaT-000000007hS-0owI hpanel-out site=shop n=1 score=6.6 action=add_header class= hold= hfrom=contact@shop.ro script=0:form.php cwd=/home/hp_shop/public_html
+2026-12-29 19:10:21 1xicaT-000000007hS-0owI <= hp_shop@panel.host.ro U=hp_shop P=local S=467 T="Ofert\304\203 nou\304\203 \"azi\" T=x" for block@ex.com
+2026-12-29 19:10:21 1xicaT-000000007hW-0sgZ hpanel-out site= n=1 score= action= class= hold= hfrom=mailer-daemon@panel.host.ro script= cwd=/var/spool/exim4
+2026-12-29 19:10:21 1xicaT-000000007hW-0sgZ <= <> R=1xicaT-000000007hM-0dtx U=Debian-exim P=local S=1889 T="Mail delivery failed: returning message to sender" for hp_shop@panel.host.ro
+2026-12-29 19:10:21 1xicaT-000000007hM-0dtx Completed
+2026-12-29 19:10:21 1xicaT-000000007hS-0owI ** block@ex.com F=<hp_shop@panel.host.ro> R=dnslookup T=remote_smtp H=127.0.0.1 [127.0.0.1]: SMTP error from remote mail server after RCPT TO:<block@ex.com>: 550 5.7.1 Message rejected as spam, IP listed in blocklist
+2026-12-29 19:10:21 1xicaT-000000007hZ-0uA3 hpanel-out site=shop n=1 score=6.6 action=add_header class= hold= hfrom=contact@shop.ro script=0:form.php cwd=/home/hp_shop/public_html
+2026-12-29 19:10:21 1xicaT-000000007hZ-0uA3 <= hp_shop@panel.host.ro U=hp_shop P=local S=465 T="Ofert\304\203 nou\304\203 \"azi\" T=x" for slow@ex.com
+2026-12-29 19:10:21 1xicaT-000000007hW-0sgZ => admin@example.com <hp_shop@panel.host.ro> F=<> R=dnslookup T=remote_smtp H=127.0.0.1 [127.0.0.1] C="250 2.0.0 queued as ABC"
+2026-12-29 19:10:21 1xicaT-000000007hW-0sgZ Completed
+2026-12-29 19:10:21 1xicaT-000000007hg-0yKH <= <> R=1xicaT-000000007hS-0owI U=Debian-exim P=local S=1967 T="Mail delivery failed: returning message to sender" for hp_shop@panel.host.ro
+2026-12-29 19:10:21 1xicaT-000000007hS-0owI Completed
+2026-12-29 19:10:21 1xicaT-000000007hZ-0uA3 == slow@ex.com R=dnslookup T=remote_smtp defer (-44) H=127.0.0.1 [127.0.0.1]: SMTP error from remote mail server after RCPT TO:<slow@ex.com>: 451 4.7.1 Try later
+2026-12-29 19:10:21 1xicaT-000000007hu-1fe5 hpanel-out site=shop n=1 score=0.5 action=no_action class=trans hold= hfrom=facturi@shop.ro script= cwd=
+2026-12-29 19:10:21 1xicaT-000000007hu-1fe5 <= facturi@shop.ro H=(vm) [127.0.0.1]:35386 P=esmtp S=465 id=20261229191021.029629@vm T="Factura 12" for c@ex.com
+2026-12-29 19:10:21 1xicaT-000000007hu-1fe5 => c@ex.com F=<facturi@shop.ro> R=dnslookup T=remote_smtp H=127.0.0.1 [127.0.0.1] C="250 2.0.0 queued as ABC"
+2026-12-29 19:10:21 1xicaT-000000007hu-1fe5 Completed
+2026-12-29 19:10:22 1xicaU-000000007i6-0c8u hpanel-out site=shop n=1 score=15.0 action=reject class= hold=spam_scor_15.0 hfrom=contact@shop.ro script= cwd=
+2026-12-29 19:10:22 1xicaU-000000007i6-0c8u <= contact@shop.ro H=(vm) [127.0.0.1]:35408 P=esmtp S=506 id=20261229191022.029641@vm T="gtube" for c@ex.com
+2026-12-29 19:10:22 1xicaU-000000007i6-0c8u frozen by ACL
+2026-12-29 19:10:22 1xicaU-000000007i6-0c8u Message is frozen
+2026-12-29 19:11:16 1xicaT-000000007hZ-0uA3 == slow@ex.com routing defer (-52): retry time not reached
+2026-12-29 19:11:16 1xicaU-000000007i6-0c8u Message is frozen
+2026-12-29 19:12:16 1xicaT-000000007hZ-0uA3 == slow@ex.com routing defer (-52): retry time not reached
+2026-12-29 19:12:16 1xicaU-000000007i6-0c8u Message is frozen
+2026-12-29 19:13:16 1xicaT-000000007hZ-0uA3 == slow@ex.com routing defer (-52): retry time not reached
+2026-12-29 19:13:16 1xicaU-000000007i6-0c8u Message is frozen
+2026-12-29 19:14:16 1xicaT-000000007hZ-0uA3 == slow@ex.com routing defer (-52): retry time not reached
+2026-12-29 19:14:16 1xicaU-000000007i6-0c8u Message is frozen
+2026-12-29 19:15:16 1xicaT-000000007hZ-0uA3 == slow@ex.com routing defer (-52): retry time not reached
+2026-12-29 19:15:16 1xicaU-000000007i6-0c8u Message is frozen
+2026-12-29 19:16:16 1xicaT-000000007hZ-0uA3 == slow@ex.com routing defer (-52): retry time not reached
+2026-12-29 19:16:16 1xicaU-000000007i6-0c8u Message is frozen
+2026-12-29 19:11:00 1xicaV-000000007a1-0Aa1 hpanel-out site= n=2 score=1.2 action=no_action class= hold= hfrom=ana@shop.ro script= cwd=
+2026-12-29 19:11:00 1xicaV-000000007a1-0Aa1 <= ana@shop.ro H=(pc) [198.51.100.7]:4000 P=esmtpsa X=TLS1.3:ECDHE_X25519__RSA_PSS_RSAE_SHA256__AES_256_GCM:256 CV=no A=dovecot_plain:ana@shop.ro S=900 id=a T="x" for evil@x@pc T="Salut \"tu\" for me" for x@ex.com Y@ex.com
+2026-12-29 19:11:01 1xicaV-000000007a1-0Aa1 -> y@ex.com F=<ana@shop.ro> R=dnslookup T=remote_smtp H=mx [192.0.2.1] C="250 ok"
+2026-12-29 19:11:01 1xicaV-000000007a1-0Aa1 ** nimeni@shop.ro <x@ex.com> F=<ana@shop.ro>: Unrouteable address
+2026-12-29 19:11:02 1xicaV-000000007a1-0Aa1 Completed
+2026-12-29 19:11:03 1xicaW-000000007a2-0Aa2 <= spammer@far.example H=mx.far.example [203.0.113.9]:4000 P=esmtp S=900 T="incoming" for ana@shop.ro
+2026-12-29 19:11:03 1xicaW-000000007a2-0Aa2 => ana <ana@shop.ro> F=<spammer@far.example> R=hp_mailboxes T=dovecot_lmtp C="250 2.0.0 Saved"
+2026-12-29 19:11:04 H=(pc) [198.51.100.7]:4000 X=TLS1.3:X:256 CV=no A=dovecot_plain:ana@shop.ro F=<ana@shop.ro> rejected RCPT <z@ex.com>: hpanel-limit
+2026-12-29 19:11:05 H=(pc) [198.51.100.7]:4000 X=TLS1.3:X:256 CV=no A=dovecot_plain:ana@shop.ro F=<ana@shop.ro> rejected RCPT <w@ex.com>: hpanel-limit
+2026-12-29 19:12:00 1xicaU-000000007i6-0c8u removed by hpanel
+2026-12-29 19:12:00 1xicaU-000000007i6-0c8u Completed

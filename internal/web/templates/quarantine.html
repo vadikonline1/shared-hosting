@@ -33,6 +33,7 @@
     <div><p class="section-title">Ce s-a întâmplat</p><pre class="log">{{.Details}}</pre></div>
     <div><p class="section-title">Verificarea fișierelor</p><pre class="log">{{if .Scan}}{{.Scan}}{{else}}Se verifică… reîncarcă pagina în câteva momente.{{end}}</pre></div>
   </div>
+  <p class="small"><a href="/maillog?key=site:{{.SiteID}}">Tot ce a trimis site-ul, în jurnalul de e-mail</a></p>
   <p class="section-title q-held">E-mailuri reținute ({{len .Held}})</p>
   {{template "heldList" .Held}}
   <div class="card-foot">
