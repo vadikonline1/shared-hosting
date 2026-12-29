@@ -1102,6 +1102,11 @@ systemctl stop lsws 2>/dev/null || true
 for _ in $(seq 1 10); do pgrep -x litespeed >/dev/null || break; sleep 1; done
 pkill -x litespeed 2>/dev/null && sleep 1 || true
 pkill -KILL -x litespeed 2>/dev/null || true
+# PHP processes outlive the web server. The ones started by earlier versions of
+# the panel never stopped by themselves, not even when no site used them any more.
+for p in $(pgrep -x lsphp || true); do
+  if grep -qz '^LSAPI_AVOID_FORK=' "/proc/$p/environ" 2>/dev/null; then kill "$p" 2>/dev/null || true; fi
+done
 rm -rf /tmp/lshttpd   # recreated by OLS for the new worker user
 systemctl enable lsws 2>/dev/null || systemctl enable lshttpd   # lsws is an alias, which some systemd versions refuse
 systemctl restart lsws

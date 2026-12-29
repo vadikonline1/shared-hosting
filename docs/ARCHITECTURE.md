@@ -176,7 +176,7 @@ PHP rulează doar în site-urile PHP și CMS. În celelalte tipuri (HTML static,
 
 ### Memoria PHP
 
-Un site fără vizite nu ține PHP în memorie: procesele lsphp se opresc după 60 de secunde fără cereri, iar cel care le pornește după alte 240 (`LSAPI_MAX_IDLE`, `LSAPI_PGRP_MAX_IDLE`). Înainte, `LSAPI_AVOID_FORK` le păstra pe toate pentru totdeauna: 20 de site-uri vizitate o dată ocupau 300-320 MB, acum 0. Prima cerere după o pauză durează cu circa 30 ms mai mult.
+Un site fără vizite nu ține PHP în memorie: procesele lsphp se opresc după 60 de secunde fără cereri, iar cel care le pornește după alte 240 (`LSAPI_MAX_IDLE`, `LSAPI_PGRP_MAX_IDLE`). Înainte, `LSAPI_AVOID_FORK` le păstra pe toate pentru totdeauna: 20 de site-uri vizitate o dată ocupau 300-320 MB, acum 0. Prima cerere după o pauză durează cu circa 30 ms mai mult. La actualizare, instalatorul închide procesele rămase de la versiunile vechi.
 
 ## OpenLiteSpeed sau NGINX
 
@@ -626,6 +626,7 @@ Diferența arată unde se rupe: DNS → Cloudflare → legătura Cloudflare–se
 - instalatorul complet și actualizările de securitate reale, în containere systemd cu Ubuntu 24.04, Rocky 9 și Rocky 10 (fără SELinux): pachete vechi aduse la zi, OpenLiteSpeed 1.9.1 → 1.9.6 pe Rocky, revenirea la versiunea veche pe Ubuntu cu o versiune stricată intenționat, panelul și un site PHP funcționale după aceea
 
 - extensii PHP și php.ini per site, cu instalatorul complet pe Rocky 10 (instalare nouă) și Ubuntu 24.04 (actualizare din versiunea dinainte), PHP 8.6: două site-uri cu extensii și limite diferite în același timp, valorile implicite, cron, terminal, revenirea la implicite; fiecare din cele 53 (Rocky) și 22 (Ubuntu) de extensii lsphp 8.5 pornită separat. **Neverificat:** SELinux;
+- cache de pagini, cu OpenLiteSpeed 1.9.6 și WordPress reale: 37 de verificări în WordPress (autentificat, articole, comentarii, teme, meniuri, telefon) și 43 de cazuri PHP (sesiuni, cookie-uri, antete, erori, pagini trimise pe bucăți), HTTP și HTTPS, subdomenii, pornit și oprit de 6 ori sub 6.500 de cereri fără erori; cu instalatorul complet pe Rocky 10 (instalare nouă și actualizare) și Ubuntu 24.04 (actualizare din versiunea dinainte). **Neverificat:** SELinux, HTTP/3;
 - health check, cu OpenLiteSpeed real și un Cloudflare simulat: site bun, eroare 500, eroarea 522, revenire, e-mailurile, plus ruta prin routere în namespace-uri de rețea, fără privilegii. **Neverificat:** Cloudflare real;
 
 **Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea pe un server Rocky cu SELinux activ, repornirea reală a serverului din panel, Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).
