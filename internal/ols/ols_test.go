@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vadikonline1/shared-hosting/internal/pagecache"
 )
 
 func newRenderer(t *testing.T) *Renderer {
@@ -334,6 +336,35 @@ func TestPHPKeepsNoIdleConnections(t *testing.T) {
 		if f := strings.Fields(block); !strings.Contains(strings.Join(f, " "), "persistConn 0") {
 			t.Errorf("%s keeps idle connections to PHP", name)
 		}
+		// Nor memory: LSAPI_AVOID_FORK kept every process for good.
+		if !strings.Contains(block, "LSAPI_PGRP_MAX_IDLE=240") || strings.Contains(block, "LSAPI_AVOID_FORK") {
+			t.Errorf("%s: PHP never stops", name)
+		}
+	}
+}
+
+// OLS creates the page cache's directory as root, so only plain paths pass.
+func TestPageCacheStore(t *testing.T) {
+	r := newRenderer(t)
+	s := Site{Domain: "a.ro", Slug: "a_ro", Kind: "php"}
+	for store, ok := range map[string]bool{"/var/cache/hpanel-pages/a_ro": true, "/var/cache/../../etc/x": false, "/var/cache/x\n  enableCache 1": false, "cache/a": false, "$SERVER_ROOT/x": false} {
+		s.Cache = Cache{Store: store}
+		if err := r.RenderAll([]Site{s}); (err == nil) != ok {
+			t.Errorf("%q: %v", store, err)
+		}
+	}
+	if v := read(t, filepath.Join(r.ConfDir, "vhosts", "site_a_ro.conf")); strings.Count(v, "storagePath") != 1 || strings.Contains(v, "hpanel_cache") {
+		t.Fatalf("cache off:\n%s", v)
+	}
+	s.Cache = Cache{Store: "/var/cache/hpanel-pages/a_ro", Rules: pagecache.Config{On: true, TTL: 300, Exclude: []string{"/a.b(c)$1"}}.Rules(), Prepend: "/srv/p/web/cache.php"}
+	if err := r.RenderAll([]Site{s, {Domain: "b.ro", Slug: "b_ro", Kind: "static", Cache: s.Cache}}); err != nil {
+		t.Fatal(err)
+	}
+	if v := read(t, filepath.Join(r.ConfDir, "vhosts", "site_a_ro.conf")); !strings.Contains(v, "^/+a.b.c..1(/|$)") || strings.Index(v, "HP_CACHE:1") > strings.Index(v, "END_rules\n}") {
+		t.Fatalf("cache on:\n%s", v)
+	}
+	if v := read(t, filepath.Join(r.ConfDir, "vhosts", "site_b_ro.conf")); strings.Contains(v, "module cache") {
+		t.Fatal("static site keeps pages")
 	}
 }
 

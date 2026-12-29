@@ -84,6 +84,42 @@
   </div>{{end}}
   {{template "phpCards" .}}
 </section>
+
+<section id="speed" data-tab>{{with .Data.Cache}}
+  {{if not .Ready}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Cache-ul de pagini pornește după următoarea actualizare a panelului pe acest server.</div></div>{{else}}
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#zap"/></svg>Cache de pagini</h2>
+      <p>Serverul web păstrează paginile gata făcute și le trimite direct, fără PHP și fără baza de date. Site-ul răspunde mult mai repede și ține mai mulți vizitatori.</p></div>
+      {{if .On}}<span class="badge on">pornit</span>{{else}}<span class="badge">oprit</span>{{end}}</div>
+    {{if and .WordPress (not .On)}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Site-ul e WordPress: cache-ul se golește singur la fiecare articol, comentariu, meniu sau setare schimbată. E recomandat să fie pornit.</div></div>{{end}}
+    <form method="post" action="/sites/{{$s.ID}}/cache" class="stack">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label class="check"><input type="checkbox" name="on" value="1" {{if .On}}checked{{end}}> Păstrează paginile în cache</label>
+      <div class="form-grid">
+        <label class="field">Cât se păstrează o pagină<select name="ttl">{{$ttl := .TTL}}{{range $.Data.CacheTTLs}}<option value="{{.}}" {{if eq . $ttl}}selected{{end}}>{{ttl .}}</option>{{end}}</select>
+          <span class="hint">{{if .WordPress}}O modificare făcută în WordPress se vede imediat, oricât ar fi durata.{{else}}Cache-ul se golește și când cineva autentificat trimite un formular pe site. Ce se schimbă altfel apare după acest timp.{{end}}</span></label>
+      </div>
+      <div class="form-grid">
+        <label class="field">Pagini care nu se păstrează<textarea name="exclude" class="code" rows="3" spellcheck="false" placeholder="/cos&#10;/contul-meu">{{lines .Exclude}}</textarea>
+          <span class="hint">Câte o adresă pe linie, cu tot ce e sub ea.</span></label>
+        <label class="field">Cookie-uri fără importanță<textarea name="cookies" class="code" rows="3" spellcheck="false" placeholder="nume&#10;prefix_*">{{lines .Cookies}}</textarea>
+          <span class="hint">Un vizitator cu un cookie necunoscut primește mereu pagina făcută de PHP. Cele de statistică și de acord pentru cookie-uri sunt deja știute.</span></label>
+      </div>
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#shield-check"/></svg><span>Cine e autentificat, are coș sau trimite un formular nu primește niciodată o pagină din cache, iar paginile care pornesc o sesiune sau trimit cookie-uri nu se păstrează.</span></p>
+      <div class="form-actions"><button>Salvează</button></div>
+    </form>
+  </div>
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Verificare</h2>
+      <p>{{if .On}}{{if eq .Usage.Pages 1}}O pagină păstrată{{else}}{{.Usage.Pages}} pagini păstrate{{end}} acum, {{size .Usage.Bytes}}.{{else}}Cât durează o pagină a site-ului, măsurat pe acest server.{{end}}</p></div>
+      {{if .On}}<form method="post" action="/sites/{{$s.ID}}/cache/purge" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#trash"/></svg>Golește cache-ul</button></form>{{end}}</div>
+    <form method="post" action="/sites/{{$s.ID}}/cache/measure" class="row">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input name="path" value="/" class="mono grow" aria-label="Pagina de măsurat">
+      <button class="ghost"><svg><use href="/static/icons.svg#zap"/></svg>Măsoară viteza</button>
+    </form>
+  </div>{{end}}{{end}}
+</section>
 {{end}}
 
 <section id="domains" data-tab>

@@ -18,6 +18,7 @@ var (
 	heredocStart = regexp.MustCompile(`^[A-Za-z_]+\s+<<<([A-Za-z_]+)$`)
 	blockHeader  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\s+[^\s{}]+)?\s*\{$`)
 	directive    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\s+[^{}]*)?$`)
+	cacheStoreRe = regexp.MustCompile(`^(/[A-Za-z0-9_.-]*[A-Za-z0-9_-])+$`)
 	siteUserRe   = regexp.MustCompile(`^hp_[a-z0-9_]{1,29}$`)
 	aclRe        = regexp.MustCompile(`^(ALL|[0-9a-fA-F:.]+(/[0-9]{1,3})?T?)$`)
 	hostRe       = regexp.MustCompile(`^(\*|(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$`)
@@ -28,7 +29,7 @@ var (
 var (
 	mainBlocks  = map[string]bool{"virtualhost": true, "listener": true, "extprocessor": true, "accessControl": true}
 	vhostBlocks = map[string]bool{"extprocessor": true, "context": true, "websocket": true, "index": true,
-		"scripthandler": true, "phpIniOverride": true, "rewrite": true, "vhssl": true, "errorlog": true, "accesslog": true}
+		"scripthandler": true, "phpIniOverride": true, "rewrite": true, "vhssl": true, "errorlog": true, "accesslog": true, "module": true}
 )
 
 func checkKinds(name string, p *parsed, allowed map[string]bool) error {
@@ -217,6 +218,14 @@ func Validate(mainConf string, vhosts map[string]string, vhostDir string) error 
 					// A site's PHP runs only as that site's own user.
 					if !siteUserRe.MatchString(v) {
 						return fmt.Errorf("%s: %s nepermis %q", name, k, v)
+					}
+				case kind == "module" && k == "enableCache" && v != "0":
+					// It keeps pages marked no-store or private too.
+					return fmt.Errorf("%s: enableCache nepermis", name)
+				case kind == "module" && k == "storagePath":
+					// OLS creates it as root.
+					if !cacheStoreRe.MatchString(v) {
+						return fmt.Errorf("%s: storagePath nepermis %q", name, v)
 					}
 				case kind == "vhssl" && (k == "certFile" || k == "keyFile"):
 					if _, err := os.Stat(v); err != nil {

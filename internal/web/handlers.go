@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/cms"
+	"github.com/vadikonline1/shared-hosting/internal/pagecache"
 	"io"
 	"net"
 	"net/http"
@@ -218,6 +219,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	}
 	if site.Kind == "php" {
 		data["PHPView"], data["PHPAction"] = s.Sites.PHPSiteView(site), fmt.Sprintf("/sites/%d/php", site.ID)
+		data["Cache"], data["CacheTTLs"] = s.Sites.PageCacheView(site), pagecache.TTLs
 	}
 	data["Cert"] = s.Sites.SiteCert(site)
 	data["SSLAuto"] = s.Sites.SSLAuto()
@@ -327,7 +329,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		"TGOn": st(SettingTGToken) != "" && st(SettingTGChat) != "", "TGToken": mask(st(SettingTGToken)), "TGChat": st(SettingTGChat), "TGTopic": st(SettingTGTopic),
 		"Daily": st(SettingNotifyDaily) != "off",
 		"SSLCA": s.Sites.SSLOrder(), "SSLEmail": s.Sites.SSLEmail(), "SSLAuto": s.Sites.SSLAuto(), "Certs": s.Sites.Certs(),
-		"PHPView": s.Sites.PHPDefaultsView(), "PHPAction": "/settings/php", "PHP": s.PHP,
+		"PHPView": s.Sites.PHPDefaultsView(), "PHPAction": "/settings/php", "CacheReady": s.Sites.PageCacheReady(), "CacheWP": s.Store.Setting(sites.SettingPageCacheWP) != "off", "PHP": s.PHP,
 		"DNSOn": s.Sites.LocalDNSOn(), "Nameservers": strings.Join(s.Sites.Nameservers(), ", "),
 	}, "", "")
 }

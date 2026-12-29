@@ -212,6 +212,7 @@ DATA_DIR=/var/lib/hpanel
 APPS_HOME=/var/lib/hpapps
 SITES_ROOT=/home/hpsites
 SRV_DIR=/srv/hpanel
+PAGE_CACHE_DIR=/var/cache/hpanel-pages   # pages kept by OLS for each PHP site: root's, OLS makes a directory per site
 PHP_INI_DIR=/srv/hpanel-php   # extensions and php.ini of each site: written by the panel, read by the site users
 LSWS=/usr/local/lsws
 # The panel's OLS config and certificates live outside $LSWS/conf: OLS
@@ -491,6 +492,7 @@ install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SITES_ROOT"
 install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SRV_DIR" "$SRV_DIR/acme" "$SRV_DIR/acme/.well-known" "$SRV_DIR/acme/.well-known/acme-challenge"
 install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SRV_DIR/cron"
 install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0755 "$PHP_INI_DIR"
+install -d -o root -g root -m 0755 "$PAGE_CACHE_DIR"
 install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 /var/backups/hpanel
 install -d -o root -g root -m 0755 "$BIN_DIR"
 install -d -o root -g "$PANEL_USER" -m 0750 /var/lib/hpanel-state   # root-written status, read by the panel
@@ -826,6 +828,7 @@ cat > "$ETC/config.json" <<JSON
     "conf_dir": "$OLS_CONF",
     "reload_trigger": "$DATA_DIR/run/ols-reload",
     "challenge_dir": "$SRV_DIR/acme/.well-known/acme-challenge",
+    "page_cache_dir": "$PAGE_CACHE_DIR",
     "ssl_dir": "$SSL_DIR",
     "default_cert": "$SSL_DIR/default.crt",
     "default_key": "$SSL_DIR/default.key"
