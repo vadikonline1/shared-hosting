@@ -22,6 +22,9 @@ type Site struct {
 	PHPVersion string
 	// DisableFunctions is PHP's disable_functions for the site ("" = none).
 	DisableFunctions string
+	// PHPExt is what the site changed from the default extensions
+	// ("+apcu,-redis"), PHPIni its own php.ini lines (internal/phpext).
+	PHPExt, PHPIni string
 	// Wildcard: the site also answers on *.<domain>, with a wildcard
 	// certificate (DNS-01 through Cloudflare).
 	Wildcard bool
@@ -451,6 +454,8 @@ func migrate(db *sql.DB) error {
 		"cf_zone":           "TEXT NOT NULL DEFAULT ''",
 		"cf_proxied":        "INTEGER NOT NULL DEFAULT 0",
 		"disable_functions": "TEXT NOT NULL DEFAULT ''",
+		"php_ext":           "TEXT NOT NULL DEFAULT ''",
+		"php_ini":           "TEXT NOT NULL DEFAULT ''",
 		"wildcard":          "INTEGER NOT NULL DEFAULT 0",
 		"suspended":         "INTEGER NOT NULL DEFAULT 0",
 		"restart_gen":       "INTEGER NOT NULL DEFAULT 0",
@@ -600,7 +605,7 @@ func (s *Store) DeleteSession(tokenHash string) error {
 
 // --- sites ---
 
-const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service, secrets_manual, domain_dir`
+const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service, secrets_manual, domain_dir, php_ext, php_ini`
 
 type scanner interface{ Scan(...any) error }
 
@@ -608,7 +613,7 @@ func scanSite(r scanner) (*Site, error) {
 	var st Site
 	var created int64
 	err := r.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created,
-		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService, &st.SecretsManual, &st.DomainDir)
+		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService, &st.SecretsManual, &st.DomainDir, &st.PHPExt, &st.PHPIni)
 	if err != nil {
 		return nil, err
 	}
@@ -662,6 +667,18 @@ func (s *Store) SlugTaken(slug string) (bool, error) {
 // SetSitePHP changes a PHP site's version and disable_functions.
 func (s *Store) SetSitePHP(id int64, version, disable string) error {
 	_, err := s.db.Exec(`UPDATE sites SET php_version=?, disable_functions=? WHERE id=?`, version, disable, id)
+	return err
+}
+
+// SetSitePHPExt saves a site's changes from the default extensions.
+func (s *Store) SetSitePHPExt(id int64, delta string) error {
+	_, err := s.db.Exec(`UPDATE sites SET php_ext=? WHERE id=?`, delta, id)
+	return err
+}
+
+// SetSitePHPIni saves a site's own php.ini lines.
+func (s *Store) SetSitePHPIni(id int64, ini string) error {
+	_, err := s.db.Exec(`UPDATE sites SET php_ini=? WHERE id=?`, ini, id)
 	return err
 }
 

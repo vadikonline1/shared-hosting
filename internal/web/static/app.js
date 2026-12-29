@@ -84,10 +84,10 @@
     // Dismissible alerts.
     $$(".flash .x").forEach((b) => b.addEventListener("click", () => b.closest(".flash").remove()));
 
-    // Client-side table filter: <input data-filter="#table">.
+    // Client-side filter of a table or list: <input data-filter="#id">.
     $$("[data-filter]").forEach((inp) => {
-      const rows = $$(inp.dataset.filter + " tbody tr[data-row]");
-      const empty = $(inp.dataset.filter + " tbody tr[data-none]");
+      const rows = $$(inp.dataset.filter + " [data-row]");
+      const empty = $(inp.dataset.filter + " [data-none]");
       inp.addEventListener("input", () => {
         const q = inp.value.trim().toLowerCase();
         let shown = 0;

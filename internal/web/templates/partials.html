@@ -165,6 +165,7 @@
 <nav class="tabs" aria-label="Secțiuni site">
   <a href="/sites/{{$id}}#overview"><svg class="i i-sm"><use href="/static/icons.svg#dashboard"/></svg>Prezentare</a>
   <a href="/sites/{{$id}}#domains"><svg class="i i-sm"><use href="/static/icons.svg#link-2"/></svg>Domenii</a>
+  {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}#php"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>PHP</a>{{end}}
   {{if .Data.Site.IsProxied}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
   <a href="/sites/{{$id}}/files"{{if hasPrefix .Path (printf "/sites/%d/files" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
   <a href="/sites/{{$id}}#secrets"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg>Secrete</a>
@@ -182,3 +183,44 @@
 {{end}}
 
 {{define "siteCrumbs"}}<a href="/">hpanel</a><svg><use href="/static/icons.svg#chevron-right"/></svg><a href="/sites">Site-uri</a><svg><use href="/static/icons.svg#chevron-right"/></svg>{{end}}
+
+{{/* Extensions and php.ini: of a site, or (settings page) of all PHP sites. */}}
+{{define "phpCards"}}{{$v := .Data.PHPView}}{{$site := .Data.Site}}{{$csrf := .CSRF}}
+{{if $v.Err}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div class="wrap-any">Extensiile și php.ini nu se pot schimba acum: {{$v.Err}}</div></div>{{else}}
+<div class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#layers"/></svg>Extensii{{if not $site}} implicite{{end}}</h2>
+    <p>{{if $site}}Schimbările se aplică doar acestui site, imediat după salvare.{{else}}Cu ce pornesc toate site-urile PHP. Un site care și-a schimbat o extensie păstrează alegerea lui.{{end}}</p></div>
+    <span class="badge on">{{$v.OnCount}} active</span></div>
+  <form method="post" action="{{.Data.PHPAction}}/extensions" class="stack">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="search" data-filter="#php-ext" placeholder="Caută o extensie" aria-label="Caută o extensie">
+    <div class="ext-grid" id="php-ext">
+      {{range $v.Exts}}<label class="ext" data-row><input type="checkbox" name="ext" value="{{.Key}}" {{if .On}}checked{{end}} {{if and .AdminOnly (not $.Admin)}}disabled{{end}}>
+        <span><b>{{.Key}}</b>{{if .Version}} <span class="mute small">{{.Version}}</span>{{end}}{{if .Changed}} <span class="tag">schimbat</span>{{end}}
+          <span class="cell-sub">{{extHelp .Key}}{{if .AdminOnly}} · doar administratorul{{end}}{{if .Requires}} · cere {{range $i, $q := .Requires}}{{if $i}}, {{end}}{{$q}}{{end}}{{end}}</span></span></label>
+      {{end}}<p class="mute small" data-none hidden>Nicio extensie nu se potrivește.</p>
+    </div>
+    {{if $v.Builtin}}<details class="fold"><summary>Incluse în PHP, mereu active ({{len $v.Builtin}})</summary><p class="small">{{range $i, $e := $v.Builtin}}{{if $i}}, {{end}}{{$e.Name}}{{end}}</p></details>{{end}}
+    <div class="form-actions"><button>Salvează extensiile</button>{{if $v.Changed}}<button class="ghost" name="reset" value="1">Revino la implicite</button>{{end}}</div>
+  </form>
+</div>
+<div class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>php.ini{{if not $site}} implicit{{end}}</h2>
+    <p>{{if $site}}Un câmp gol folosește valoarea serverului, scrisă cu gri.{{else}}Valorile tuturor site-urilor PHP; ce setează un site are prioritate. Un câmp gol folosește valoarea din PHP, scrisă cu gri.{{end}}</p></div>
+    {{if $v.IniCount}}<span class="badge info">{{$v.IniCount}} schimbate</span>{{end}}</div>
+  <form method="post" action="{{.Data.PHPAction}}/ini" class="stack">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <div class="form-grid">
+      {{range $v.Fields}}<label class="field">{{.Label}}
+        {{if .Bool}}<select name="{{.Key}}"><option value="">implicit ({{.Parent}})</option><option {{if eq .Value "On"}}selected{{end}}>On</option><option {{if eq .Value "Off"}}selected{{end}}>Off</option></select>
+        {{else}}<input name="{{.Key}}" value="{{.Value}}" placeholder="{{.Parent}}" autocomplete="off">{{end}}
+        <span class="hint"><code>{{.Key}}</code>{{if .Hint}} · {{.Hint}}{{end}}</span></label>
+      {{end}}
+    </div>
+    <label class="field">Alte directive<textarea name="extra" class="code" rows="6" spellcheck="false" placeholder="session.gc_maxlifetime = 7200">{{$v.Extra}}</textarea>
+      <span class="hint">Câte una pe linie, ca în php.ini. Directivele care țin de izolarea site-urilor (open_basedir, sesiuni, fișiere temporare, sendmail) sunt fixate de panel.</span></label>
+    {{if and $site $v.Full}}<details class="fold"><summary>php.ini rezultat, cu valorile implicite ale serverului</summary><pre>{{$v.Full}}</pre></details>{{end}}
+    <div class="form-actions"><button>Salvează php.ini</button>{{if $v.IniCount}}<button class="ghost" name="reset" value="1">Revino la implicite</button>{{end}}</div>
+  </form>
+</div>
+{{end}}{{end}}

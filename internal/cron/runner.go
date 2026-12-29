@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/vadikonline1/shared-hosting/internal/phpext"
 )
 
 // Job is one entry of the jobs file the panel writes.
@@ -24,6 +26,8 @@ type Job struct {
 	// PHPDir is the site's lsphp bin dir when it differs from the server's
 	// default PHP; it replaces File.PathExtra for this job.
 	PHPDir string `json:"php_dir,omitempty"`
+	// PHPIni is PHP_INI_SCAN_DIR: the site's extensions and php.ini values.
+	PHPIni string `json:"php_ini,omitempty"`
 	// User is the site's own Linux user (per-site users). A daemon running
 	// as root runs the job as this user, after checking that it is a site
 	// user whose home is the job's directory.
@@ -165,6 +169,9 @@ func Run(ctx context.Context, j Job, pathExtra string, at time.Time) {
 		path = pathExtra + ":" + path
 	}
 	cmd.Env = []string{"PATH=" + path, "HOME=" + j.Dir, "SITE=" + j.Site, "LANG=C.UTF-8", "TMPDIR=" + filepath.Join(j.Dir, "tmp")}
+	if phpext.ScanDirOK(j.PHPIni) {
+		cmd.Env = append(cmd.Env, "PHP_INI_SCAN_DIR="+j.PHPIni)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	start := time.Now()

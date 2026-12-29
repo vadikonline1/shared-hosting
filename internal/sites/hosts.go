@@ -296,6 +296,7 @@ func (m *Manager) hostOLS(site *store.Site, hosts []store.SiteHost, h *store.Sit
 	}
 	if site.Kind == "php" {
 		o.Kind, o.PHPBinary, o.DisableFunctions = "php", so.PHPBinary, so.DisableFunctions
+		o.PHPIniDir, o.PHPIniHash = so.PHPIniDir, so.PHPIniHash
 	}
 	if by := m.hostShared(h, !o.NoWWW); by != "" {
 		o.SSL, o.CertDomain = true, by

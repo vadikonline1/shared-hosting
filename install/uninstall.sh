@@ -346,7 +346,7 @@ remove_all() {
   for u in hpwebmail hppma hppgadmin hppython hprust hpapps vmail hpanel hpmail hpsites; do drop_user "$u"; done
   sed -i '/^hpapps:/d' /etc/subuid /etc/subgid 2>/dev/null
   wipe /opt/hpanel "$ETC" /var/lib/hpanel /var/lib/hpanel-state /var/lib/hpanel-mail /var/lib/hpapps /var/lib/hpwebmail /var/lib/hppma \
-    /var/lib/hppgadmin /srv/hpanel /var/cache/hpanel /var/log/hpanel-web /var/log/hpanel-python /var/log/hpanel-update.log /var/log/hpanel-os-update.log \
+    /var/lib/hppgadmin /srv/hpanel /srv/hpanel-php /var/cache/hpanel /var/log/hpanel-web /var/log/hpanel-python /var/log/hpanel-update.log /var/log/hpanel-os-update.log \
     /var/log/hpanel-os-update.log.1 /etc/modules-load.d/hpanel-docker.conf /run/hpanel-pgadmin /run/hpanel-term /run/hpapps
   had "path /var/vmail" || wipe /var/vmail
   [[ $KEEP == 1 ]] || wipe /var/backups/hpanel
@@ -358,7 +358,7 @@ remove_all() {
 
   log "Verificare"
   local left=()
-  for u in /opt/hpanel /etc/hpanel /var/lib/hpanel* /var/lib/hpapps /srv/hpanel /home/hpsites /etc/systemd/system/hpanel*; do [[ -e $u ]] && left+=("$u"); done
+  for u in /opt/hpanel /etc/hpanel /var/lib/hpanel* /var/lib/hpapps /srv/hpanel /srv/hpanel-php /home/hpsites /etc/systemd/system/hpanel*; do [[ -e $u ]] && left+=("$u"); done
   mapfile -t -O "${#left[@]}" left < <(getent passwd | awk -F: '$1 ~ /^(hpanel|hpsites|hpapps|hpwebmail|hppma|hppgadmin|hppython|hprust|hp_.*)$/ {print "utilizatorul " $1}')
   nft list tables 2>/dev/null | grep -q hpanel && left+=("tabel nftables hpanel")
   if [[ ${#left[@]} -gt 0 ]]; then printf 'a rămas: %s\n' "${left[@]}"; warn "ștergerea nu e completă"; fi

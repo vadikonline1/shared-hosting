@@ -40,6 +40,7 @@ WORKER_USER="$(awk '/^workerUser/{print $2}' $LSWS/conf/httpd_config.conf)"
 
 install -d -o root -g hpanel -m 0750 /etc/hpanel
 install -d -o hpanel -g hpanel -m 0700 $DATA $DATA/run
+install -d -o hpanel -g hpanel -m 0755 /srv/hpanel-php
 install -d -o hpanel -g hpsites -m 2750 /home/hpsites /srv/hpanel /srv/hpanel/acme /srv/hpanel/acme/.well-known /srv/hpanel/acme/.well-known/acme-challenge /srv/hpanel/cron
 install -d -o hpanel -g hpanel -m 0700 /var/backups/hpanel
 install -d -o hpanel -g hpanel -m 0700 $OLS_CONF $OLS_CONF/vhosts $SSL
@@ -79,7 +80,7 @@ cat > /etc/hpanel/config.json <<JSON
     "default_cert": "$SSL/default.crt",
     "default_key": "$SSL/default.key"
   },
-  "php": { "version": "${PHP_NUM:0:1}.${PHP_NUM:1}", "binary": "$PHP_BIN" },
+  "php": { "version": "${PHP_NUM:0:1}.${PHP_NUM:1}", "binary": "$PHP_BIN", "ini_dir": "/srv/hpanel-php" },
   "mariadb": { "dsn": "hpanel:${HPANEL_DB_PASSWORD:-hpanel-dev}@tcp(${HPANEL_DB_HOST:-mariadb}:3306)/", "user_host": "%" },
   "acme": { "home": "$DATA/acme", "email": "dev@localhost" },
   "smtp": { "addr": "127.0.0.1:25", "from": "hpanel@$HOST", "to": "admin@$HOST" },

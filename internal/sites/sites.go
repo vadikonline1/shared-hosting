@@ -85,6 +85,9 @@ type Manager struct {
 	// Python runs the Python and Rust sites; nil disables them.
 	Python *Python
 
+	// PHPIniDir is where each PHP site's extensions and php.ini values are
+	// written; "" turns the feature off.
+	PHPIniDir string
 	// WordPress installs the "CMS" sites; nil disables them. PHPDBHost is
 	// DB_HOST as the sites' PHP reaches MariaDB.
 	WordPress *cms.WordPress
@@ -283,9 +286,11 @@ func (m *Manager) Apply() error {
 	if err := m.writePython(all, py); err != nil {
 		return fmt.Errorf("aplicațiile Python și Rust: %w", err)
 	}
+	php := m.writePHP(all)
 	var list []ols.Site
 	for _, s := range all {
 		o := m.toOLS(s)
+		o.PHPIniDir, o.PHPIniHash = php[s.ID].Path, php[s.ID].Hash
 		if p, ok := py[s.ID]; ok {
 			o.StaticDir, o.MediaDir = p.StaticDir, p.MediaDir
 			m.makePublicDirs(s.Domain, p)

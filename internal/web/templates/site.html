@@ -15,7 +15,7 @@
       <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#info"/></svg>Detalii</h2></div>
       <dl class="kv">
         <dt>Director</dt><dd><code class="wrap">{{.Data.Root}}{{if not $s.IsProxied}}/{{$s.DocRoot}}{{end}}</code></dd>
-        <dt>Tip</dt><dd>{{if eq $s.Kind "php"}}PHP {{$s.PHPVersion}} (LSAPI){{else if eq $s.Kind "python"}}Python{{with .Data.Py}} {{.Version}}{{end}}{{else if eq $s.Kind "rust"}}Rust{{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy → <code>{{$s.Upstream}}</code>{{else}}HTML static{{end}}</dd>
+        <dt>Tip</dt><dd>{{if eq $s.Kind "php"}}<a href="#php">PHP {{$s.PHPVersion}}</a> (LSAPI){{else if eq $s.Kind "python"}}Python{{with .Data.Py}} {{.Version}}{{end}}{{else if eq $s.Kind "rust"}}Rust{{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy → <code>{{$s.Upstream}}</code>{{else}}HTML static{{end}}</dd>
         <dt>Gazde</dt><dd>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.Wildcard}}, *.{{$s.Domain}}{{end}}{{if $s.PanelAlias}}<div class="mute small">panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}</div>{{end}}{{range .Data.Hosts}}{{if .ID}}<div>{{.Host}}</div>{{end}}{{end}}</dd>
         {{if $s.HostPort}}<dt>Port local</dt><dd><code>127.0.0.1:{{$s.HostPort}}</code></dd>{{end}}
         <dt>Creat</dt><dd>{{time $s.CreatedAt}}</dd>
@@ -52,19 +52,6 @@
           <button class="ghost sm">{{if $s.Wildcard}}Oprește{{else}}Pornește{{end}}</button>
         </form></div>{{end}}
       </div>
-      {{if and .Admin (eq $s.Kind "php")}}
-      <div class="card">
-        <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#code"/></svg>PHP</h2><span class="tag">PHP {{$s.PHPVersion}}</span></div>
-        <form method="post" action="/sites/{{$s.ID}}/php" class="stack">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <label class="field">Versiune <select name="php_version">{{range .Data.PHPVersions}}<option value="{{.}}" {{if eq . $s.PHPVersion}}selected{{end}}>PHP {{.}}</option>{{end}}</select></label>
-          <label class="field">disable_functions <input name="disable_functions" value="{{$s.DisableFunctions}}" placeholder="gol = niciuna" class="mono"></label>
-          <label class="check"><input type="checkbox" name="hardened" value="1"> folosește lista recomandată</label>
-          <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><code class="wrap">{{.Data.DisableHardened}}</code></p>
-          <div class="form-actions"><button class="sm">Salvează</button></div>
-        </form>
-      </div>
-      {{end}}
       <div class="card">
         <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>DNS</h2>{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{else if .Data.DNSLocal}}<span class="badge on">local</span>{{else}}<span class="badge">manual</span>{{end}}</div>
         <p class="small">{{if $s.CFZone}}{{if $s.CFProxied}}Trafic prin proxy Cloudflare (nor portocaliu).{{else}}Doar DNS (nor gri).{{end}} Sincronizat în ambele sensuri (<a href="#dns">înregistrări</a>).{{else if .Data.DNSLocal}}Zona e servită de serverul DNS al acestui server (<a href="#dns">înregistrări</a>).{{else}}<span class="mute">Înregistrările DNS sunt gestionate la furnizorul tău{{if .Data.DNSOn}} sau pe <a href="#dns">DNS-ul local</a>{{end}}.</span>{{end}}</p>
@@ -79,6 +66,25 @@
     </div>
   </div>
 </section>
+
+{{if eq $s.Kind "php"}}
+<section id="php" data-tab>
+  {{if .Admin}}<div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#code"/></svg>Versiune</h2><p>Cron-ul și terminalul site-ului folosesc aceeași versiune, aceleași extensii și același php.ini.</p></div><span class="tag">PHP {{$s.PHPVersion}}</span></div>
+    <form method="post" action="/sites/{{$s.ID}}/php" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <div class="form-grid">
+        <label class="field">Versiune PHP<select name="php_version">{{range .Data.PHPVersions}}<option value="{{.}}" {{if eq . $s.PHPVersion}}selected{{end}}>PHP {{.}}</option>{{end}}</select></label>
+        <label class="field">Funcții interzise (disable_functions)<input name="disable_functions" value="{{$s.DisableFunctions}}" placeholder="gol = niciuna" class="mono"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="hardened" value="1"> folosește lista recomandată</label>
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><code class="wrap">{{.Data.DisableHardened}}</code></p>
+      <div class="form-actions"><button>Salvează</button></div>
+    </form>
+  </div>{{end}}
+  {{template "phpCards" .}}
+</section>
+{{end}}
 
 <section id="domains" data-tab>
   <div class="card">
@@ -266,7 +272,7 @@
 
 <section id="cron" data-tab>
   <div class="card">
-    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#clock"/></svg>Cron</h2><p>Rulează ca <code>hpsites</code>, în directorul site-ului; <code>php</code> = PHP-ul serverului. Ieșirea merge în <a href="/sites/{{$s.ID}}/logs">logs/cron.log</a>.</p></div></div>
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#clock"/></svg>Cron</h2><p>Rulează ca <code>hpsites</code>, în directorul site-ului; <code>php</code> = PHP-ul {{if eq $s.Kind "php"}}site-ului{{else}}serverului{{end}}. Ieșirea merge în <a href="/sites/{{$s.ID}}/logs">logs/cron.log</a>.</p></div></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Programare</th><th>Comandă</th><th>Stare</th><th></th></tr></thead>
       <tbody>

@@ -196,21 +196,6 @@ func (s *Server) siteWildcard(w http.ResponseWriter, r *http.Request) {
 	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, msg)
 }
 
-// sitePHP changes a PHP site's version and disable_functions (admin only:
-// disable_functions is a security setting).
-func (s *Server) sitePHP(w http.ResponseWriter, r *http.Request) {
-	site, ok := s.siteFromPath(w, r)
-	if !ok {
-		return
-	}
-	disable := r.FormValue("disable_functions")
-	if r.FormValue("hardened") == "1" {
-		disable = sites.DisableFunctionsHardened
-	}
-	err := s.Sites.SetPHP(site.ID, r.FormValue("php_version"), disable)
-	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Setările PHP au fost salvate")
-}
-
 func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	site, ok := s.siteFromPath(w, r)
 	if !ok {
@@ -230,6 +215,9 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 		"Site": site, "DBs": dbs, "Root": s.Sites.OLS.SiteRoot(site.Domain),
 		"State": state, "StateErr": stateErr, "CFReady": s.Store.Setting(sites.SettingCFToken) != "",
 		"PHPVersions": s.Sites.PHPVersions(), "DisableHardened": sites.DisableFunctionsHardened,
+	}
+	if site.Kind == "php" {
+		data["PHPView"], data["PHPAction"] = s.Sites.PHPSiteView(site), fmt.Sprintf("/sites/%d/php", site.ID)
 	}
 	data["Cert"] = s.Sites.SiteCert(site)
 	data["SSLAuto"] = s.Sites.SSLAuto()
@@ -339,6 +327,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		"TGOn": st(SettingTGToken) != "" && st(SettingTGChat) != "", "TGToken": mask(st(SettingTGToken)), "TGChat": st(SettingTGChat), "TGTopic": st(SettingTGTopic),
 		"Daily": st(SettingNotifyDaily) != "off",
 		"SSLCA": s.Sites.SSLOrder(), "SSLEmail": s.Sites.SSLEmail(), "SSLAuto": s.Sites.SSLAuto(), "Certs": s.Sites.Certs(),
+		"PHPView": s.Sites.PHPDefaultsView(), "PHPAction": "/settings/php", "PHP": s.PHP,
 		"DNSOn": s.Sites.LocalDNSOn(), "Nameservers": strings.Join(s.Sites.Nameservers(), ", "),
 	}, "", "")
 }
