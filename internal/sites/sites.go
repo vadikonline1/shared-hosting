@@ -88,6 +88,11 @@ type Manager struct {
 	// PHPIniDir is where each PHP site's extensions and php.ini values are
 	// written; "" turns the feature off.
 	PHPIniDir string
+	// PageCacheDir holds the pages OLS keeps for each site ("" = no page
+	// cache). WebAddr and WebTLSAddr are where OLS answers (tests).
+	PageCacheDir        string
+	WebAddr, WebTLSAddr string
+	purges              sync.Map // one-time purge orders
 	// WordPress installs the "CMS" sites; nil disables them. PHPDBHost is
 	// DB_HOST as the sites' PHP reaches MariaDB.
 	WordPress *cms.WordPress
@@ -291,6 +296,9 @@ func (m *Manager) Apply() error {
 	for _, s := range all {
 		o := m.toOLS(s)
 		o.PHPIniDir, o.PHPIniHash = php[s.ID].Path, php[s.ID].Hash
+		var h string
+		o.Cache, h = m.writeCache(&s, php[s.ID])
+		o.PHPIniHash += h
 		if p, ok := py[s.ID]; ok {
 			o.StaticDir, o.MediaDir = p.StaticDir, p.MediaDir
 			m.makePublicDirs(s.Domain, p)
@@ -664,6 +672,7 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	if err := m.forgetCerts(names...); err != nil {
 		log.Printf("ssl %s: %v", site.Domain, err)
 	}
+	m.forgetPages(site) // another site may get the same name
 	if m.SiteUsers != nil {
 		return m.SiteUsers.Delete(site.Domain, site.Slug)
 	}

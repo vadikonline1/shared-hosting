@@ -146,6 +146,9 @@ func (m *Manager) DeployGit(ctx context.Context, siteID int64) (string, error) {
 		ref, sha = g.LastRef, g.LastSHA
 	}
 	_ = m.Store.SetGitResult(siteID, ref, sha, status)
+	if site, e := m.Store.Site(siteID); e == nil && err == nil {
+		go m.purgeLogged(site)
+	}
 	if err != nil && m.Notify != nil {
 		if site, e := m.Store.Site(siteID); e == nil {
 			m.Notify("Deploy Git eșuat: "+site.Domain, status)

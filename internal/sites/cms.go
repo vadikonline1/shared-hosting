@@ -12,6 +12,7 @@ import (
 
 	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/pagecache"
 )
 
 // installWordPress runs in the background after a CMS site is created and
@@ -26,6 +27,11 @@ func (m *Manager) installWordPress(siteID int64, admin cms.Admin) {
 		log.Printf("wordpress site %d: %v", siteID, err)
 	}
 	_ = m.Store.SetSiteCMS(siteID, "wordpress", status)
+	if err == nil && m.PageCacheReady() && m.Store.Setting(SettingPageCacheWP) != "off" {
+		if err := m.SetPageCache(siteID, pagecache.Config{On: true, TTL: pagecache.DefaultTTLWordPress}); err != nil {
+			log.Printf("wordpress site %d: cache de pagini: %v", siteID, err)
+		}
+	}
 	site, _ := m.Store.Site(siteID)
 	if site == nil || m.Notify == nil {
 		return

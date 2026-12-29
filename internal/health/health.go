@@ -286,6 +286,7 @@ func (p *Prober) fetch(ctx context.Context, rawURL string, timeout time.Duration
 		req.Header.Set("User-Agent", userAgent)
 		req.Header.Set("Accept", "text/html,*/*;q=0.8")
 		req.Header.Set("Cache-Control", "no-cache")
+		req.Header.Set("X-HPanel-Nocache", "1") // the page itself, not a kept copy
 		resp, err := c.Do(req)
 		if err != nil {
 			l.err = err

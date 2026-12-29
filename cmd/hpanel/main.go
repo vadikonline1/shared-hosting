@@ -336,6 +336,9 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		DefaultIP: cfg.PublicIP, HostSites: cfg.Apps.HostSitesRoot,
 	}
 	m.PHPIniDir = cfg.PHP.IniDir
+	if dirExists(cfg.OLS.PageCacheDir) {
+		m.PageCacheDir = cfg.OLS.PageCacheDir
+	}
 	m.CronFile, m.CronPathExt = cfg.Cron.JobsFile, cfg.Cron.PathExtra
 	if cfg.Mail.Dir != "" {
 		m.Mail, m.MailHost = mailDir(cfg), cfg.Hostname
@@ -568,6 +571,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	}
 	m.EnsureLayout()
 	go m.CleanTmpLoop(ctx)
+	go m.PageCacheLoop(ctx)
 	go m.SecretsLoop(ctx, 10*time.Minute)
 	go m.SSLLoop(ctx, time.Hour)
 	go m.CFSyncLoop(ctx)

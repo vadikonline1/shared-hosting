@@ -41,6 +41,7 @@ WORKER_USER="$(awk '/^workerUser/{print $2}' $LSWS/conf/httpd_config.conf)"
 install -d -o root -g hpanel -m 0750 /etc/hpanel
 install -d -o hpanel -g hpanel -m 0700 $DATA $DATA/run
 install -d -o hpanel -g hpanel -m 0755 /srv/hpanel-php
+install -d -o root -g root -m 0755 /var/cache/hpanel-pages
 install -d -o hpanel -g hpsites -m 2750 /home/hpsites /srv/hpanel /srv/hpanel/acme /srv/hpanel/acme/.well-known /srv/hpanel/acme/.well-known/acme-challenge /srv/hpanel/cron
 install -d -o hpanel -g hpanel -m 0700 /var/backups/hpanel
 install -d -o hpanel -g hpanel -m 0700 $OLS_CONF $OLS_CONF/vhosts $SSL
@@ -76,6 +77,7 @@ cat > /etc/hpanel/config.json <<JSON
     "conf_dir": "$OLS_CONF",
     "reload_trigger": "$DATA/run/ols-reload",
     "challenge_dir": "/srv/hpanel/acme/.well-known/acme-challenge",
+    "page_cache_dir": "/var/cache/hpanel-pages",
     "ssl_dir": "$SSL",
     "default_cert": "$SSL/default.crt",
     "default_key": "$SSL/default.key"

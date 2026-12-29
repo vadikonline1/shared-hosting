@@ -12,7 +12,7 @@ Panel de hosting propriu (în stilul cPanel / CyberPanel / FastPanel), construit
 |---|---|---|
 | Panel | Go, un singur binar static (`/opt/hpanel/bin/hpanel`) | Fără runtime de instalat, fără PHP-FPM separat pentru panel, ușor de izolat cu systemd |
 | Stare panel | SQLite în `/var/lib/hpanel/panel.db` (0700) | Fără încă un serviciu; site-urile nu o pot citi |
-| Web server | OpenLiteSpeed | Cerut; LSAPI rapid pentru PHP, `.htaccess` compatibil |
+| Web server | OpenLiteSpeed | Cerut; LSAPI rapid pentru PHP, `.htaccess` compatibil. Comparat cu NGINX + PHP-FPM: vezi „OpenLiteSpeed sau NGINX” |
 | PHP | `lsphpXX` cel mai nou din repo-ul LiteSpeed | Detectat automat la instalare, nu e scris în cod |
 | Baze de date | MariaDB | Standard în hosting |
 | SSL | acme.sh + Let's Encrypt, cu ZeroSSL de rezervă (HTTP-01; DNS-01 prin Cloudflare) | Rulează ca utilizatorul panelului, inclusiv reînnoirea din crontab-ul lui |
@@ -173,6 +173,45 @@ Directorul e al panelului; utilizatorul site-ului îl poate doar citi. Hash-ul c
 Instalatorul pune toate extensiile din repo-ul LiteSpeed pentru versiunile instalate; una care nu se poate instala e sărită.
 
 PHP rulează doar în site-urile PHP și CMS. În celelalte tipuri (HTML static, Python, Rust, proxy, Node.js, Docker) vhost-ul are `enableScript 0`: altfel un fișier `.php` ar fi executat de handlerul global OLS ca `hpsites`, utilizator care poate citi fișierele tuturor site-urilor. Un `.php` de acolo răspunde 403.
+
+### Memoria PHP
+
+Un site fără vizite nu ține PHP în memorie: procesele lsphp se opresc după 60 de secunde fără cereri, iar cel care le pornește după alte 240 (`LSAPI_MAX_IDLE`, `LSAPI_PGRP_MAX_IDLE`). Înainte, `LSAPI_AVOID_FORK` le păstra pe toate pentru totdeauna: 20 de site-uri vizitate o dată ocupau 300-320 MB, acum 0. Prima cerere după o pauză durează cu circa 30 ms mai mult. La actualizare, instalatorul închide procesele rămase de la versiunile vechi.
+
+## OpenLiteSpeed sau NGINX
+
+Măsurat pe aceeași mașină (3 procesoare pentru server, al patrulea pentru vizitatori), același WordPress 6.7, aceeași bază de date, același `open_basedir`:
+
+| Cereri pe secundă | OpenLiteSpeed + lsphp | NGINX + PHP-FPM |
+|---|---|---|
+| Fișier static | 80.000 | 66.000 |
+| PHP minimal | 30.000 | 36.000 |
+| WordPress, făcut de PHP | 52-54 | 58-59 |
+| WordPress, din cache de pagini | 54.000 | 54.000 |
+
+Rămâne OpenLiteSpeed:
+
+- Diferența la WordPress vine din binarul PHP (cel al distribuției e compilat altfel), nu din serverul web. Un cache de pagini aduce de sute de ori mai mult și e la fel de rapid în ambele.
+- `.htaccess` merge direct. Pe NGINX, regulile fiecărui site (permalink-uri, redirecturi, interdicții ale pluginurilor de securitate) ar trebui traduse, iar una netradusă poate lăsa public un fișier pe care site-ul îl crede protejat.
+- Fiecare site are deja procesul PHP propriu, cu utilizatorul lui și cu OPcache separat. La PHP-FPM, pool-urile împart aceeași memorie OPcache, iar masterul pornește ca root ca să schimbe utilizatorul.
+- Ambele servere deodată ar însemna două configurații, două seturi de patch-uri și un salt în plus la fiecare cerere, fără câștig.
+
+## Cache de pagini
+
+Serverul web păstrează paginile gata făcute ale unui site PHP și le trimite fără PHP și fără baza de date (`internal/pagecache`, `internal/sites/pagecache.go`; modulul `cache` din OpenLiteSpeed). Se pornește din site → Viteză, și de clienți. Site-urile WordPress noi pornesc cu el activ (Setări → PHP), cele existente rămân cum erau.
+
+O pagină se păstrează doar dacă e aceeași pentru toți. Decid două verificări, iar una singură ajunge ca să o refuze:
+
+1. **Cererea**, în regulile vhost-ului: doar GET și HEAD, fără parametri în adresă, fără `Authorization`, fără cookie-uri necunoscute. Sunt trecute cu vederea doar cele de statistică și de acord pentru cookie-uri, plus cele scrise în panel; numele care țin de sesiune, autentificare sau coș sunt refuzate și acolo. Cine nu trece de reguli primește mereu pagina făcută de PHP, chiar dacă există una păstrată.
+2. **Răspunsul**, într-un fișier PHP care rulează înaintea aplicației (`auto_prepend_file`, `/srv/hpanel-php/<utilizator>/web/cache.php`, scris de panel, doar citit de site): refuză paginile care pornesc o sesiune, trimit cookie-uri, au `no-store` sau `private`, alt cod decât 200, alt tip decât HTML, o eroare PHP, un cod CSP de unică folosință sau sunt trimise pe bucăți. Un `auto_prepend_file` propriu al site-ului rulează în continuare.
+
+- **Variante**: http și https, telefon, tabletă și calculator au fiecare pagina lor.
+- **Golire**: la WordPress, orice schimbare (articol, comentariu, meniu, temă, plugin, setări) golește tot cache-ul site-ului înainte ca pagina de răspuns să ajungă la autor. La alte aplicații, un formular trimis de cineva cu cookie-uri face același lucru; restul expiră după durata aleasă (implicit 5 minute, 1 oră la WordPress). Deploy-ul din Git și butonul din panel golesc și ele.
+- **Cum golește panelul**: OLS ține lista paginilor și în memorie, deci ștergerea fișierelor nu ajunge. Panelul cere prin serverul web o adresă cu un cod de unică folosință, `/.well-known/hpanel-cache/<cod>`, iar răspunsul lui poartă antetul `X-LiteSpeed-Purge: *`. Un cod necunoscut primește 404.
+- **Izolare**: fiecare site are directorul lui, `/var/cache/hpanel-pages/<slug>`, împărțit doar cu subdomeniile lui. Depozitul comun al OLS nu e folosit: o golire ar șterge paginile tuturor. Cu cache-ul oprit, site-ul are un al doilea director (`<slug>-app`), folosit doar dacă aplicația cere singură păstrarea (pluginul LiteSpeed Cache).
+- **Limite**: 256 MB și 20.000 de pagini pe site; peste ele, cache-ul site-ului se golește.
+- **Directive evitate**: `enableCache 1` din OLS păstrează și pagini cu `Cache-Control: no-store`, deci nu e folosit nicăieri; păstrarea se cere doar din PHP, pagină cu pagină.
+- **Măsurare**: „Măsoară viteza” cere pagina o dată fără cache și apoi din cache și spune de ce o pagină nu se păstrează.
 
 ## Domenii și subdomenii
 
@@ -527,6 +566,7 @@ internal/web           handlere HTTP + șabloane
 internal/docker        client minimal pentru API-ul Docker (socket unix)
 internal/cloudflare    client DNS Cloudflare
 internal/cron          parser cron + daemon (rulează ca hpsites)
+internal/pagecache     cache de pagini: regulile OLS și fișierul PHP care hotărăsc ce se păstrează
 internal/pyapp         site-uri Python și Rust: daemonul root și py-exec (mediu virtual, gunicorn/uvicorn, cargo)
 internal/sftpd         server SFTP integrat, conturi virtuale
 internal/backup        restic (local, S3, Google Drive prin rclone)
@@ -586,6 +626,7 @@ Diferența arată unde se rupe: DNS → Cloudflare → legătura Cloudflare–se
 - instalatorul complet și actualizările de securitate reale, în containere systemd cu Ubuntu 24.04, Rocky 9 și Rocky 10 (fără SELinux): pachete vechi aduse la zi, OpenLiteSpeed 1.9.1 → 1.9.6 pe Rocky, revenirea la versiunea veche pe Ubuntu cu o versiune stricată intenționat, panelul și un site PHP funcționale după aceea
 
 - extensii PHP și php.ini per site, cu instalatorul complet pe Rocky 10 (instalare nouă) și Ubuntu 24.04 (actualizare din versiunea dinainte), PHP 8.6: două site-uri cu extensii și limite diferite în același timp, valorile implicite, cron, terminal, revenirea la implicite; fiecare din cele 53 (Rocky) și 22 (Ubuntu) de extensii lsphp 8.5 pornită separat. **Neverificat:** SELinux;
+- cache de pagini, cu OpenLiteSpeed 1.9.6 și WordPress reale: 37 de verificări în WordPress (autentificat, articole, comentarii, teme, meniuri, telefon) și 43 de cazuri PHP (sesiuni, cookie-uri, antete, erori, pagini trimise pe bucăți), HTTP și HTTPS, subdomenii, pornit și oprit de 6 ori sub 6.500 de cereri fără erori; cu instalatorul complet pe Rocky 10 (instalare nouă și actualizare) și Ubuntu 24.04 (actualizare din versiunea dinainte). **Neverificat:** SELinux, HTTP/3;
 - health check, cu OpenLiteSpeed real și un Cloudflare simulat: site bun, eroare 500, eroarea 522, revenire, e-mailurile, plus ruta prin routere în namespace-uri de rețea, fără privilegii. **Neverificat:** Cloudflare real;
 
 **Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea pe un server Rocky cu SELinux activ, repornirea reală a serverului din panel, Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).

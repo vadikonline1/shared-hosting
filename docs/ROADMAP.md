@@ -70,4 +70,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [ ] Opțional: helper root minim (`hpanel-priv`, declanșat prin `.path`) pentru utilizatori Linux per site. Amânat: ar adăuga un punct cu privilegii root, contrar regulii de bază; izolarea rămâne `open_basedir` + permisiuni
 - [x] Validarea configurației OLS generate înainte de scriere și reload. Se verifică structura, blocurile permise și referințele (vhost-uri, handlere, certificate). O configurație invalidă nu se scrie, iar un site cu certificat lipsă rămâne pe HTTP.
 - [x] Extensii PHP pornite și oprite per site, extensii implicite pe server și php.ini per site (site → PHP, Setări → PHP)
+- [x] Cache de pagini per site, cu golire automată la modificări și măsurarea vitezei (site → Viteză); pornit implicit la WordPress nou
+- [x] PHP fără memorie ocupată de site-urile nevizitate
+- [x] Comparație OpenLiteSpeed cu NGINX + PHP-FPM: rămâne OpenLiteSpeed (măsurători în ARCHITECTURE.md)
 - [x] Versiuni PHP multiple per site (`--php-extra` la instalare; cea mai nouă rămâne implicită), `disable_functions` configurabil per site (cu preset recomandat), cron-ul site-ului folosește aceeași versiune

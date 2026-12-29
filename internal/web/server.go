@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/backup"
+	"github.com/vadikonline1/shared-hosting/internal/pagecache"
 	"html/template"
 	"io/fs"
 	"log"
@@ -117,6 +118,8 @@ var funcs = template.FuncMap{
 		}
 		return fmt.Sprintf("%d B", n)
 	},
+	"ttl":           pagecache.TTLName,
+	"lines":         func(l []string) string { return strings.Join(l, "\n") },
 	"extHelp":       func(k string) string { return phpExtHelp[k] },
 	"mode":          func(m fs.FileMode) string { return fmt.Sprintf("%04o", uint32(m.Perm())) },
 	"time":          func(t time.Time) string { return t.Format("2006-01-02 15:04") },
@@ -176,6 +179,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /login/email", s.loginEmail)
 	mux.HandleFunc("GET /login/link", s.loginLinkPage)
 	mux.HandleFunc("POST /login/link", s.loginLink)
+	mux.HandleFunc("GET "+pagecache.PurgePath+"{token}", s.pageCachePurge)
 
 	authed := http.NewServeMux()
 	authed.HandleFunc("POST /logout", s.logout)
@@ -191,6 +195,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/php", adminOnly(s.sitePHP))
 	authed.HandleFunc("POST /sites/{id}/php/{op}", s.sitePHPSet)
 	authed.HandleFunc("POST /settings/php/{op}", adminOnly(s.phpDefaults))
+	authed.HandleFunc("POST /sites/{id}/cache", s.pageCacheSave)
+	authed.HandleFunc("POST /sites/{id}/cache/{op}", s.pageCacheOp)
+	authed.HandleFunc("POST /settings/cache", adminOnly(s.pageCacheDefaults))
 	authed.HandleFunc("POST /sites/{id}/wildcard", adminOnly(s.siteWildcard))
 	authed.HandleFunc("POST /sites/{id}/suspend", s.siteSuspend)
 	authed.HandleFunc("POST /sites/{id}/restart", s.siteRestart)

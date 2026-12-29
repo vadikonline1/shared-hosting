@@ -164,6 +164,9 @@ type OLSConfig struct {
 	ChallengeDir string `json:"challenge_dir"`
 	// SSLDir holds issued certificates.
 	SSLDir string `json:"ssl_dir"`
+	// PageCacheDir holds the pages OLS keeps for the PHP sites (root's; OLS
+	// makes a directory in it for each site). Empty = no page cache.
+	PageCacheDir string `json:"page_cache_dir"`
 	// PanelUpstream is the panel address OLS proxies to.
 	PanelUpstream string `json:"panel_upstream"`
 	// DefaultCert/DefaultKey is the self-signed fallback certificate.

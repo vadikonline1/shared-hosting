@@ -494,6 +494,18 @@ func (p *PHP) Write(root, name string, on map[string]bool, server, site Values) 
 	return d, writeFile(filepath.Join(top, binFile), []byte(filepath.Dir(p.Bin)+"\n"))
 }
 
+// WriteWeb puts a PHP file that the web PHP of a site runs in its own
+// directory, next to conf.d.
+func WriteWeb(dir, file, text string) error {
+	if err := mkdir(dir); err != nil {
+		return err
+	}
+	if b, err := os.ReadFile(file); err == nil && string(b) == text {
+		return nil
+	}
+	return writeFile(file, []byte(text))
+}
+
 func mkdir(p string) error {
 	if err := os.Mkdir(p, 0o755); err != nil && !os.IsExist(err) {
 		return err
