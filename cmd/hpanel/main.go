@@ -62,6 +62,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/docker"
 	"github.com/vadikonline1/shared-hosting/internal/firewall"
 	"github.com/vadikonline1/shared-hosting/internal/guard"
+	"github.com/vadikonline1/shared-hosting/internal/health"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/malware"
 	"github.com/vadikonline1/shared-hosting/internal/monitor"
@@ -553,6 +554,8 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	go m.SecretsLoop(ctx, 10*time.Minute)
 	go m.SSLLoop(ctx, time.Hour)
 	go m.CFSyncLoop(ctx)
+	m.Health = &health.Prober{PublicIP: m.PublicIP, CFRanges: func() []netip.Prefix { return shield.Cloudflare(shieldPaths(cfg)) }}
+	go m.HealthLoop(ctx)
 	if spool := filepath.Join(cfg.DataDir, "run", "services"); dirExists(spool) {
 		m.Services = &services.Controller{
 			Spool: spool, ResultPath: filepath.Join(stateDir, "services.json"),

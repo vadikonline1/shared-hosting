@@ -492,6 +492,21 @@ install/               install.sh, update.sh, unități systemd
 deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 ```
 
+## Health check pentru site-uri
+
+Panel → Health check (`internal/health`, `internal/sites/health.go`). La fiecare 5 minute (1, 5, 15, 30 sau oprit) panelul încarcă pagina fiecărui domeniu de două ori:
+
+1. **local**, pe `127.0.0.1`, prin OpenLiteSpeed, cu numele domeniului (SNI și `Host`);
+2. **pe drumul vizitatorilor**: adresa vine de la DNS-ul public (1.1.1.1, 8.8.8.8, apoi resolverul serverului), iar cererea merge prin Cloudflare sau la IP-ul public.
+
+Diferența arată unde se rupe: DNS → Cloudflare → legătura Cloudflare–server → serverul web → pagina. Codurile 520–530 ale Cloudflare sunt traduse în cauze. La o problemă pe legătură se mai citesc IP-ul din contul Cloudflare (dacă există token) și ruta spre Cloudflare (ca `tracepath`, fără privilegii).
+
+- Pagina e bună dacă răspunde cu un cod sub 400 (sau 401) și nu e goală. Calea verificată se alege per domeniu, implicit `/`.
+- Notificare (e-mail, Telegram) după două eșecuri la rând, la un minut, și încă una la revenire. Căderile din aceeași rundă vin într-un singur mesaj. Starea e în SQLite, deci o repornire nu repetă mesajele.
+- Un domeniu al cărui DNS nu a dus niciodată aici apare „DNS nesetat” și nu produce notificări. Site-urile suspendate și cele mai noi de 10 minute nu se verifică automat.
+- Cererile pleacă doar spre acest server și spre rețelele Cloudflare: altă adresă pusă în DNS sau într-o redirecționare nu e contactată (SSRF).
+- **Limite:** pentru site-urile fără Cloudflare verificarea pornește tot de pe server, deci nu vede un firewall al furnizorului sau o cădere a legăturii lui la Internet; dacă serverul întreg e oprit, nu pleacă nicio notificare. Ruta e cea de ieșire, iar cea de întoarcere poate fi alta.
+
 ## Securitatea panelului
 
 - Login cu bcrypt (cost 12), blocare după 5 încercări greșite / 10 min per IP (parolă sau cod 2FA).
@@ -527,5 +542,7 @@ deploy/dev/            stiva locală: OLS real + MariaDB în Docker
 - domenii și subdomenii, în stiva de dezvoltare, cu un utilizator per site: PHP, scriere, secrete, loguri și suspendare per folder, WordPress instalat în folderul domeniului, mutarea unui site vechi cu `.htaccess` și `.env`;
 - `private_html` și mutarea automată, în stiva de dezvoltare, cu un utilizator per site și cu utilizatorul comun: 403 din browser și conținutul corect din PHP pe calea veche, scriere prin link, `private_html` făcut de site, link spre alt site pus în locul lui. **Neverificate:** montarea în containere rootless și SELinux.
 - instalatorul complet și actualizările de securitate reale, în containere systemd cu Ubuntu 24.04, Rocky 9 și Rocky 10 (fără SELinux): pachete vechi aduse la zi, OpenLiteSpeed 1.9.1 → 1.9.6 pe Rocky, revenirea la versiunea veche pe Ubuntu cu o versiune stricată intenționat, panelul și un site PHP funcționale după aceea
+
+- health check, cu OpenLiteSpeed real și un Cloudflare simulat: site bun, eroare 500, eroarea 522, revenire, e-mailurile, plus ruta prin routere în namespace-uri de rețea, fără privilegii. **Neverificat:** Cloudflare real;
 
 **Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea pe un server Rocky cu SELinux activ, repornirea reală a serverului din panel, Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).

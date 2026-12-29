@@ -27,6 +27,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
 	"github.com/vadikonline1/shared-hosting/internal/dnszone"
+	"github.com/vadikonline1/shared-hosting/internal/health"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/malware"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
@@ -133,6 +134,10 @@ type Manager struct {
 	stateMu sync.Mutex // SettingSSLState
 	kickNew sync.Once
 	kicks   chan struct{} // wakes SSLLoop
+
+	// Health loads the sites' pages (nil = the real checks).
+	Health   *health.Prober
+	healthMu sync.Mutex // one round of checks at a time
 
 	mu       sync.Mutex // serialises config rendering and port allocation
 	dnsMu    sync.Mutex

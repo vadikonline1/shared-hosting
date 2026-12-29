@@ -454,3 +454,36 @@ button.ghost.busy::after,button.danger-ghost.busy::after{border-color:var(--text
 /* Protecție */
 input.num{width:7.5rem}
 .wrap-any{overflow-wrap:anywhere;max-width:60ch}
+/* Health check */
+.stats-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.stat-icon.red{background:var(--danger-soft);color:var(--danger)}
+.health{list-style:none;padding:0;margin:0!important}
+.health > li{padding:var(--sp-4) var(--sp-5);display:flex;flex-direction:column;gap:12px}
+.health > li + li{border-top:1px solid var(--border)}
+.health p{margin:0}
+.health-top{display:flex;justify-content:space-between;gap:var(--sp-4);align-items:flex-start}
+.health-name{display:flex;gap:12px;align-items:flex-start;min-width:0;overflow-wrap:anywhere}
+.health-name code{margin-left:8px}
+.health-act{display:flex;gap:8px;flex:none}
+.health-msg{font-size:.875rem;font-weight:500}
+.health-msg.bad{color:var(--danger)}
+.route{list-style:none;display:flex;gap:0;margin:0;padding:0;font-size:.75rem}
+.route li{flex:1;min-width:0;padding:10px 12px 0 0;border-top:3px solid var(--border-strong);position:relative;overflow-wrap:anywhere}
+.route li::before{content:"";position:absolute;top:-8px;left:0;width:13px;height:13px;border-radius:50%;background:var(--border-strong);border:2px solid var(--surface)}
+.route b{display:block;font-weight:600}
+.route span{color:var(--muted)}
+.route li.at-ok{border-color:var(--accent)}.route li.at-ok::before{background:var(--accent)}
+.route li.at-warn{border-color:var(--warn)}.route li.at-warn::before{background:var(--warn)}
+.route li.at-down{border-color:var(--danger)}.route li.at-down::before{background:var(--danger)}
+.route li.at-down b,.route li.at-down span{color:var(--danger)}
+.trace summary{cursor:pointer;font-size:.8125rem;color:var(--text-2)}
+.trace pre{margin:8px 0}
+@media (max-width:760px){
+  .stats-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .stats-3 .stat{padding:var(--sp-3);gap:var(--sp-2)}.stats-3 .stat-icon,.stats-3 .stat-meta{display:none}
+  .health > li{padding:var(--sp-4)}
+  .health-top{flex-wrap:wrap}
+  .route{flex-direction:column}
+  .route li{border-top:0;border-left:3px solid var(--border-strong);padding:0 0 12px 14px}
+  .route li::before{top:2px;left:-8px}
+}
