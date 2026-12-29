@@ -1,0 +1,66 @@
+{{define "healthBadge"}}{{if .Off}}<span class="badge">oprit</span>{{else if .Site.Suspended}}<span class="badge">site suspendat</span>{{else if eq .State ""}}<span class="badge">neverificat</span>{{else if eq .State "ok"}}<span class="badge on">UP</span>{{else if eq .State "down"}}<span class="badge err">DOWN</span>{{else if eq .State "setup"}}<span class="badge warn">DNS nesetat</span>{{else if eq .State "unknown"}}<span class="badge">necunoscut</span>{{else}}<span class="badge warn">atenție</span>{{end}}{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head">
+  <div><h1>Health check</h1><p>Fiecare pagină e încărcată direct pe server și pe drumul vizitatorilor, ca să se vadă unde se rupe.</p></div>
+  <div class="actions">
+    <form method="post" action="/health/check" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button><svg><use href="/static/icons.svg#refresh"/></svg>Verifică tot acum</button></form>
+  </div>
+</div>
+
+<div class="stats stats-3">
+  <div class="stat"><span class="stat-icon green"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg></span><div><div class="stat-label">UP</div><div class="stat-value">{{$d.Up}}</div></div></div>
+  <div class="stat"><span class="stat-icon{{if $d.Down}} red{{end}}"><svg class="i"><use href="/static/icons.svg#alert"/></svg></span><div><div class="stat-label">DOWN</div><div class="stat-value">{{$d.Down}}</div></div></div>
+  <div class="stat"><span class="stat-icon amber"><svg class="i"><use href="/static/icons.svg#info"/></svg></span><div><div class="stat-label">Altele</div><div class="stat-value">{{$d.Other}}</div><div class="stat-meta">DNS nesetat, oprite, neverificate</div></div></div>
+</div>
+
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>Domenii</h2></div>
+  {{if $d.Hosts}}<ul class="health">
+  {{range $d.Hosts}}<li>
+    <div class="health-top">
+      <div class="health-name">{{template "healthBadge" .}}<div><a href="/sites/{{.SiteID}}"><b>{{.Host}}</b></a>{{if ne .Path "/"}}<code class="small">{{.Path}}</code>{{end}}
+        <div class="cell-sub">{{if .State}}{{if eq .State "down"}}căzut din {{time .Since}} · {{end}}verificat {{time .CheckedAt}}{{if and .Result.LocalMS (ne .Result.Cause "server")}} · local {{.Result.LocalMS}} ms{{end}}{{if .Result.PublicMS}} · {{if .Result.Cloudflare}}prin Cloudflare{{else}}public{{end}} {{.Result.PublicMS}} ms{{end}}{{else if .Off}}nu se verifică{{else}}prima verificare urmează{{end}}</div></div></div>
+      <div class="health-act">
+        {{if not (or .Off .Site.Suspended)}}<form method="post" action="/health/check" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Verifică</button></form>{{end}}
+        <details class="more"><summary class="btn ghost sm icon" aria-label="Opțiuni pentru {{.Host}}" title="Opțiuni"><svg><use href="/static/icons.svg#settings"/></svg></summary>
+          <div class="pop"><form method="post" action="/sites/{{.SiteID}}/health" class="stack">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Host}}">
+            <label class="check"><input type="checkbox" name="on" value="1" {{if not .Off}}checked{{end}}> verifică și anunță când cade</label>
+            <label class="field">Pagina verificată<input name="path" value="{{.Path}}" class="mono" maxlength="200" placeholder="/"></label>
+            <div class="form-actions"><button class="sm">Salvează</button></div>
+          </form></div></details>
+      </div>
+    </div>
+    {{if and .State (not .Off) (not .Site.Suspended)}}
+    {{if ne .State "ok"}}<p class="health-msg{{if eq .State "down"}} bad{{end}}">{{.Result.Message}}.{{if .Pending}} <span class="mute">Se verifică din nou într-un minut, înainte de notificare.</span>{{end}}</p>{{end}}
+    <ol class="route" aria-label="Traseul vizitatorului spre {{.Host}}">{{range .Result.Hops}}<li class="at-{{.State}}"><b>{{.Name}}</b><span>{{or .Detail "neverificat"}}</span></li>{{end}}</ol>
+    {{if and .Result.Advice (ne .State "ok")}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{.Result.Advice}}{{with .Result.Ray}} Ray ID: <code>{{.}}</code>.{{end}}</span></p>{{end}}
+    {{with .Result.Route}}<details class="trace"><summary>Ruta de la server spre Cloudflare</summary><pre class="log">{{range .}}{{healthRoute .}}
+{{end}}</pre><p class="mute small">* = routerul nu răspunde la măsurare, ceea ce e obișnuit. Arată drumul de ieșire; cel de întoarcere poate fi altul.</p></details>{{end}}
+    {{end}}
+  </li>{{end}}
+  </ul>{{else}}<div class="empty-state"><span class="stat-icon"><svg class="i"><use href="/static/icons.svg#globe"/></svg></span><h3>Niciun domeniu</h3><p>Domeniile apar aici după ce creezi un site.</p></div>{{end}}
+</section>
+
+<div class="grid{{if .Admin}} grid-side{{end}}">
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Istoric</h2><p>Căderi și reveniri din ultimele 90 de zile.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Când</th><th>Domeniu</th><th>Ce s-a întâmplat</th></tr></thead>
+    <tbody>{{range $d.Events}}<tr><td class="mute nowrap">{{time .At}}</td><td>{{.Host}}</td><td>{{if .Up}}<span class="badge on">UP</span>{{else}}<span class="badge err">DOWN</span>{{end}} <span class="small">{{.Message}}</span></td></tr>
+    {{else}}<tr><td colspan="3" class="empty">Nicio cădere înregistrată.</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+{{if .Admin}}<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Verificare automată</h2></div>
+  <form method="post" action="/health/settings" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="field">Cât de des<select name="every">{{range $d.Intervals}}<option value="{{.}}" {{if eq . $d.Every}}selected{{end}}>la {{.}} min</option>{{end}}<option value="0" {{if eq $d.Every 0}}selected{{end}}>oprită</option></select></label>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Primești notificare după două verificări eșuate la rând (un minut între ele) și încă una când site-ul revine, pe e-mail{{if $d.Telegram}} și Telegram{{else}}; <a href="/settings#notify">configurează Telegram</a>{{end}}.</span></p>
+    <div class="form-actions"><button class="sm">Salvează</button></div>
+  </form>
+</section>{{end}}
+</div>
+{{end}}

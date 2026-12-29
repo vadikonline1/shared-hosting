@@ -123,6 +123,7 @@ var funcs = template.FuncMap{
 	"autoName":      sites.AutoName,
 	"malwareStatus": malwareStatus,
 	"ruleName":      shield.RuleName,
+	"healthRoute":   sites.RouteLine,
 	"list":          func(v ...string) []string { return v },
 	"hasPrefix":     strings.HasPrefix,
 	"uptime":        sysinfo.Uptime,
@@ -153,7 +154,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "malware", "shield", "dbfull", "uninstall"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "malware", "shield", "dbfull", "health", "uninstall"} {
 		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -230,6 +231,10 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /settings/uninstall", adminOnly(s.uninstallPage))
 	authed.HandleFunc("POST /settings/uninstall/{op}", adminOnly(s.uninstallOp))
 	authed.HandleFunc("GET /firewall", adminOnly(s.firewallPage))
+	authed.HandleFunc("GET /health", s.healthPage)
+	authed.HandleFunc("POST /health/check", s.healthCheck)
+	authed.HandleFunc("POST /health/settings", adminOnly(s.healthSettings))
+	authed.HandleFunc("POST /sites/{id}/health", s.healthOptions)
 	authed.HandleFunc("GET /services", adminOnly(s.servicesPage))
 	authed.HandleFunc("GET /malware", adminOnly(s.malwarePage))
 	authed.HandleFunc("POST /malware/scan", adminOnly(s.malwareScan))
@@ -360,6 +365,8 @@ type page struct {
 	Quarantined int
 	// Malware: open antivirus detections (admins; sidebar badge).
 	Malware int
+	// Down: domains reported down (admins; sidebar badge).
+	Down int
 }
 
 // https reports whether a site's domain is on HTTPS, with its own certificate
@@ -389,9 +396,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 			q, _ := s.Store.QuarantinedSites()
 			p.Quarantined = len(q)
 			p.Malware = s.Store.OpenMalwareCount(0)
+			p.Down = s.Store.DownHosts()
 		}
 	}
-	if err := s.pages[name].Execute(w, page{Quarantined: p.Quarantined, Malware: p.Malware, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
+	if err := s.pages[name].Execute(w, page{Quarantined: p.Quarantined, Malware: p.Malware, Down: p.Down, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }

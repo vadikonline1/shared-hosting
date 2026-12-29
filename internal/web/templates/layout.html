@@ -23,6 +23,7 @@
     <nav class="nav">
       <a href="/" {{if eq .Path "/"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#dashboard"/></svg>Panou de control</a>
       <a href="/sites" {{if hasPrefix .Path "/sites"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#globe"/></svg>Site-uri</a>
+      <a href="/health" {{if hasPrefix .Path "/health"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#check-circle"/></svg>Health check{{if .Down}}<span class="nav-count">{{.Down}}</span>{{end}}</a>
       {{if .Admin}}
       <div class="nav-label">Server</div>
       <a href="/backups" {{if hasPrefix .Path "/backups"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#archive"/></svg>Backup</a>
