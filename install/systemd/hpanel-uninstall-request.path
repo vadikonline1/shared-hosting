@@ -1,0 +1,11 @@
+# The panel drops its requests for the complete removal here (Settings ->
+# Ștergere); hpanel-uninstall-request.service answers them.
+[Unit]
+Description=Watch for hpanel removal requests
+
+[Path]
+DirectoryNotEmpty=/var/lib/hpanel/run/uninstall
+Unit=hpanel-uninstall-request.service
+
+[Install]
+WantedBy=multi-user.target

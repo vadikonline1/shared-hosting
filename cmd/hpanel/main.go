@@ -24,6 +24,11 @@
 //	                          nftables table of blocked addresses up to date
 //	hpanel os-update          root, from hpanel-os-update.service only: security
 //	                          updates of the operating system
+//	hpanel uninstall-apply    root, from hpanel-uninstall-request.service only: mail
+//	                          the code for removing the panel, check it, start the removal
+//	hpanel uninstall-code|uninstall-check|uninstall-list  root, from
+//	                          install/uninstall.sh only: the same code from the
+//	                          command line, and what the panel created
 //	hpanel service-apply      root, from hpanel-services.service only: run the
 //	                          start/stop/restart requests of the panel (fixed allowlist)
 package main
@@ -31,6 +36,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -79,6 +85,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/sysinfo"
 	"github.com/vadikonline1/shared-hosting/internal/term"
+	"github.com/vadikonline1/shared-hosting/internal/uninstall"
 	"github.com/vadikonline1/shared-hosting/internal/web"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -131,6 +138,12 @@ func main() {
 		// Root, from hpanel-os-update.service only: runs apt or dnf when
 		// the nightly run is due or the panel asked for it.
 		osUpdate()
+		return
+	}
+	if strings.HasPrefix(flag.Arg(0), "uninstall-") {
+		// Root, from hpanel-uninstall-request.service or install/uninstall.sh:
+		// the panel's requests are data, the code is root's (internal/uninstall).
+		uninstallRoot(*cfgPath, flag.Arg(0), flag.Args()[1:])
 		return
 	}
 	if flag.Arg(0) == "dns-apply" {
@@ -640,6 +653,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		PanelHost: cfg.Hostname, PHP: cfg.PHP.Version, Secure: true, SFTPListen: cfg.SFTP.Listen,
 		UpdateStatus:    filepath.Join(stateDir, "update-status"),
 		OS:              osPaths(cfg),
+		Uninstall:       uninstall.NewPaths(cfg.DataDir, stateDir),
 		UpdateTrigger:   filepath.Join(cfg.DataDir, "run", "update-trigger"),
 		FirewallBase:    filepath.Join(filepath.Dir(cfgPath), "firewall.json"),
 		FirewallRules:   filepath.Join(cfg.DataDir, "run", "firewall-rules.json"),
@@ -781,6 +795,99 @@ func osUpdate() {
 		},
 	}
 	must(a.Tick())
+}
+
+// uninstallScript is install/uninstall.sh, copied by the installer.
+const uninstallScript = "/opt/hpanel/bin/hpanel-uninstall"
+
+// uninstallRoot is the root half of the panel's removal.
+func uninstallRoot(cfgPath, cmd string, args []string) {
+	if os.Geteuid() != 0 {
+		log.Fatal(cmd + " rulează doar ca root")
+	}
+	cfg, err := config.Load(cfgPath)
+	must(err)
+	m := &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From}
+	g := &uninstall.Guard{
+		Paths: uninstall.NewPaths(cfg.DataDir, stateDir), Gid: groupID("hpanel"), Host: cfg.Hostname, Email: cfg.SMTP.To,
+		Send: func(to, subject, body string) error {
+			if m.Addr == "" {
+				return errors.New("serverul de e-mail nu e instalat")
+			}
+			return m.SendTo(to, subject, body)
+		},
+		Start: func(keepBackups bool) error {
+			// Its own unit: the ones of the panel are removed on the way.
+			run := []string{"--unit=hpanel-uninstall", "--collect", "--no-block", "--description=Remove hpanel", "/bin/bash", uninstallScript, "--run"}
+			if keepBackups {
+				run = append(run, "--keep-backups")
+			}
+			if out, err := exec.Command("systemd-run", run...).CombinedOutput(); err != nil {
+				return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+			}
+			return nil
+		},
+	}
+	switch cmd {
+	case "uninstall-apply":
+		must(g.Apply())
+	case "uninstall-code":
+		_, err := g.SendCode(len(args) > 0 && args[0] == "keep-backups", "root, din linia de comandă")
+		must(err)
+		fmt.Println(cfg.SMTP.To)
+	case "uninstall-check":
+		code, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		_, err := g.Check(code)
+		must(err)
+	case "uninstall-list":
+		uninstallList(cfg)
+	default:
+		log.Fatalf("comandă necunoscută: %s", cmd)
+	}
+}
+
+// uninstallList prints what only the panel's own files know, one item per
+// line with tabs: the databases, the ports it opened and the backup targets.
+func uninstallList(cfg *config.Config) {
+	if base, err := firewall.LoadBase("/etc/hpanel/firewall.json"); err == nil {
+		rules, _ := firewall.LoadRules(filepath.Join(cfg.DataDir, "run", "firewall-rules.json"))
+		tcp, udp := firewall.Ports(base, rules)
+		for _, p := range tcp {
+			if p != base.SSHPort { // never close the administrator's own way in
+				fmt.Printf("port\t%d/tcp\n", p)
+			}
+		}
+		for _, p := range udp {
+			fmt.Printf("port\t%d/udp\n", p)
+		}
+	}
+	st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
+	must(err)
+	defer st.Close()
+	list, err := st.Sites()
+	must(err)
+	for _, s := range list {
+		dbs, err := st.Databases(s.ID)
+		must(err)
+		for _, d := range dbs {
+			kind := "mariadb"
+			if d.IsPostgres() {
+				kind = "postgres"
+			}
+			fmt.Printf("%s\t%s\t%s\n", kind, d.Name, d.User)
+		}
+	}
+	targets, err := st.BackupTargets()
+	must(err)
+	for _, t := range targets {
+		var c backup.Config
+		_ = json.Unmarshal([]byte(t.Config), &c)
+		where := c.Path
+		if t.Kind != "local" {
+			where = t.Kind
+		}
+		fmt.Printf("backup\t%s\t%s\t%s\n", where, t.Password, t.Name)
+	}
 }
 
 // shieldDaemon is the root half of the attack protection.

@@ -128,6 +128,19 @@ Pe un server nou, `install.sh` fără `--hostname` și `--email` construiește b
 
 Dacă panelul e deja instalat și `install.sh` rulează fără opțiuni, el pornește doar `install/update.sh` și apoi actualizarea sistemului. Cu opțiuni, sau dacă panelul nu răspunde, rulează instalarea completă peste cea existentă, cu opțiunile salvate în `/etc/hpanel/install.args`; cele date acum au prioritate.
 
+## Ștergerea completă
+
+Panel → Setări → Ștergere, sau `sudo /opt/hpanel/bin/hpanel-uninstall` (același fișier ca `install/uninstall.sh`). Scoate tot ce a adus instalatorul și tot ce găzduiește panelul.
+
+- **Codul e al lui root, nu al panelului** (`internal/uninstall`). `hpanel-uninstall-request.service` face un cod de 8 cifre, îl trimite la e-mailul dat la instalare (din `/etc/hpanel/config.json`, pe care panelul nu îl poate schimba) și păstrează doar hash-ul, într-un fișier citit numai de root. Tot root verifică ce s-a scris. O sesiune furată sau un panel compromis nu poate porni singur ștergerea și nici nu poate muta codul pe altă adresă.
+- În panel, codul se cere doar cu adresa panelului scrisă de mână, parola contului și 2FA, dacă e activ. E valabil 10 minute, are 5 încercări și se poate cere din nou după un minut. E-mailul spune cine a cerut, de pe ce IP și ce se șterge.
+- Limită: panelul e în grupul Exim (pentru carantină), deci cine are deja controlul complet al procesului panelului ar putea citi mesajul în secunda în care stă în coadă. Codul apără de sesiuni furate, parole aflate și greșeli.
+- Ștergerea rulează ca `hpanel-uninstall.service`, independent de panel și de SSH. Log: `/var/log/hpanel-uninstall.log`, singurul fișier care rămâne.
+- **Ce era înainte rămâne.** La prima instalare, `install.sh` notează în `/etc/hpanel/preinstalled` pachetele, utilizatorii, porturile firewalld și serviciile existente. Dacă MariaDB sau PostgreSQL erau deja pe server, se șterg doar bazele și conturile panelului. Panelurile instalate înainte de această funcție nu au lista: acolo toate serverele de web, baze de date, e-mail și DNS se consideră ale panelului.
+- Rămân mereu: sistemul, SSH, uneltele generale (git, curl, Python, gcc), înregistrările din Cloudflare și copiile din S3 sau Google Drive. Un pachet a cărui scoatere ar lua cu el SSH, sudo, kernelul sau rețeaua nu se scoate.
+- `--keep-backups` (sau bifa din panel) păstrează `/var/backups/hpanel` și scrie acolo parolele depozitelor restic, în `PAROLE.txt` (root 0600); fără ele copiile nu se pot citi.
+- `--no-otp`, doar din linia de comandă: pentru un server care nu poate trimite e-mail. În locul codului se scrie adresa panelului. Nu slăbește nimic: cine e root poate șterge oricum orice.
+
 ## PHP per site
 
 La o instalare nouă se instalează doar cel mai nou lsphp, folosit implicit de toate site-urile. La actualizări versiunea rămâne aceeași și primește patch-uri (la rularea installerului și noaptea, prin `hpanel-os-update.service`). Se trece la alta doar cu `--php-upgrade` sau când versiunea a dispărut din repo.
