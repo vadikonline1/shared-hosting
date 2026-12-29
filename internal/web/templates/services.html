@@ -28,7 +28,8 @@
       <td class="actions">
         {{if .Running}}<form method="post" action="/services/{{.Unit}}/restart" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Repornește</button></form>
         {{if not .NoStop}}<form method="post" action="/services/{{.Unit}}/stop" class="inline" data-confirm="Oprești {{.Name}}? Rămâne oprit și după restartul serverului."><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm"><svg><use href="/static/icons.svg#stop"/></svg>Oprește</button></form>{{end}}
-        {{else}}<form method="post" action="/services/{{.Unit}}/start" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#play"/></svg>Pornește</button></form>{{end}}
+        {{else}}<form method="post" action="/services/{{.Unit}}/start" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#play"/></svg>Pornește</button></form>
+        {{if and (eq .Enabled "enabled") (not .NoStop)}}<form method="post" action="/services/{{.Unit}}/stop" class="inline" data-confirm="Oprești {{.Name}}? Rămâne oprit și după restartul serverului."><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm"><svg><use href="/static/icons.svg#stop"/></svg>Oprește</button></form>{{end}}{{end}}
       </td></tr>
     {{else}}<tr><td colspan="4" class="empty">Niciun serviciu găsit.</td></tr>{{end}}
     </tbody>

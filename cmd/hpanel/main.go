@@ -565,7 +565,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	mon := &monitor.Monitor{
 		Read: sysinfo.Reader{}.Read,
 		Services: func(ctx context.Context) map[string]string {
-			return monitor.SystemdStates(ctx, monitor.DefaultServices)
+			return services.DropUnneeded(monitor.SystemdStates(ctx, monitor.DefaultServices), m.ServiceNeeds())
 		},
 		Update:   func() map[string]string { return firewall.ReadStatus(filepath.Join(stateDir, "update-status")) },
 		Notify:   m.Notify,

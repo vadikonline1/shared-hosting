@@ -17,8 +17,8 @@ D=` + dir + `
 if [ "$1" = show ]; then cat $D/show; exit 0; fi
 echo "$*" >> $D/log
 case "$1" in
-  enable) sed -i "/^Id=$4.service/{n;n;s/ActiveState=.*/ActiveState=active/}" $D/show ;;
-  disable) sed -i "/^Id=$4.service/{n;n;s/ActiveState=.*/ActiveState=inactive/}" $D/show ;;
+  enable) sed -i "/^Id=$4.service/{n;n;s/ActiveState=.*/ActiveState=active/;n;s/=.*/=enabled/}" $D/show ;;
+  disable) sed -i "/^Id=$4.service/{n;n;s/ActiveState=.*/ActiveState=inactive/;n;s/=.*/=disabled/}" $D/show ;;
 esac
 `
 	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
@@ -69,6 +69,36 @@ func TestValidate(t *testing.T) {
 	}
 	if a := (Request{Unit: "mariadb", Action: "stop"}).Args(); strings.Join(a, " ") != "disable --now -- mariadb" {
 		t.Fatal(a)
+	}
+}
+
+// A crashed service nobody needs is disabled; one that a site needs is
+// started again and stays visible to the monitor.
+func TestCrashedDocker(t *testing.T) {
+	for _, needed := range []bool{false, true} {
+		d := t.TempDir()
+		spool := filepath.Join(d, "spool")
+		os.Mkdir(spool, 0o755)
+		os.WriteFile(filepath.Join(d, "show"), []byte("Id=hpapps-docker.service\nLoadState=loaded\nActiveState=failed\nUnitFileState=enabled\n"), 0o644)
+		sc := fakeSystemctl(t, d)
+		need := map[string]bool{"apps": needed}
+		c := &Controller{Spool: spool, Systemctl: sc, Auto: func() bool { return true }, Needed: func() map[string]bool { return need }}
+		if err := c.Reconcile(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		Apply(spool, filepath.Join(d, "r.json"), sc)
+		logb, _ := os.ReadFile(filepath.Join(d, "log"))
+		want := "disable --now -- hpapps-docker\n"
+		if needed {
+			want = "enable --now -- hpapps-docker\n"
+		}
+		if string(logb) != want {
+			t.Fatalf("needed=%v: %q", needed, logb)
+		}
+		got := DropUnneeded(map[string]string{"hpapps-docker": "failed", "mariadb": "failed", "dovecot": "active"}, need)
+		if _, seen := got["hpapps-docker"]; seen != needed || got["mariadb"] != "failed" || got["dovecot"] != "active" {
+			t.Fatalf("needed=%v: %v", needed, got)
+		}
 	}
 }
 

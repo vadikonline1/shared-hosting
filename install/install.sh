@@ -614,6 +614,28 @@ as_panel "$ACME_HOME/acme.sh" --home "$ACME_HOME" --config-home "$ACME_HOME/data
 as_panel "$ACME_HOME/acme.sh" --home "$ACME_HOME" --config-home "$ACME_HOME/data" --register-account -m "$EMAIL" || true
 
 # ---------------------------------------------------- rootless Docker (apps)
+# dockerd needs the iptables command and the kernel's xt modules. Rocky/RHEL 10
+# installs neither by default: without them it exits with "failed to create NAT
+# chain DOCKER". The modules must match the running kernel, and are loaded at
+# boot because the rootless daemon can't load them.
+docker_iptables() {
+  local mods="nft_compat xt_addrtype xt_conntrack xt_MASQUERADE xt_nat xt_mark" pkg=iptables extra
+  [[ $FAMILY == rhel ]] && pkg=iptables-nft
+  if [[ $FAMILY == rhel ]] && ! modprobe -a $mods 2>/dev/null; then
+    extra="kernel-modules-extra-$(uname -r)"
+    if pkg_available "$extra"; then
+      # Together: alone, iptables-nft pulls the modules of the newest kernel.
+      pkg_install "$pkg" "$extra" || warn "$extra nu s-a instalat"
+    elif pkg_available kernel-modules-extra; then
+      pkg_install kernel kernel-modules-extra || warn "kernel-modules-extra nu s-a instalat"
+    fi
+    modprobe -a $mods 2>/dev/null || warn "Docker nu pornește fără modulele iptables ale kernelului $(uname -r): repornește serverul ca să ruleze kernelul nou"
+  fi
+  command -v iptables >/dev/null || pkg_install "$pkg" || warn "iptables nu s-a instalat: Docker nu va porni"
+  if [[ $FAMILY == rhel ]]; then
+    printf '%s\n' "# hpanel: iptables pentru Docker rootless" $mods > /etc/modules-load.d/hpanel-docker.conf
+  fi
+}
 DOCKER_SOCK=""
 if [[ $WITH_DOCKER == 1 ]]; then
   log "Docker rootless pentru aplicații Node.js/Docker (utilizator $APPS_USER)"
@@ -629,6 +651,7 @@ if [[ $WITH_DOCKER == 1 ]]; then
     fi
     pkg_install docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras
   fi
+  docker_iptables
   # Compose and buildx: Docker sites built from Git (compose.yaml / Dockerfile).
   command -v docker >/dev/null && ! docker compose version >/dev/null 2>&1 && \
     { pkg_install docker-compose-plugin docker-buildx-plugin || warn "docker compose nu s-a instalat: site-urile Docker din Git cu compose nu vor merge"; }
@@ -871,6 +894,10 @@ if [[ $MALDET == 1 ]]; then
 elif [[ -f /etc/systemd/system/hpanel-malware.path ]]; then
   systemctl disable --now hpanel-malware.path hpanel-malware-scan.timer 2>/dev/null || true
 fi
+# Docker turned off from the panel (or automatically, when no site uses it) is
+# disabled: an update leaves it so. The panel starts it when a site needs it.
+DOCKER_OFF=0
+[[ $WITH_DOCKER == 1 && "$(systemctl is-enabled hpapps-docker.service 2>/dev/null || true)" == disabled ]] && DOCKER_OFF=1
 [[ $WITH_DOCKER == 1 ]] && install -m 0644 "$REPO_DIR"/install/systemd/hpapps-docker.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now hpanel-ols-reload.path
@@ -897,7 +924,9 @@ if [[ $SITE_USERS == 1 ]]; then
 else
   systemctl disable --now hpanel-siteusers.path hpanel-term.service 2>/dev/null || true
 fi
-if [[ $WITH_DOCKER == 1 ]]; then
+if [[ $WITH_DOCKER == 1 && $DOCKER_OFF == 1 ]]; then
+  log "Docker rootless e oprit din panel: rămâne oprit"
+elif [[ $WITH_DOCKER == 1 ]]; then
   systemctl enable --now hpapps-docker.service
   for _ in $(seq 1 30); do [[ -S $DOCKER_SOCK ]] && break; sleep 1; done
   [[ -S $DOCKER_SOCK ]] || warn "Docker rootless nu a pornit: journalctl -u hpapps-docker"
