@@ -21,18 +21,18 @@ func TestServicesPage(t *testing.T) {
 	os.Mkdir(spool, 0o755)
 	sc := filepath.Join(d, "systemctl")
 	os.WriteFile(sc, []byte(`#!/bin/sh
-printf 'Id=lsws.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nMemoryCurrent=1048576\n\nId=hpapps-docker.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nMemoryCurrent=\n\nId=dovecot.service\nLoadState=loaded\nActiveState=inactive\nUnitFileState=disabled\nMemoryCurrent=\n'
+printf 'Id=lsws.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nMemoryCurrent=1048576\n\nId=hpapps-docker.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nMemoryCurrent=\n\nId=dovecot.service\nLoadState=loaded\nActiveState=inactive\nUnitFileState=disabled\nMemoryCurrent=\n\nId=rspamd.service\nLoadState=loaded\nActiveState=failed\nUnitFileState=enabled\n'
 `), 0o755)
 	e.srv.Sites.Services = &services.Controller{Spool: spool, ResultPath: filepath.Join(d, "r.json"), Systemctl: sc,
 		Auto: func() bool { return e.srv.Store.Setting(SettingServicesAuto) != "off" }, Needed: e.srv.Sites.ServiceNeeds}
 	_, body := e.get("/services")
-	for _, want := range []string{"Server web + PHP", "Docker (rootless)", "1.0 MiB", `/services/dovecot/start`, `/services/hpapps-docker/stop`} {
+	for _, want := range []string{"Server web + PHP", "Docker (rootless)", "1.0 MiB", `/services/dovecot/start`, `/services/hpapps-docker/stop`, `/services/rspamd/start`, `/services/rspamd/stop`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
 		}
 	}
-	if strings.Contains(body, "/services/lsws/stop") {
-		t.Fatal("lsws must not be stoppable")
+	if strings.Contains(body, "/services/lsws/stop") || strings.Contains(body, "/services/dovecot/stop") {
+		t.Fatal("lsws or a stopped service must not be stoppable")
 	}
 	if _, body := e.post("/services/lsws/restart", url.Values{}); !strings.Contains(body, "Cerere trimisă") {
 		t.Fatal(body)

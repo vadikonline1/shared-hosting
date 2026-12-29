@@ -117,12 +117,27 @@ func (c *Controller) Reconcile(ctx context.Context) error {
 		case want && !s.Running():
 			errs = append(errs, Submit(c.Spool, Request{Unit: s.Unit, Action: "start", Auto: true}))
 			c.log(fmt.Sprintf("pornit automat %s (există site-uri care îl folosesc)", s.Name))
-		case !want && s.Running():
+		case !want && (s.Running() || s.Enabled == "enabled"):
+			// Also when it crashed: still enabled, it would try again at
+			// every boot and be reported as down.
 			errs = append(errs, Submit(c.Spool, Request{Unit: s.Unit, Action: "stop", Auto: true}))
 			c.log(fmt.Sprintf("oprit automat %s (niciun site nu îl folosește)", s.Name))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// DropUnneeded removes from states (unit -> ActiveState) the services that
+// do not run and that no site needs now: nobody misses them, so the monitor
+// must not report them. Running ones stay.
+func DropUnneeded(states map[string]string, need map[string]bool) map[string]string {
+	for unit, active := range states {
+		s, ok := Lookup(unit)
+		if ok && s.Need != "" && !need[s.Need] && !(State{Active: active}).Running() {
+			delete(states, unit)
+		}
+	}
+	return states
 }
 
 // Loop reconciles every interval until ctx ends.

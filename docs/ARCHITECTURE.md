@@ -403,7 +403,7 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 ## Controlul serviciilor
 
 - Pagina „Servicii” (doar administratori) arată serviciile instalate dintr-o listă fixă (OpenLiteSpeed + PHP, MariaDB, PostgreSQL, BIND, Exim, Dovecot, Rspamd, Redis/Valkey, ClamAV, Docker rootless, cron) cu starea și memoria lor (`systemctl show`, fără privilegii).
-- Pornire/oprire/repornire: panelul scrie o cerere JSON în `/var/lib/hpanel/run/services/`; `hpanel-services.path` (DirectoryNotEmpty) pornește ca root `hpanel service-apply`, care verifică din nou lista fixă, rulează `systemctl enable --now` / `disable --now` / `restart` și golește directorul. Rezultatele: `/var/lib/hpanel-state/services.json`. OpenLiteSpeed poate fi doar repornit.
+- Pornire/oprire/repornire: panelul scrie o cerere JSON în `/var/lib/hpanel/run/services/`; `hpanel-services.path` (DirectoryNotEmpty) pornește ca root `hpanel service-apply`, care verifică din nou lista fixă, rulează `systemctl enable --now` / `disable --now` / `restart` și golește directorul. Rezultatele: `/var/lib/hpanel-state/services.json`. OpenLiteSpeed poate fi doar repornit. Un serviciu nefolosit de niciun site (Docker, e-mail, PostgreSQL, DNS) nu apare în alerte și în raportul zilnic dacă nu rulează; modul automat îl dezactivează și când a căzut. Docker dezactivat rămâne așa după actualizarea panelului.
 - Oprire automată (implicit activă): la 5 minute, Docker rootless rulează doar dacă există site-uri Node.js/Docker, iar Dovecot și Rspamd doar dacă un domeniu are e-mail. Crearea unei aplicații sau activarea e-mailului pornește serviciul și așteaptă să fie activ. Un serviciu oprit e și dezactivat, deci monitorizarea nu îl raportează ca picat.
 
 ## Site-uri CMS (WordPress)
