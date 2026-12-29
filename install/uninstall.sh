@@ -315,10 +315,15 @@ remove_all() {
   had_pkg restic || remove_pkgs restic restic
   had_pkg rclone || remove_pkgs rclone rclone
   if [[ $FAMILY == debian ]]; then
-    # Only the libraries that nothing needs since a moment ago; common tools stay.
-    local lone; mapfile -t lone < <(comm -13 <(echo "$before") <(unneeded) | grep -vE "$CRITICAL" \
-      | grep -vxE 'locales|apparmor|logrotate|lsof|rsync|iptables|cron|sysstat|less|nano|vim.*' | while read -r u; do had "pkg $u" || echo "$u"; done)
-    if [[ ${#lone[@]} -gt 0 && -n ${lone[0]} ]]; then
+    # Only the libraries that nothing needs since a moment ago; common tools and
+    # what was here before stay, with what they need: marked as wanted meanwhile.
+    local u lone keep=()
+    while read -r u; do
+      if [[ $u =~ ^(locales|apparmor|logrotate|lsof|rsync|iptables|cron|sysstat|less|nano|vim.*)$ || $u =~ $CRITICAL ]] || had "pkg $u" || grep -qxF "$u" <<<"$before"; then keep+=("$u"); fi
+    done < <(unneeded)
+    [[ ${#keep[@]} -gt 0 ]] && apt-mark manual "${keep[@]}" >/dev/null
+    mapfile -t lone < <(unneeded)
+    if [[ ${#lone[@]} -gt 0 ]]; then
       echo "biblioteci rămase fără folos: ${#lone[@]}"
       if apt-get -s remove "${lone[@]}" | awk '$1 == "Purg" || $1 == "Remv" {print $2}' | sort -u | comm -13 <(printf '%s\n' "${lone[@]}" | sort -u) - | grep -q .; then
         warn "bibliotecile rămân: de ele depind alte programe"
@@ -326,6 +331,7 @@ remove_all() {
         apt-get remove -y -q "${lone[@]}" >/dev/null || warn "unele biblioteci au rămas"
       fi
     fi
+    [[ ${#keep[@]} -gt 0 ]] && apt-mark auto "${keep[@]}" >/dev/null
     wipe /etc/apt/apt.conf.d/99hpanel-os-update
     apt-get update -q >/dev/null 2>&1
   fi
@@ -345,6 +351,7 @@ remove_all() {
   had "path /var/vmail" || wipe /var/vmail
   [[ $KEEP == 1 ]] || wipe /var/backups/hpanel
   find /etc/systemd/system -depth \( -name 'hpanel*' -o -name 'hpapps*' \) -exec rm -rf {} +
+  rm -f /var/lib/systemd/timers/stamp-hpanel-*.timer
   find /run/systemd/transient -name 'hpanel-*' ! -name 'hpanel-uninstall*' -delete 2>/dev/null
   systemctl daemon-reload
   systemctl reset-failed 'hpanel*' 'hpapps*' 2>/dev/null
