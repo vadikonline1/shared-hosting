@@ -149,6 +149,8 @@ func HoldReason(hold string) string {
 		return "prea mulți destinatari: " + rest
 	case "carantina":
 		return "reținut: site-ul e în carantină"
+	case "limita-casuta":
+		return "limita pe oră a căsuței depășită (300 de destinatari)"
 	case "manual":
 		if rest != "" {
 			return "pus în carantină de administrator " + rest
@@ -288,6 +290,13 @@ func (m *Manager) ReleaseQuarantine(ctx context.Context, qid int64, by, note str
 	}
 	if err := m.Store.BumpOutGen(site.ID); err != nil {
 		return 0, err
+	}
+	if alerts, err := m.Store.MailAlerts(true, 10000); err == nil {
+		for _, a := range alerts {
+			if a.Key == store.SiteSender(site.ID) {
+				_ = m.Store.CloseMailAlert(a.ID, by)
+			}
+		}
 	}
 	m.writeOutmailLogged()
 	n := 0

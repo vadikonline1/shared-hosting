@@ -124,6 +124,8 @@ var funcs = template.FuncMap{
 	"malwareStatus": malwareStatus,
 	"ruleName":      shield.RuleName,
 	"healthRoute":   sites.RouteLine,
+	"holdReason":    sites.HoldReason,
+	"mailScore":     mailScore,
 	"list":          func(v ...string) []string { return v },
 	"hasPrefix":     strings.HasPrefix,
 	"uptime":        sysinfo.Uptime,
@@ -154,7 +156,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "malware", "shield", "dbfull", "health", "uninstall"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall"} {
 		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -240,6 +242,12 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /malware/scan", adminOnly(s.malwareScan))
 	authed.HandleFunc("POST /malware/{hit}/{op}", adminOnly(s.malwareOp))
 	authed.HandleFunc("POST /sites/{id}/malware-scan", s.siteMalwareScan)
+	authed.HandleFunc("GET /maillog", adminOnly(s.mailLogPage))
+	authed.HandleFunc("GET /maillog/{msg}", adminOnly(s.mailLogMessage))
+	authed.HandleFunc("POST /maillog/settings", adminOnly(s.mailLogSettings))
+	authed.HandleFunc("POST /maillog/alerts/{alert}/close", adminOnly(s.mailAlertClose))
+	authed.HandleFunc("GET /sites/{id}/maillog", s.siteMailLog)
+	authed.HandleFunc("GET /sites/{id}/maillog/{msg}", s.siteMailLogMessage)
 	authed.HandleFunc("GET /quarantine", adminOnly(s.quarantinePage))
 	authed.HandleFunc("POST /quarantine/defaults", adminOnly(s.quarantineDefaults))
 	authed.HandleFunc("POST /quarantine/add", adminOnly(s.quarantineAdd))
@@ -363,6 +371,8 @@ type page struct {
 	Data      any
 	// Quarantined: sites in mail quarantine (admins; sidebar badge).
 	Quarantined int
+	// MailAlerts: senders that look like spam (admins; sidebar badge).
+	MailAlerts int
 	// Malware: open antivirus detections (admins; sidebar badge).
 	Malware int
 	// Down: domains reported down (admins; sidebar badge).
@@ -395,11 +405,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 		if p.Admin {
 			q, _ := s.Store.QuarantinedSites()
 			p.Quarantined = len(q)
+			p.MailAlerts = s.Store.OpenMailAlerts()
 			p.Malware = s.Store.OpenMalwareCount(0)
 			p.Down = s.Store.DownHosts()
 		}
 	}
-	if err := s.pages[name].Execute(w, page{Quarantined: p.Quarantined, Malware: p.Malware, Down: p.Down, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
+	if err := s.pages[name].Execute(w, page{Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }

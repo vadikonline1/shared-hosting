@@ -218,6 +218,16 @@ Mesajul peste limită, cel cu scor rspamd de respingere și tot ce trimite un si
 
 Limită cunoscută: mailul trimis prin SMTP local cu un domeniu de expeditor care nu e al niciunui site, sau de site-uri care împart utilizatorul `hpsites` și folosesc un expeditor străin, nu poate fi atribuit unui site și nu are limite.
 
+## Jurnalul de e-mail și analiza de spam
+
+Pagina **Jurnal e-mail** (admin) arată tot ce se expediază de pe server; din pagina site-ului, proprietarul vede doar ce ține de site-ul lui. Se păstrează metadatele (expeditor, destinatari, subiect, scor, răspunsul serverului destinatar), niciodată conținutul, implicit 30 de zile și cel mult 500.000 de mesaje.
+
+- **Sursa** e jurnalul principal Exim, citit de panel (`internal/outmail/log.go`) fără root, prin ACL-ul de fișier pe care îl are deja Protecția. Fiecare mesaj plecat de aici primește din ACL-uri o linie `hpanel-out` cu site-ul, scorul rspamd, motivul reținerii, scriptul PHP (`mail.add_x_header`; antetul e scos înainte de trimitere) și directorul din care a fost apelat `sendmail`. Restul vine din liniile obișnuite Exim. Poziția citită se salvează odată cu mesajele, deci repornirea panelului și rotația jurnalului nu pierd nimic.
+- **Expeditorii** sunt de trei feluri: site (codul lui), căsuță (webmail sau program de e-mail) și server (notificări, sistem, sau SMTP local cu un domeniu care nu e al niciunui site: așa se vede și mailul care nu poate fi atribuit).
+- **Analiza** (`internal/outmail/analyze.go`) rulează în fiecare minut pe ultimele 24 de ore ale fiecărui expeditor activ. Semnele dau puncte: conținut de spam (rspamd de la 10; un `mail()` simplu are deja vreo 6), refuzuri ca spam sau IP blocat, adrese inexistente, același subiect către multe adrese, volum mult peste obișnuit, expeditor din alt domeniu, căsuță peste limita pe oră. De la 3 puncte e suspect (alertă și notificare), de la 8 trimite spam: site-ul intră automat în carantină, dacă opțiunea nu e oprită. Volumul singur nu ajunge la 8. Expeditorii tranzacționali nu sunt judecați după volum.
+- O alertă închisă de admin sau o eliberare din carantină înseamnă că mesajele de până atunci nu se mai judecă. O alertă se închide singură după 6 ore de liniște.
+- Căsuțele nu sunt blocate automat, doar limitate la 300 de destinatari pe oră (și din webmail); alerta recomandă schimbarea parolei.
+
 ## phpMyAdmin și pgAdmin
 
 În pagina site-ului, la Baze de date, fiecare bază are un buton: phpMyAdmin pentru MariaDB, pgAdmin 4 pentru PostgreSQL. Nu cer a doua parolă și nu au o adresă publică proprie.

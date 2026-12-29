@@ -487,3 +487,4 @@ input.num{width:7.5rem}
   .route li{border-top:0;border-left:3px solid var(--border-strong);padding:0 0 12px 14px}
   .route li::before{top:2px;left:-8px}
 }
+.card > form.row + .table-wrap{margin-top:var(--sp-4)}
