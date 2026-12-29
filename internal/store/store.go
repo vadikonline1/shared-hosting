@@ -350,7 +350,28 @@ CREATE TABLE IF NOT EXISTS shield_events (
   until INTEGER NOT NULL DEFAULT 0,
   detail TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS shield_events_at ON shield_events(at);`
+CREATE INDEX IF NOT EXISTS shield_events_at ON shield_events(at);
+CREATE TABLE IF NOT EXISTS site_health (
+  host TEXT PRIMARY KEY,
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  off INTEGER NOT NULL DEFAULT 0,       -- not checked
+  path TEXT NOT NULL DEFAULT '/',
+  state TEXT NOT NULL DEFAULT '',
+  since INTEGER NOT NULL DEFAULT 0,     -- in this state
+  checked_at INTEGER NOT NULL DEFAULT 0,
+  fails INTEGER NOT NULL DEFAULT 0,     -- failed checks in a row
+  alerted INTEGER NOT NULL DEFAULT 0,   -- the admin was told it is down
+  was_up INTEGER NOT NULL DEFAULT 0,    -- visitors could load it once
+  result TEXT NOT NULL DEFAULT ''       -- JSON of health.Result
+);
+CREATE TABLE IF NOT EXISTS health_events (
+  id INTEGER PRIMARY KEY,
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  host TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  up INTEGER NOT NULL,
+  message TEXT NOT NULL
+);`
 
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")

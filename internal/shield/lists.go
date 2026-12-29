@@ -293,6 +293,11 @@ func (ls *listStore) cloudflare() []netip.Prefix {
 	return Merge(append(l, ls.load("cloudflare")...))
 }
 
+// Cloudflare returns Cloudflare's current networks.
+func Cloudflare(p Paths) []netip.Prefix {
+	return (&listStore{Dir: p.ListsDir}).cloudflare()
+}
+
 func writeAtomic(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".shield-*")
 	if err != nil {
