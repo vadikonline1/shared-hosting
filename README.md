@@ -33,6 +33,16 @@ Actualizări: panelul se actualizează singur din `main`, iar sistemul își ins
 
 DNS-ul pentru `panel.exemplu.ro` trebuie să indice serverul înainte de emiterea certificatului.
 
+## Ștergere completă
+
+Panel → Setări → Ștergere, sau pe server:
+
+```bash
+sudo /opt/hpanel/bin/hpanel-uninstall            # --keep-backups păstrează backupurile locale
+```
+
+Șterge definitiv panelul, site-urile, bazele de date, căsuțele de e-mail și programele instalate de panel. Pornește doar cu un cod trimis la e-mailul dat la instalare. Dacă serverul nu poate trimite e-mail, `--no-otp` cere în loc adresa panelului. Programele care erau pe server înaintea panelului rămân. Detalii: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#ștergerea-completă).
+
 ## Rulare locală (Docker)
 
 Stiva din `deploy/dev` pornește OpenLiteSpeed real + MariaDB, cu aceiași utilizatori și aceleași directoare ca pe un server:

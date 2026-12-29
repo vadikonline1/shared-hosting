@@ -269,6 +269,22 @@ pkg_available() {
   fi
 }
 
+# What is on the server before the panel: install/uninstall.sh leaves it here.
+if [[ ! -e "$ETC/config.json" && ! -e "$ETC/preinstalled" ]]; then
+  install -d -m 0700 "$ETC"
+  {
+    if [[ $FAMILY == debian ]]; then dpkg-query -W -f '${db:Status-Abbrev}\t${Package}\n' | awk '$1 == "ii" {print "pkg " $2}'
+    else rpm -qa --qf 'pkg %{NAME}\n'; fi
+    for s in postfix docker named; do systemctl is-enabled -q "$s" 2>/dev/null && echo "service $s"; done
+    if systemctl is-active -q firewalld; then firewall-cmd --permanent --list-ports | tr ' ' '\n' | sed '/./!d; s/^/port /'; fi
+    getsebool httpd_can_network_connect 2>/dev/null | awk '{print "sebool " $1 " " $3}' || true
+    { getent passwd; getent group; } | sed 's/^\([^:]*\):.*/user \1/'
+    for s in /usr/local/maldetect /var/vmail; do [[ -d $s ]] && echo "path $s"; done
+    true
+  } | sort -u > "$ETC/preinstalled.new"
+  mv "$ETC/preinstalled.new" "$ETC/preinstalled"
+fi
+
 log "Pachete de bază"
 if [[ $FAMILY == debian ]]; then
   apt-get update -q
@@ -977,6 +993,12 @@ if [[ "$REPO_DIR" != "$SRC_DIR" ]]; then
   chown -R root:root "$SRC_DIR" 2>/dev/null || true
   chmod -R go-w "$SRC_DIR" 2>/dev/null || true
 fi
+# Complete removal (Setări -> Ștergere), after a code sent by root.
+install -o root -g root -m 0700 "$REPO_DIR/install/uninstall.sh" "$BIN_DIR/hpanel-uninstall"
+install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$DATA_DIR/run/uninstall"
+install -m 0644 "$REPO_DIR"/install/systemd/hpanel-uninstall-request.path "$REPO_DIR"/install/systemd/hpanel-uninstall-request.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now hpanel-uninstall-request.path
 touch "$DATA_DIR/run/update-trigger"; chown "$PANEL_USER:$PANEL_USER" "$DATA_DIR/run/update-trigger"
 install -m 0644 "$REPO_DIR"/install/systemd/hpanel-update.service "$REPO_DIR"/install/systemd/hpanel-update.timer \
   "$REPO_DIR"/install/systemd/hpanel-update.path /etc/systemd/system/
@@ -1100,6 +1122,8 @@ cat <<DONE
  Webmail:    $( [[ -n "$WM_ROOT" ]] && echo "https://webmail.$HOSTNAME_PANEL (și webmail.<domeniu> pentru site-urile cu alias de panel; DNS A spre server)" || echo "nu" )
  E-mail:     $( [[ $WITH_MAIL == 1 ]] && echo "IMAP 993, POP3 995, SMTP 587/465 la $HOSTNAME_PANEL (activare per site din panel)" || echo "doar SMTP local (--no-mail)" )
              Setează PTR (reverse DNS) pentru IP-ul serverului la $HOSTNAME_PANEL.
+
+ Ștergere completă: panel → Setări → Ștergere sau sudo $BIN_DIR/hpanel-uninstall (cod pe e-mail).
 
  De aici încolo nimic din hpanel nu rulează ca root.
  Resetare parolă (și 2FA): echo 'parolanoua123' | sudo -u hpanel $BIN_DIR/hpanel admin admin

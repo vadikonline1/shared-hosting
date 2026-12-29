@@ -9,6 +9,7 @@
   {{if .Data.SystemOn}}<a href="#system"><svg class="i i-sm"><use href="/static/icons.svg#server"/></svg>Sistem</a>{{end}}
   <a href="#notify"><svg class="i i-sm"><use href="/static/icons.svg#activity"/></svg>Notificări</a>
   <a href="#apps"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicații</a>
+  {{if .Data.Uninstall}}<a href="#uninstall"><svg class="i i-sm"><use href="/static/icons.svg#trash"/></svg>Ștergere</a>{{end}}
 </nav>
 <div class="stack-lg">
 <section class="card" id="cloudflare" data-tab>
@@ -162,5 +163,9 @@
   <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#box"/></svg>Aplicații</h2>{{if .Data.AppsEnabled}}<span class="badge on">Docker rootless</span>{{else}}<span class="badge">indisponibil</span>{{end}}</div>
   <p>{{if .Data.AppsEnabled}}Site-urile Node.js și Docker rulează ca utilizatorul <code>hpapps</code>, fără root.{{else}}Docker nu este configurat pe acest server (reinstalează fără <code>--no-docker</code>).{{end}}</p>
 </section>
+{{if .Data.Uninstall}}<section class="card danger-zone" id="uninstall" data-tab>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#trash"/></svg>Șterge tot panelul de pe server</h2><p>Panelul, site-urile, bazele de date, căsuțele de e-mail și programele instalate de el. Se confirmă cu parola și cu un cod primit pe e-mail.</p></div></div>
+  <div class="form-actions"><a class="btn danger" href="/settings/uninstall">Continuă spre ștergere</a></div>
+</section>{{end}}
 </div>
 {{end}}

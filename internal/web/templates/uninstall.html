@@ -1,0 +1,48 @@
+{{define "crumbs"}}<a href="/settings">Setări</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Ștergerea panelului</span>{{end}}
+{{define "content"}}
+<div class="page-head"><div><h1>Ștergerea completă a panelului</h1><p>Scoate de pe {{.PanelHost}} tot ce a instalat și găzduiește panelul. Nu poate fi anulată.</p></div></div>
+{{if .Data.State.Started}}
+<section class="card danger-zone">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#trash"/></svg>Ștergerea a pornit</h2></div>
+  <p>Panelul și site-urile se opresc în câteva secunde, iar pagina aceasta nu se va mai încărca. Durează câteva minute.</p>
+  <p class="mute small">Progresul și rezultatul rămân pe server, în <code>/var/log/hpanel-uninstall.log</code>.</p>
+</section>
+{{else}}
+<div class="stack-lg">
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#info"/></svg>Ce se întâmplă</h2></div>
+  <dl class="kv">
+    <dt>Se șterg</dt><dd>{{if eq .Data.Sites 1}}1 site{{else}}{{.Data.Sites}} site-uri{{end}} cu toate fișierele, {{if eq .Data.Databases 1}}1 bază de date{{else}}{{.Data.Databases}} baze de date{{end}}, căsuțele de e-mail, certificatele, conturile și setările panelului</dd>
+    <dt>Se dezinstalează</dt><dd>OpenLiteSpeed și PHP, MariaDB, PostgreSQL, Exim, Dovecot, rspamd, Redis, Docker, ClamAV, BIND, phpMyAdmin, pgAdmin și webmailul, împreună cu datele lor. Programele care erau pe server înaintea panelului rămân, fără datele panelului; la panelurile instalate înainte de 30 decembrie 2026 nu se știe care erau, deci se scot toate, cu toate bazele de date din ele.</dd>
+    <dt>Rămân</dt><dd>sistemul de operare, accesul SSH, programele generale (git, curl, Python, gcc), DNS-ul din Cloudflare și copiile din S3 sau Google Drive</dd>
+    <dt>Firewall</dt><dd>regulile panelului dispar, deci SSH nu mai e limitat la IP-urile permise</dd>
+  </dl>
+  {{if .Data.Remote}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Copiile din S3 sau Google Drive nu pot fi citite fără parola depozitului. Notează parolele din <a href="/backups">Backup</a> înainte.</div></div>{{end}}
+</section>
+{{if .Data.Waiting}}
+<section class="card danger-zone">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#key"/></svg>Codul de pe e-mail</h2><p>Trimis pe {{.Data.State.Email}}, valabil până la {{.Data.State.Expires.Format "15:04"}} (ora serverului).</p></div></div>
+  <form method="post" action="/settings/uninstall/confirm" class="stack" data-confirm="Ștergi definitiv panelul și toate site-urile de pe acest server?">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="field">Cod<input name="code" class="mono" inputmode="numeric" autocomplete="one-time-code" placeholder="8 cifre" required></label>
+    <p class="mute small">{{if .Data.State.KeepBackups}}Backupurile locale rămân în <code>/var/backups/hpanel</code>.{{else}}Se șterg și backupurile locale.{{end}}</p>
+    <div class="form-actions"><button class="danger"><svg><use href="/static/icons.svg#trash"/></svg>Șterge tot definitiv</button></div>
+  </form>
+</section>
+{{end}}
+<section class="card{{if not .Data.Waiting}} danger-zone{{end}}">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#lock"/></svg>{{if .Data.Waiting}}Cere alt cod{{else}}Cere codul de confirmare{{end}}</h2><p>Codul ajunge la e-mailul administratorului dat la instalare, nu la cel din contul tău.</p></div></div>
+  <form method="post" action="/settings/uninstall/code" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="form-grid">
+      <label class="field">Adresa panelului <span class="hint">scrie {{.PanelHost}}</span><input name="host" class="mono" autocomplete="off" required></label>
+      <label class="field">Parola contului tău<input name="password" type="password" autocomplete="current-password" required></label>
+      {{if .Data.TOTP}}<label class="field">Codul din aplicația de autentificare<input name="totp" class="mono" inputmode="numeric" autocomplete="off" required></label>{{end}}
+    </div>
+    <label class="check"><input type="checkbox" name="keep_backups" value="1"> păstrează backupurile locale și parolele lor în <code>/var/backups/hpanel</code></label>
+    <div class="form-actions"><button class="{{if .Data.Waiting}}ghost{{else}}danger{{end}}">Trimite codul pe e-mail</button></div>
+  </form>
+</section>
+</div>
+{{end}}
+{{end}}

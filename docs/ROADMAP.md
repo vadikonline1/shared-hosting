@@ -62,6 +62,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Folder propriu pentru fiecare domeniu (`public_html/<domeniu>`), subdomenii și domenii suplimentare în același site, cu DNS și SSL proprii
 - [x] Un certificat pentru domeniu și toate subdomeniile lui: wildcard cu DNS în Cloudflare, altfel subdomeniul e adăugat și certificatul se emite din nou
 - [x] `private_html/` per site pentru fișiere secrete, nevăzut de serverul web; `.env`, cheile și copiile de baze de date ajunse în `public_html/` se mută automat acolo
+- [x] Ștergerea completă a panelului de pe server (panel → Setări → Ștergere sau `hpanel-uninstall`), pornită doar cu un cod trimis de root pe e-mail
 - [x] Mai mulți utilizatori: administratori și clienți care văd doar site-urile atribuite
 - [x] Jurnal de acțiuni (cine, de pe ce IP, ce a modificat), fără valorile din formulare
 - [x] Contul MariaDB al panelului fără `FILE`, `SUPER`, `SHUTDOWN`, `PROCESS` și fără privilegiile administrative fine

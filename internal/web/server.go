@@ -27,6 +27,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/sysinfo"
+	"github.com/vadikonline1/shared-hosting/internal/uninstall"
 )
 
 //go:embed templates/*.html
@@ -54,6 +55,8 @@ type Server struct {
 	// OS are the files of the system updates. The card is hidden until root
 	// has reported once (the dev stack has no such unit).
 	OS osupdate.Paths
+	// Uninstall removes the whole panel, after a code that root mails.
+	Uninstall uninstall.Paths
 	// Firewall: Base is root's file (public ports); Rules the file the panel
 	// writes and Trigger the one hpanel-firewall-apply.path watches; Status
 	// root's result. Empty FirewallRules: the firewall page is hidden.
@@ -150,7 +153,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "malware", "shield", "dbfull"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "malware", "shield", "dbfull", "uninstall"} {
 		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -224,6 +227,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /settings/update", adminOnly(s.checkUpdate))
 	authed.HandleFunc("POST /settings/system", adminOnly(s.saveSystem))
 	authed.HandleFunc("POST /settings/system/{op}", adminOnly(s.systemOp))
+	authed.HandleFunc("GET /settings/uninstall", adminOnly(s.uninstallPage))
+	authed.HandleFunc("POST /settings/uninstall/{op}", adminOnly(s.uninstallOp))
 	authed.HandleFunc("GET /firewall", adminOnly(s.firewallPage))
 	authed.HandleFunc("GET /services", adminOnly(s.servicesPage))
 	authed.HandleFunc("GET /malware", adminOnly(s.malwarePage))
