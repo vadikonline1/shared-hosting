@@ -153,6 +153,25 @@ Procesele lsphp detașate supraviețuiesc unui restart grațios al OLS. De aceea
 
 Toate extprocessor-ele PHP (site-uri, webmail, phpMyAdmin) au `persistConn 0`. OLS are câte un worker pe CPU și fiecare își păstrează conexiunile inactive, iar o conexiune inactivă ocupă un proces PHP. Cu `persistConn 1` și 10 procese, o rafală de cereri le ocupa pe toate, iar cererile următoare rămâneau agățate.
 
+### Extensii și php.ini per site
+
+PHP citește fișierele `.ini` suplimentare dintr-un singur director, pe care variabila `PHP_INI_SCAN_DIR` îl poate înlocui. Panelul scrie câte unul pentru fiecare site PHP, `/srv/hpanel-php/<utilizatorul site-ului>/conf.d/` (`internal/phpext`), iar vhost-ul OLS pornește lsphp cu el. În ordine:
+
+1. fișierele `.ini` ale extensiilor active, copiate din pachetele versiunii PHP a site-ului;
+2. `zz-1-server.ini`: valorile implicite ale serverului (Setări → PHP);
+3. `zz-2-site.ini`: valorile site-ului (site → PHP).
+
+Directorul e al panelului; utilizatorul site-ului îl poate doar citi. Hash-ul conținutului intră în numele socket-ului LSAPI, deci o schimbare pornește procese noi doar pentru site-ul respectiv. Cron-ul și terminalul site-ului folosesc aceeași versiune și același director.
+
+- **Ce extensii există** se află de la PHP: `php -n` spune ce e compilat în el (pe Ubuntu/Debian vreo 50, mereu active), iar o rulare cu toate pachetele dă versiunile, dependențele și directivele cunoscute. Răspunsul se păstrează până se schimbă pachetele.
+- **Ce e activ**: extensiile din pachete, fără cele rare sau costisitoare (lista `optional` din `phpext.go`: apcu, memcached, ldap, imap, ionCube, tidy…). Baza ține doar diferențele (`+apcu,-redis`), întâi ale serverului, apoi ale site-ului, deci o schimbare a implicitelor ajunge și la site-urile care nu au ales altceva. Extensiile cerute de altele se pornesc singure și nu pot fi oprite cât sunt cerute.
+- **Verificare la salvare**: panelul pornește PHP cu exact acele extensii și refuză combinația dacă una nu se încarcă. La verificare nu intră valorile php.ini ale site-ului, fiindcă rulează ca panelul.
+- **php.ini**: textul e citit și scris din nou de panel, linie cu linie. Sunt refuzate directivele necunoscute de PHP, cele pe care panelul le fixează pentru izolare (`open_basedir`, `session.save_path`, `upload_tmp_dir`, `sys_temp_dir`, `sendmail_path`, `mail.*`) și cele care încarcă cod (`extension`, `zend_extension`, `ffi.*`, `opcache.preload`). `disable_functions` rămâne la administrator, la fel și extensia FFI, care le-ar ocoli pe toate.
+- Webmailul și phpMyAdmin folosesc directorul `server/`, cu extensiile implicite, indiferent ce s-a schimbat pentru site-uri.
+- Dacă PHP nu răspunde la întrebări, site-ul pornește cu configurația serverului, ca înainte, iar tab-ul PHP spune de ce.
+
+Instalatorul pune toate extensiile din repo-ul LiteSpeed pentru versiunile instalate; una care nu se poate instala e sărită.
+
 PHP rulează doar în site-urile PHP și CMS. În celelalte tipuri (HTML static, Python, Rust, proxy, Node.js, Docker) vhost-ul are `enableScript 0`: altfel un fișier `.php` ar fi executat de handlerul global OLS ca `hpsites`, utilizator care poate citi fișierele tuturor site-urilor. Un `.php` de acolo răspunde 403.
 
 ## Domenii și subdomenii
@@ -566,6 +585,7 @@ Diferența arată unde se rupe: DNS → Cloudflare → legătura Cloudflare–se
 - `private_html` și mutarea automată, în stiva de dezvoltare, cu un utilizator per site și cu utilizatorul comun: 403 din browser și conținutul corect din PHP pe calea veche, scriere prin link, `private_html` făcut de site, link spre alt site pus în locul lui. **Neverificate:** montarea în containere rootless și SELinux.
 - instalatorul complet și actualizările de securitate reale, în containere systemd cu Ubuntu 24.04, Rocky 9 și Rocky 10 (fără SELinux): pachete vechi aduse la zi, OpenLiteSpeed 1.9.1 → 1.9.6 pe Rocky, revenirea la versiunea veche pe Ubuntu cu o versiune stricată intenționat, panelul și un site PHP funcționale după aceea
 
+- extensii PHP și php.ini per site, cu instalatorul complet pe Rocky 10 (instalare nouă) și Ubuntu 24.04 (actualizare din versiunea dinainte), PHP 8.6: două site-uri cu extensii și limite diferite în același timp, valorile implicite, cron, terminal, revenirea la implicite; fiecare din cele 53 (Rocky) și 22 (Ubuntu) de extensii lsphp 8.5 pornită separat. **Neverificat:** SELinux;
 - health check, cu OpenLiteSpeed real și un Cloudflare simulat: site bun, eroare 500, eroarea 522, revenire, e-mailurile, plus ruta prin routere în namespace-uri de rețea, fără privilegii. **Neverificat:** Cloudflare real;
 
 **Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea pe un server Rocky cu SELinux activ, repornirea reală a serverului din panel, Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).

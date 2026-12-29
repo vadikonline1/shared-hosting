@@ -212,6 +212,7 @@ DATA_DIR=/var/lib/hpanel
 APPS_HOME=/var/lib/hpapps
 SITES_ROOT=/home/hpsites
 SRV_DIR=/srv/hpanel
+PHP_INI_DIR=/srv/hpanel-php   # extensions and php.ini of each site: written by the panel, read by the site users
 LSWS=/usr/local/lsws
 # The panel's OLS config and certificates live outside $LSWS/conf: OLS
 # re-owns that tree to lsadm:<server group> on every start, which would make
@@ -394,6 +395,29 @@ else
   repo_php() { dnf -q repoquery --qf '%{name}\n' 'lsphp[0-9][0-9]' 'lsphp[0-9][0-9][0-9]' 2>/dev/null | grep -E '^lsphp[0-9]+$' | sort -Vu; }
   EXTS=(common mysqlnd process intl opcache pecl-redis pecl-imagick xml mbstring gd)
 fi
+# Every other extension the repository has for a PHP version: sites turn them
+# on from the panel (site -> PHP), and the panel leaves the rare ones off. One
+# that cannot be installed is skipped and does not stop the installer.
+php_extensions() { # lsphp85
+  local all=() want=() p
+  if [[ $FAMILY == debian ]]; then mapfile -t all < <(apt-cache pkgnames "$1-" | sort)
+  else mapfile -t all < <(dnf -q repoquery --qf '%{name}\n' "$1-*" 2>/dev/null | sort -u); fi
+  for p in "${all[@]}"; do
+    [[ "$p" =~ -(dbg|dev|devel|debuginfo|debugsource|modules-source|pear|panel)$ ]] && continue
+    if [[ $FAMILY == debian ]]; then dpkg -s "$p" >/dev/null 2>&1 && continue
+    else rpm -q "$p" >/dev/null 2>&1 && continue; fi
+    want+=("$p")
+  done
+  [[ ${#want[@]} -gt 0 ]] || return 0
+  echo "Extensii PHP pentru site-uri: ${want[*]}"
+  if [[ $FAMILY == rhel ]]; then
+    dnf install -y -q --skip-broken "${want[@]}" || warn "unele extensii PHP nu s-au instalat"
+  elif ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${want[@]}"; then
+    for p in "${want[@]}"; do
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$p" || warn "extensia $p nu s-a instalat"
+    done
+  fi
+}
 PHP_REPO="$(repo_php || true)"
 PHP_NEWEST="$(tail -1 <<<"$PHP_REPO")"
 PHP_PKG="$PHP_NEWEST"
@@ -414,6 +438,7 @@ for ext in "${EXTS[@]}"; do pkg_available "$PHP_PKG-$ext" && EXTRA+=("$PHP_PKG-$
 pkg_install "$PHP_PKG" "${EXTRA[@]}"
 # dnf install leaves an installed package as it is; apt-get install updates it.
 [[ $FAMILY == rhel ]] && { dnf upgrade -y -q "$PHP_PKG" "${EXTRA[@]}" || warn "patch-urile PHP nu s-au instalat acum; se reîncearcă noaptea"; }
+php_extensions "$PHP_PKG"
 PHP_BIN="$LSWS/$PHP_PKG/bin/lsphp"
 [[ -x "$PHP_BIN" ]] || die "lipsește $PHP_BIN"
 echo "PHP implicit: $PHP_VERSION ($PHP_BIN)"
@@ -427,6 +452,7 @@ if [[ -n "$PHP_EXTRA" ]]; then
       X=()
       for ext in "${EXTS[@]}"; do pkg_available "$p-$ext" && X+=("$p-$ext"); done
       pkg_install "$p" "${X[@]}"
+      php_extensions "$p"
       echo "PHP suplimentar: $v"
     else
       warn "PHP $v ($p) nu există în repo, sărit"
@@ -464,6 +490,7 @@ install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 "$DATA_DIR" "$DATA_DIR/run"
 install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SITES_ROOT"
 install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SRV_DIR" "$SRV_DIR/acme" "$SRV_DIR/acme/.well-known" "$SRV_DIR/acme/.well-known/acme-challenge"
 install -d -o "$PANEL_USER" -g "$SITES_USER" -m 2750 "$SRV_DIR/cron"
+install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0755 "$PHP_INI_DIR"
 install -d -o "$PANEL_USER" -g "$PANEL_USER" -m 0700 /var/backups/hpanel
 install -d -o root -g root -m 0755 "$BIN_DIR"
 install -d -o root -g "$PANEL_USER" -m 0750 /var/lib/hpanel-state   # root-written status, read by the panel
@@ -803,7 +830,7 @@ cat > "$ETC/config.json" <<JSON
     "default_cert": "$SSL_DIR/default.crt",
     "default_key": "$SSL_DIR/default.key"
   },
-  "php": { "version": "$PHP_VERSION", "binary": "$PHP_BIN" },
+  "php": { "version": "$PHP_VERSION", "binary": "$PHP_BIN", "ini_dir": "$PHP_INI_DIR" },
   "mariadb": { "dsn": "hpanel:$DB_PASS@unix($DB_SOCK)/" },
   "acme": { "home": "$ACME_HOME", "email": "$EMAIL" },
   "smtp": { "addr": "$SMTP_ADDR", "from": "hpanel@$HOSTNAME_PANEL", "to": "$EMAIL" },
@@ -1030,7 +1057,7 @@ echo "noaptea; ora și repornirea se aleg în panel → Setări → Sistem"
 # need the default home/var labels. Allow OLS to reach app upstreams.
 if command -v getenforce >/dev/null && [[ "$(getenforce)" != Disabled ]]; then
   setsebool -P httpd_can_network_connect 1 2>/dev/null || true
-  restorecon -R "$SITES_ROOT" "$SRV_DIR" "$DATA_DIR" "$BIN_DIR" 2>/dev/null || true
+  restorecon -R "$SITES_ROOT" "$SRV_DIR" "$PHP_INI_DIR" "$DATA_DIR" "$BIN_DIR" 2>/dev/null || true
 fi
 
 log "Cont de administrator"

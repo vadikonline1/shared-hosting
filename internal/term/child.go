@@ -12,6 +12,8 @@ import (
 
 	"github.com/vadikonline1/shared-hosting/internal/siteusers"
 	"golang.org/x/sys/unix"
+
+	"github.com/vadikonline1/shared-hosting/internal/phpext"
 )
 
 // Hidden are covered with an empty tmpfs inside a session: the panel's
@@ -99,7 +101,12 @@ func ChildMain(root, domain, name string) error {
 		shell = "/bin/sh"
 	}
 	path := "/usr/local/bin:/usr/bin:/bin"
-	if php := newestPHP(); php != "" {
+	// The site's own PHP, with its extensions and php.ini values.
+	php, phpIni := phpext.ForUser(name)
+	if php == "" {
+		php = newestPHP()
+	}
+	if php != "" {
 		path = php + ":" + path
 	}
 	// A Python site's own environment first, so "python" and "pip" are its.
@@ -117,6 +124,9 @@ func ChildMain(root, domain, name string) error {
 		"TERM=xterm-256color", "LANG=C.UTF-8", "TMPDIR=" + filepath.Join(home, "tmp"),
 		"PS1=" + name + "@" + domain + ":\\w\\$ "}
 	env = append(env, rust...)
+	if phpIni != "" {
+		env = append(env, "PHP_INI_SCAN_DIR="+phpIni)
+	}
 	return syscall.Exec(shell, []string{"-" + filepath.Base(shell), "--norc", "--noprofile"}[:argc(shell)], env)
 }
 

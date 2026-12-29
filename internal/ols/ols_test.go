@@ -336,3 +336,36 @@ func TestPHPKeepsNoIdleConnections(t *testing.T) {
 		}
 	}
 }
+
+// A site's PHP reads the site's own extensions and php.ini values; a change
+// in them needs a new process, so a new socket, for that site only.
+func TestPHPIniDir(t *testing.T) {
+	r := newRenderer(t)
+	r.WebmailRoot, r.WebmailData, r.WebmailUser = "/opt/hpanel/webmail", "/var/lib/hpwebmail", "hpwebmail"
+	r.PMARoot, r.PMAData, r.PMAUser, r.PMAListen = "/opt/hpanel/phpmyadmin", "/var/lib/hppma", "hppma", "127.0.0.1:887"
+	r.PHPIniDir, r.PHPIniHash = "/srv/hpanel-php/server/conf.d", "1"
+	a := Site{Domain: "a.ro", Slug: "a_ro", Kind: "php", PHPIniDir: "/srv/hpanel-php/hp_a_ro/conf.d", PHPIniHash: "1"}
+	b := Site{Domain: "b.ro", Slug: "b_ro", Kind: "php"}
+	if err := r.RenderAll([]Site{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	main := read(t, filepath.Join(r.ConfDir, "main.conf"))
+	if n := strings.Count(main, "\n  env                     PHP_INI_SCAN_DIR=/srv/hpanel-php/server/conf.d\n"); n != 2 {
+		t.Errorf("webmail and phpMyAdmin: %d of 2\n%s", n, main)
+	}
+	if v := read(t, filepath.Join(r.ConfDir, "vhosts", "site_a_ro.conf")); !strings.Contains(v, "\n  env                     PHP_INI_SCAN_DIR=/srv/hpanel-php/hp_a_ro/conf.d\n") {
+		t.Errorf("site:\n%s", v)
+	}
+	if v := read(t, filepath.Join(r.ConfDir, "vhosts", "site_b_ro.conf")); strings.Contains(v, "PHP_INI_SCAN_DIR") {
+		t.Error("a site without its own directory got one")
+	}
+	c := a
+	c.PHPIniHash = "2"
+	if a.PHPKey() == c.PHPKey() {
+		t.Error("same socket after a change")
+	}
+	k := r.WebmailKey()
+	if r.PHPIniHash = "2"; r.WebmailKey() == k {
+		t.Error("same webmail socket after a change")
+	}
+}

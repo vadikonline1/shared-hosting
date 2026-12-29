@@ -180,6 +180,9 @@ type PHPConfig struct {
 	Version string `json:"version"`
 	// Binary is the lsphp binary, e.g. /usr/local/lsws/lsphp85/bin/lsphp.
 	Binary string `json:"binary"`
+	// IniDir holds the extensions and php.ini values of each site; ""
+	// leaves every site with the server's PHP configuration.
+	IniDir string `json:"ini_dir"`
 }
 
 type DBConfig struct {

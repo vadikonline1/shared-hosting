@@ -46,6 +46,9 @@ type Site struct {
 	PHPBinary string
 	// DisableFunctions is a validated comma list for disable_functions.
 	DisableFunctions string
+	// PHPIniDir holds the site's extensions and php.ini values ("" = the
+	// server's); PHPIniHash changes with them.
+	PHPIniDir, PHPIniHash string
 	// Suspended sites serve only the suspended page (Renderer.SuspendedDir).
 	Suspended bool
 	// Restart is bumped to start a fresh lsphp process.
@@ -83,7 +86,7 @@ func (s Site) LogPrefix() string {
 // restart, so a new socket makes OLS start a fresh process with the new
 // version and php.ini values (the old one exits when idle).
 func (s Site) PHPKey() string {
-	h := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d", s.PHPBinary, s.DisableFunctions, s.Restart)))
+	h := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d\x00%s\x00%s", s.PHPBinary, s.DisableFunctions, s.Restart, s.PHPIniDir, s.PHPIniHash)))
 	return hex.EncodeToString(h[:4])
 }
 
@@ -95,9 +98,11 @@ type Renderer struct {
 	PanelHost     string
 	PanelUpstream string
 	PHPBinary     string
-	DefaultCert   string
-	DefaultKey    string
-	ReloadTrigger string
+	// PHPIniDir and PHPIniHash are Site's, for the webmail and phpMyAdmin.
+	PHPIniDir, PHPIniHash string
+	DefaultCert           string
+	DefaultKey            string
+	ReloadTrigger         string
 
 	// Webmail (Roundcube). Empty WebmailRoot = not installed. Its PHP runs
 	// as WebmailUser through a server-level extprocessor, so site PHP
@@ -154,7 +159,7 @@ func (r *Renderer) PMAOn() bool { return r.PMARoot != "" && r.PMAUser != "" && r
 
 // PMAKey is WebmailKey for phpMyAdmin.
 func (r *Renderer) PMAKey() string {
-	h := sha256.Sum256([]byte(r.PHPBinary + "\x00" + r.PMAUser))
+	h := sha256.Sum256([]byte(r.PHPBinary + "\x00" + r.PMAUser + "\x00" + r.PHPIniHash))
 	return hex.EncodeToString(h[:4])
 }
 
@@ -164,7 +169,7 @@ func WebmailHost(domain string) string { return "webmail." + domain }
 // WebmailKey changes with the PHP binary, so a new socket makes OLS start a
 // fresh lsphp after an upgrade (see Site.PHPKey).
 func (r *Renderer) WebmailKey() string {
-	h := sha256.Sum256([]byte(r.PHPBinary + "\x00" + r.WebmailUser))
+	h := sha256.Sum256([]byte(r.PHPBinary + "\x00" + r.WebmailUser + "\x00" + r.PHPIniHash))
 	return hex.EncodeToString(h[:4])
 }
 
@@ -506,6 +511,9 @@ extprocessor hpanel_webmail_php {
   maxConns                10
   env                     PHP_LSAPI_CHILDREN=10
   env                     LSAPI_AVOID_FORK=200M
+{{- if .R.PHPIniDir}}
+  env                     PHP_INI_SCAN_DIR={{.R.PHPIniDir}}
+{{- end}}
   initTimeout             60
   retryTimeout            0
   persistConn             0
@@ -531,6 +539,9 @@ extprocessor hpanel_pma_php {
   maxConns                5
   env                     PHP_LSAPI_CHILDREN=5
   env                     LSAPI_AVOID_FORK=200M
+{{- if .R.PHPIniDir}}
+  env                     PHP_INI_SCAN_DIR={{.R.PHPIniDir}}
+{{- end}}
   initTimeout             60
   retryTimeout            0
   persistConn             0
@@ -738,6 +749,9 @@ extprocessor lsphp_{{.S.Slug}} {
   maxConns                10
   env                     PHP_LSAPI_CHILDREN=10
   env                     LSAPI_AVOID_FORK=200M
+{{- if .S.PHPIniDir}}
+  env                     PHP_INI_SCAN_DIR={{.S.PHPIniDir}}
+{{- end}}
   initTimeout             60
   retryTimeout            0
   persistConn             0

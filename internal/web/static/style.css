@@ -488,3 +488,13 @@ input.num{width:7.5rem}
   .route li::before{top:2px;left:-8px}
 }
 .card > form.row + .table-wrap{margin-top:var(--sp-4)}
+.ext-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--sp-2)}
+.ext{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r);cursor:pointer;font-weight:400}
+.ext[hidden]{display:none}
+.ext:hover{border-color:var(--border-strong)}
+.ext:has(input:checked){background:var(--accent-soft);border-color:transparent}
+.ext:has(input:disabled){cursor:not-allowed;opacity:.65}
+.ext input{flex:none;margin-top:3px}
+.ext > span{min-width:0;overflow-wrap:anywhere}
+.ext b{font-weight:600}
+.ext .cell-sub{display:block}
