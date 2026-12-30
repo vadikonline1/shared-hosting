@@ -29,6 +29,8 @@
 //	hpanel uninstall-code|uninstall-check|uninstall-list  root, from
 //	                          install/uninstall.sh only: the same code from the
 //	                          command line, and what the panel created
+//	hpanel cert-scan          root, from hpanel-cert-scan.service only: find the
+//	                          certificates in the server's files
 //	hpanel service-apply      root, from hpanel-services.service only: run the
 //	                          start/stop/restart requests of the panel (fixed allowlist)
 package main
@@ -61,6 +63,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/av"
 	"github.com/vadikonline1/shared-hosting/internal/backup"
+	"github.com/vadikonline1/shared-hosting/internal/certscan"
 	"github.com/vadikonline1/shared-hosting/internal/config"
 	"github.com/vadikonline1/shared-hosting/internal/cron"
 	"github.com/vadikonline1/shared-hosting/internal/dbm"
@@ -132,6 +135,19 @@ func main() {
 		// Root, from hpanel-malware.service (the panel's requests, checked
 		// again) and hpanel-malware-scan.timer: runs Linux Malware Detect.
 		malwareRoot(flag.Arg(0))
+		return
+	}
+	if flag.Arg(0) == "cert-scan" {
+		// Root, from hpanel-cert-scan.service only: lists the certificates
+		// in the server's files for the panel.
+		if os.Geteuid() != 0 {
+			log.Fatal("cert-scan rulează doar ca root (hpanel-cert-scan.service)")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		rep := certscan.Default().Scan(ctx)
+		must(rep.Write(filepath.Join(stateDir, "certs.json")))
+		log.Printf("%d certificate găsite", len(rep.Certs))
 		return
 	}
 	if flag.Arg(0) == "os-update" {
@@ -577,6 +593,8 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	go m.CFSyncLoop(ctx)
 	m.Health = &health.Prober{PublicIP: m.PublicIP, CFRanges: func() []netip.Prefix { return shield.Cloudflare(shieldPaths(cfg)) }}
 	go m.HealthLoop(ctx)
+	m.CertReport, m.CertRequest = filepath.Join(stateDir, "certs.json"), filepath.Join(cfg.DataDir, "run", "cert-scan-request")
+	go m.CertLoop(ctx)
 	if spool := filepath.Join(cfg.DataDir, "run", "services"); dirExists(spool) {
 		m.Services = &services.Controller{
 			Spool: spool, ResultPath: filepath.Join(stateDir, "services.json"),

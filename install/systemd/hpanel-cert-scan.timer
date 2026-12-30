@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily search for certificates in the server's files
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=3h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

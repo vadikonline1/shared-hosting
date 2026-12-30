@@ -1,0 +1,29 @@
+# Finds the certificates in the files of this server and writes their names,
+# issuers and dates for the panel, which watches when they expire. Root,
+# because most are readable only by their owner; it can only read, and write
+# its report. No network.
+[Unit]
+Description=hpanel: find certificates in the server's files
+
+[Service]
+Type=oneshot
+ExecStart=/opt/hpanel/bin/hpanel cert-scan
+Group=hpanel
+UMask=0027
+TimeoutStartSec=20min
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=10
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hpanel-state
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+MemoryMax=512M

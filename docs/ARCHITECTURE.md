@@ -39,7 +39,7 @@ Ubuntu 22.04/24.04, Debian 12/13, Rocky Linux / AlmaLinux / RHEL 9 și 10. Difer
 
 | Utilizator | Ce rulează | Poate | Nu poate |
 |---|---|---|---|
-| `root` | `install.sh` (o dată); masterul OLS (ca să deschidă portul 443); unitățile fixe `hpanel-ols-reload.service`, `hpanel-firewall(-apply).service`, `hpanel-shield.service`, `hpanel-os-update.service` și `hpanel-update.service` | tot | — |
+| `root` | `install.sh` (o dată); masterul OLS (ca să deschidă portul 443); unitățile fixe `hpanel-ols-reload.service`, `hpanel-firewall(-apply).service`, `hpanel-shield.service`, `hpanel-os-update.service`, `hpanel-cert-scan.service` și `hpanel-update.service` | tot | — |
 | `hpanel` | procesul panelului, acme.sh, cron-ul de reînnoire SSL | să scrie în `/var/lib/hpanel` (inclusiv config OLS și certificate), `/home/hpsites`, `/srv/hpanel`; să creeze baze MariaDB; să comande daemonul Docker rootless | sudo, setuid, capabilități (`NoNewPrivileges`, `CapabilityBoundingSet=` gol), să scrie în restul sistemului (`ProtectSystem=strict`) |
 | `hpsites` | procesele PHP ale site-urilor (și workerii OLS pe versiunile vechi) | să citească/scrie fișierele site-urilor | să citească datele panelului (`/var/lib/hpanel` e 0700, `/etc/hpanel` e root:hpanel 0640) |
 | `lswrkr` | workerii OLS pe versiunile noi (`workerUser`) | să citească fișierele site-urilor (membru `hpsites`) | — |
@@ -588,6 +588,21 @@ Diferența arată unde se rupe: DNS → Cloudflare → legătura Cloudflare–se
 - Un domeniu al cărui DNS nu a dus niciodată aici apare „DNS nesetat” și nu produce notificări. Site-urile suspendate și cele mai noi de 10 minute nu se verifică automat.
 - Cererile pleacă doar spre acest server și spre rețelele Cloudflare: altă adresă pusă în DNS sau într-o redirecționare nu e contactată (SSRF).
 - **Limite:** pentru site-urile fără Cloudflare verificarea pornește tot de pe server, deci nu vede un firewall al furnizorului sau o cădere a legăturii lui la Internet; dacă serverul întreg e oprit, nu pleacă nicio notificare. Ruta e cea de ieșire, iar cea de întoarcere poate fi alta.
+
+## Expirarea certificatelor SSL
+
+Panel → Health check → „Certificate SSL” (`internal/sites/certwatch.go`, `internal/certscan`). Se urmăresc:
+
+1. **certificatele panelului** (site-uri, subdomenii, panel), care se reînnoiesc singure;
+2. **certificatul primit de vizitatori**, luat la fiecare health check. Prin Cloudflare e altul decât cel de pe server; dacă e chiar cel al panelului, apare o singură dată;
+3. **certificatele din fișierele serverului**: `/etc`, `/usr/local`, `/opt`, `/srv`, `/root`, `/var` și `/home`, fișiere `.pem`, `.crt`, `.cer`, `.cert`, `.der`.
+
+- **`hpanel-cert-scan.service` (root, oneshot)** e pornit zilnic de un timer și de `hpanel-cert-scan.path` (butonul „Caută acum”). Root e necesar pentru că multe certificate se pot citi doar de proprietar. Are numai `CAP_DAC_READ_SEARCH`, fără rețea, și scrie doar `/var/lib/hpanel-state/certs.json`: nume, emitent, date, căi. Cheile private nu ajung în raport.
+- Se sar listele de autorități ale sistemului, autoritățile fără cheie alături, bibliotecile (`node_modules`, `vendor`…), containerele, backup-urile și versiunile vechi din `/etc/letsencrypt/archive`. Același certificat în mai multe fișiere apare o dată. Fișierele PKCS#12/JKS au parolă și nu se citesc.
+- **Notificări** (e-mail, Telegram) la 30, 15, 3, 2 și 1 zile și la expirare, câte una pentru fiecare prag; cele din aceeași oră vin într-un mesaj. Un certificat reînnoit o ia de la capăt. Alertele se pot opri pentru fiecare certificat.
+- **Pragul de 30 de zile** se sare la certificatele cu durata sub 90 de zile și la ale Cloudflare, iar la cele de 90 de zile vine cu o zi mai târziu: reînnoirea automată se face la o treime din durată, deci altfel fiecare reînnoire normală ar trimite o alertă. Regula e aceeași pentru celelalte praguri (`level`).
+- Un fișier deja expirat când e găsit sau înlocuit de un certificat mai nou pentru aceleași nume e doar arătat.
+- Clienții văd numai certificatele domeniilor lor; căile din server le vede doar adminul.
 
 ## Securitatea panelului
 

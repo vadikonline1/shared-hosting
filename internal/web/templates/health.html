@@ -44,6 +44,23 @@
   </ul>{{else}}<div class="empty-state"><span class="stat-icon"><svg class="i"><use href="/static/icons.svg#globe"/></svg></span><h3>Niciun domeniu</h3><p>Domeniile apar aici după ce creezi un site.</p></div>{{end}}
 </section>
 
+<section class="card" id="certs">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#lock"/></svg>Certificate SSL</h2><p>{{if .Admin}}Ale panelului, cele primite de vizitatori și cele găsite în fișierele serverului.{{if $d.ScanOn}} {{if $d.ScanAt.IsZero}}Fișierele nu au fost încă verificate.{{else}}Fișiere verificate {{time $d.ScanAt}}{{if $d.ScanCut}}, parțial: sunt prea multe{{end}}.{{end}}{{end}}{{else}}Certificatele domeniilor tale.{{end}}</p></div>
+    {{if and .Admin $d.ScanOn}}<form method="post" action="/health/certs/scan" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#search"/></svg>Caută acum</button></form>{{end}}</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Certificat</th><th>Expiră</th><th>Sursa</th><th class="hide-sm">Emitent</th>{{if .Admin}}<th></th>{{end}}</tr></thead>
+    <tbody>{{range $d.Certs}}<tr>
+      <td><b>{{.Name}}</b>{{if gt (len .Hosts) 1}}<div class="cell-sub">{{len .Hosts}} nume</div>{{end}}</td>
+      <td class="nowrap">{{.NotAfter.Local.Format "2006-01-02"}}<div class="cell-sub">{{if .Replaced}}<span class="badge">înlocuit de altul</span>{{else if .Expired}}<span class="badge err">expirat</span>{{else if le .Days 3}}<span class="badge err">{{.Days}} {{if eq .Days 1}}zi{{else}}zile{{end}}</span>{{else if le .Days 15}}<span class="badge warn">{{.Days}} zile</span>{{else}}<span class="badge on">{{.Days}} zile</span>{{end}}</div></td>
+      <td>{{if eq .Source "panel"}}{{if .SiteID}}<a href="/sites/{{.SiteID}}">panel</a>{{else}}panel{{end}}<div class="cell-sub">se reînnoiește singur</div>{{else if .Cloudflare}}Cloudflare<div class="cell-sub">văzut de vizitatori</div>{{else if eq .Source "edge"}}văzut de vizitatori{{if $.Admin}}{{range .Paths}}<div><code class="wrap small">{{.}}</code></div>{{end}}{{end}}{{else}}{{range .Paths}}<div><code class="wrap small">{{.}}</code></div>{{end}}{{end}}
+        {{if .Problem}}<div class="cell-sub wrap">Ultima încercare a eșuat: {{.Problem}}</div>{{end}}</td>
+      <td class="hide-sm small">{{.Issuer}}</td>
+      {{if $.Admin}}<td class="actions"><form method="post" action="/health/certs/mute" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.Key}}">{{if .Muted}}<input type="hidden" name="on" value="1"><button class="ghost sm">Pornește alertele</button>{{else}}<button class="ghost sm">Oprește alertele</button>{{end}}</form></td>{{end}}</tr>
+    {{else}}<tr><td colspan="5" class="empty">Niciun certificat.</td></tr>{{end}}</tbody>
+  </table></div>
+  <div class="card-foot"><p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if .Admin}}Notificare cu 30, 15, 3, 2 și 1 zile înainte și la expirare. {{end}}La certificatele scurte (sub 90 de zile) pragul de 30 se sare, pentru că reînnoirea automată vine mai târziu.</span></p></div>
+</section>
+
 <div class="grid{{if .Admin}} grid-side{{end}}">
 <section class="card">
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Istoric</h2><p>Căderi și reveniri din ultimele 90 de zile.</p></div></div>

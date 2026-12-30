@@ -1,0 +1,10 @@
+# The panel touches this file (Health check -> Caută acum).
+[Unit]
+Description=hpanel certificate search requested by the panel
+
+[Path]
+PathModified=/var/lib/hpanel/run/cert-scan-request
+Unit=hpanel-cert-scan.service
+
+[Install]
+WantedBy=multi-user.target

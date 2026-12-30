@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -67,10 +68,18 @@ func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
 	if len(events) > 30 {
 		events = events[:30]
 	}
+	certs, cerr := s.Sites.WatchedCerts()
+	if cerr != nil {
+		log.Printf("certificate: %v", cerr)
+	}
+	admin := user(r).IsAdmin()
+	certs = slices.DeleteFunc(certs, func(c sites.WatchedCert) bool { return !admin && !ids[c.SiteID] })
+	scan := s.Sites.CertScan()
 	tg := TelegramFrom(s.Store)
 	s.render(w, r, "health", "Health check", map[string]any{
 		"Hosts": list, "Up": up, "Down": down, "Other": other, "Events": events,
 		"Every": s.Sites.HealthMinutes(), "Intervals": sites.HealthIntervals, "Telegram": tg.On(),
+		"Certs": certs, "ScanOn": s.Sites.CertScanOn(), "ScanAt": scan.At, "ScanCut": scan.Truncated,
 	}, "", "")
 }
 
@@ -127,4 +136,21 @@ func (s *Server) healthOptions(w http.ResponseWriter, r *http.Request) {
 	host := r.FormValue("host")
 	err := s.Sites.SetHealthOptions(site.ID, host, r.FormValue("path"), r.FormValue("on") != "1")
 	back(w, r, "/health", err, "Salvat pentru "+host+"; se aplică la următoarea verificare")
+}
+
+// certScan asks root to search the server's files for certificates.
+func (s *Server) certScan(w http.ResponseWriter, r *http.Request) {
+	err := s.Sites.RequestCertScan()
+	back(w, r, "/health#certs", err, "Căutarea a pornit; reîncarcă pagina peste un minut")
+}
+
+// certMute turns the expiry notifications of one certificate off or on.
+func (s *Server) certMute(w http.ResponseWriter, r *http.Request) {
+	off := r.FormValue("on") != "1"
+	err := s.Sites.MuteCert(r.FormValue("key"), off)
+	msg := "Vei fi anunțat când se apropie expirarea"
+	if off {
+		msg = "Nu mai primești notificări pentru acest certificat"
+	}
+	back(w, r, "/health#certs", err, msg)
 }
