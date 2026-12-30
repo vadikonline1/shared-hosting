@@ -81,9 +81,17 @@
     });
 
     // Dialogs: <button data-open="id"> opens <dialog id>, [data-close] closes.
+    // Inputs with data-fill="x" get the data-x of the button that opened it.
     $$("[data-open]").forEach((b) => b.addEventListener("click", () => {
       const d = document.getElementById(b.dataset.open);
-      if (d && d.showModal) { d.showModal(); const f = $("input:not([type=hidden]):not([type=radio])", d); if (f) f.focus(); }
+      if (!d || !d.showModal) return;
+      $$("[data-fill]", d).forEach((i) => { i.value = b.dataset[i.dataset.fill] || ""; });
+      d.showModal();
+      const f = $("input:not([type=hidden]):not([type=radio])", d);
+      if (!f) return;
+      f.focus();
+      // A filled in file name: select it without the extension.
+      if (f.dataset.fill) { const dot = f.value.lastIndexOf("."); f.setSelectionRange(0, dot > 0 ? dot : f.value.length); }
     }));
     $$("dialog").forEach((d) => {
       d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
