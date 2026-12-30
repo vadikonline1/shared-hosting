@@ -120,6 +120,7 @@ if [ "${HPANEL_SHIELD:-}" = 1 ]; then
   install -d -o root -g hpanel -m 0750 /var/lib/hpanel-state
   ( while :; do /opt/hpanel/bin/hpanel shield-daemon; sleep 3; done ) &
 fi
+/opt/hpanel/bin/hpanel mail-names || true
 dovecot
 exim -bd -q30m &   # parent is PID 1, so Exim stays in the foreground
 
@@ -146,7 +147,7 @@ $LSWS/bin/lswsctrl start
   while sleep 2; do
     now="$(stat -c %Y.%s $DATA/run/mail-reload 2>/dev/null || true)"
     if [ "$now" != "$last" ]; then
-      last="$now"; echo "[hpanel-dev] reload mail"; doveadm reload || true
+      last="$now"; echo "[hpanel-dev] reload mail"; /opt/hpanel/bin/hpanel mail-names || true; doveadm reload || true
       kill -HUP "$(cat /run/exim4/exim.pid 2>/dev/null || pgrep -o exim)" 2>/dev/null || true
     fi
   done

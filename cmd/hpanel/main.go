@@ -172,6 +172,16 @@ func main() {
 		dnsApply()
 		return
 	}
+	if flag.Arg(0) == "mail-names" {
+		// Root, from hpanel-mail-reload.service only: tells Dovecot which
+		// certificate goes with each mail.<domain>.
+		cfg, err := config.Load(*cfgPath)
+		must(err)
+		if cfg.Mail.Dir != "" {
+			must(mail.ApplyDovecotNames(cfg.Mail.Dir))
+		}
+		return
+	}
 	if flag.Arg(0) == "siteusers-apply" {
 		// Root, from hpanel-siteusers.service only: creates or deletes the
 		// Linux user hp_<slug> and /home/<domain> of one site per request.

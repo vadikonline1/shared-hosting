@@ -124,6 +124,8 @@ var funcs = template.FuncMap{
 		}
 		return fmt.Sprintf("%d B", n)
 	},
+	"addrs":         func(s string) string { return strings.ReplaceAll(s, ",", ", ") },
+	"genpass":       genPassword,
 	"ttl":           pagecache.TTLName,
 	"lines":         func(l []string) string { return strings.Join(l, "\n") },
 	"extHelp":       func(k string) string { return phpExtHelp[k] },

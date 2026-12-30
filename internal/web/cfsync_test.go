@@ -412,12 +412,17 @@ func TestCFSyncAutomaticRecords(t *testing.T) {
 	e.post("/sites/1/mail/enable", url.Values{})
 	e.sync()
 	e.want("MX", "ex.ro", "mx.alt.ro")
+	e.want("A", "mail.ex.ro", "203.0.113.8")
+	if id, _ := e.cf.find("A", "mail.ex.ro"); e.cf.recs[id]["proxied"] == true {
+		t.Fatal("mail host behind the proxy")
+	}
 	if _, c := e.cf.find("TXT", "_dmarc.ex.ro"); !strings.Contains(c, "DMARC1") {
 		t.Fatalf("DMARC %q", c)
 	}
 	e.settled()
 	e.post("/sites/1/mail/disable", url.Values{})
 	e.want("TXT", "_dmarc.ex.ro", "")
+	e.want("A", "mail.ex.ro", "")
 	e.want("TXT", "ex.ro", `"verificare=1"`)
 	e.settled()
 

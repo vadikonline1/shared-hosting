@@ -737,7 +737,8 @@ func TestMail(t *testing.T) {
 	}
 
 	// Password change keeps the quota field format; delete removes stored mail.
-	e.post("/sites/1/mail/mailbox/1/update", url.Values{"password": {"alta-parola-22"}, "quota_mb": {"0"}})
+	e.post("/sites/1/mail/mailbox/1/password", url.Values{"password": {"alta-parola-22"}})
+	e.post("/sites/1/mail/mailbox/1/update", url.Values{"quota_mb": {"0"}})
 	if pw := read("passwd"); strings.Contains(pw, hash) || !strings.HasSuffix(pw, "::::::\n") {
 		t.Fatalf("passwd after update = %q", pw)
 	}

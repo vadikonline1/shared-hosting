@@ -5,5 +5,6 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
+ExecStart=-/opt/hpanel/bin/hpanel mail-names
 ExecStart=-/usr/bin/doveadm reload
 ExecStart=-/usr/bin/systemctl try-reload-or-restart exim4.service exim.service

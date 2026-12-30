@@ -2,14 +2,19 @@ package sites
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log"
+	"net"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/cloudflare"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
+	"github.com/vadikonline1/shared-hosting/internal/ols"
+	"github.com/vadikonline1/shared-hosting/internal/ssl"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -44,7 +49,8 @@ func (m *Manager) writeMail() error {
 	var mb []mail.Mailbox
 	for _, b := range boxes {
 		if d, ok := domains[b.SiteID]; ok {
-			mb = append(mb, mail.Mailbox{Address: b.Local + "@" + d, Hash: b.Hash, QuotaMB: b.QuotaMB})
+			mb = append(mb, mail.Mailbox{Address: b.Local + "@" + d, Hash: b.Hash, QuotaMB: b.QuotaMB,
+				SendOnly: b.SendOnly, KeepCopy: b.KeepCopy, Forward: splitList(b.Forward), Cc: splitList(b.Cc), Bcc: splitList(b.Bcc)})
 		}
 	}
 	aliases, err := m.Store.MailAliases(0)
@@ -85,7 +91,11 @@ func (m *Manager) EnableMail(ctx context.Context, siteID int64) error {
 	if err := m.writeMail(); err != nil {
 		return err
 	}
-	m.syncLocalDNSLogged()
+	// webmail.<domain>, and local DNS.
+	if err := m.Apply(); err != nil {
+		return err
+	}
+	defer m.sslSoon(site.Domain) // the certificate should cover mail.<domain>
 	if site.CFZone != "" {
 		if _, err := m.SyncMailDNS(ctx, siteID); err != nil {
 			return fmt.Errorf("e-mail activat, dar DNS: %w", err)
@@ -119,7 +129,12 @@ func (m *Manager) removeMail(ctx context.Context, siteID int64) error {
 	if err := m.writeMail(); err != nil {
 		return err
 	}
-	m.syncLocalDNSLogged()
+	if err := m.Apply(); err != nil { // webmail.<domain> and local DNS
+		return err
+	}
+	if err := m.SyncMailTLS(); err != nil {
+		log.Printf("certificat e-mail: %v", err)
+	}
 	if site.CFZone != "" {
 		if err := m.removeMailDNS(ctx, site); err != nil {
 			log.Printf("DNS e-mail %s: %v", site.Domain, err)
@@ -170,33 +185,123 @@ func (m *Manager) mailSite(siteID int64) (*store.Site, error) {
 	return m.Store.Site(siteID)
 }
 
-func (m *Manager) AddMailbox(siteID int64, local, password string, quotaMB int) error {
+// MailboxOpts are the settings of a mailbox. The address lists are separated
+// by commas, spaces or new lines.
+type MailboxOpts struct {
+	Password string // "" = unchanged (UpdateMailbox)
+	QuotaMB  int
+	SendOnly bool   // it can send, mail to it is refused
+	Forward  string // incoming mail goes there
+	KeepCopy bool   // and stays in the mailbox too
+	Cc, Bcc  string // get a copy of everything it sends
+}
+
+// maxCopies is how many addresses each list of a mailbox may have.
+const maxCopies = 10
+
+// apply checks the options and puts them in b (own is its address).
+func (o MailboxOpts) apply(b *store.Mailbox, own string) error {
+	if o.QuotaMB < 0 || o.QuotaMB > 1<<20 {
+		return errors.New("cota invalidă")
+	}
+	if o.SendOnly {
+		o.Forward = "" // nothing comes in
+	}
+	for _, l := range []struct {
+		what, in string
+		out      *string
+	}{{"redirecționare", o.Forward, &b.Forward}, {"CC", o.Cc, &b.Cc}, {"BCC", o.Bcc, &b.Bcc}} {
+		list, err := addressList(l.in)
+		if err != nil {
+			return fmt.Errorf("%s: %w", l.what, err)
+		}
+		if len(list) > maxCopies {
+			return fmt.Errorf("%s: cel mult %d adrese", l.what, maxCopies)
+		}
+		if slices.Contains(list, own) {
+			return fmt.Errorf("%s: %s este chiar adresa căsuței", l.what, own)
+		}
+		*l.out = strings.Join(list, ",")
+	}
+	b.QuotaMB, b.SendOnly, b.KeepCopy = o.QuotaMB, o.SendOnly, o.KeepCopy
+	if o.Password != "" {
+		var err error
+		if b.Hash, err = mailPassword(o.Password); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func splitList(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
+}
+
+// addressList reads addresses separated by commas, semicolons or spaces.
+func addressList(s string) ([]string, error) {
+	var out []string
+	for _, a := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return strings.ContainsRune(",;\n\r\t ", r) }) {
+		if err := mail.ValidAddress(a); err != nil {
+			return nil, err
+		}
+		if !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// AddMailbox creates a mailbox and returns its address.
+func (m *Manager) AddMailbox(siteID int64, local string, o MailboxOpts) (string, error) {
+	site, err := m.mailSite(siteID)
+	if err != nil {
+		return "", err
+	}
+	local = strings.ToLower(strings.TrimSpace(local))
+	if err := mail.ValidLocal(local); err != nil {
+		return "", err
+	}
+	if o.Password == "" {
+		return "", errors.New("lipsește parola")
+	}
+	b := &store.Mailbox{SiteID: siteID, Local: local}
+	addr := local + "@" + site.Domain
+	if err := o.apply(b, addr); err != nil {
+		return "", err
+	}
+	if err := m.Mail.PrepareMailbox(addr); err != nil {
+		return "", fmt.Errorf("director căsuță: %w", err)
+	}
+	if err := m.Store.CreateMailbox(b); err != nil {
+		return "", err
+	}
+	return addr, m.writeMail()
+}
+
+// UpdateMailbox changes the settings of a mailbox.
+func (m *Manager) UpdateMailbox(siteID, id int64, o MailboxOpts) error {
 	site, err := m.mailSite(siteID)
 	if err != nil {
 		return err
 	}
-	local = strings.ToLower(strings.TrimSpace(local))
-	if err := mail.ValidLocal(local); err != nil {
-		return err
-	}
-	if quotaMB < 0 || quotaMB > 1<<20 {
-		return errors.New("cota invalidă")
-	}
-	hash, err := mailPassword(password)
+	b, err := m.Store.Mailbox(siteID, id)
 	if err != nil {
 		return err
 	}
-	if err := m.Mail.PrepareMailbox(local + "@" + site.Domain); err != nil {
-		return fmt.Errorf("director căsuță: %w", err)
+	if err := o.apply(b, b.Local+"@"+site.Domain); err != nil {
+		return err
 	}
-	if err := m.Store.CreateMailbox(&store.Mailbox{SiteID: siteID, Local: local, Hash: hash, QuotaMB: quotaMB}); err != nil {
+	if err := m.Store.UpdateMailbox(b); err != nil {
 		return err
 	}
 	return m.writeMail()
 }
 
-// UpdateMailbox changes the quota and, when password is not empty, the password.
-func (m *Manager) UpdateMailbox(siteID, id int64, password string, quotaMB int) error {
+// SetMailboxPassword changes only the password.
+func (m *Manager) SetMailboxPassword(siteID, id int64, password string) error {
 	if _, err := m.mailSite(siteID); err != nil {
 		return err
 	}
@@ -204,14 +309,8 @@ func (m *Manager) UpdateMailbox(siteID, id int64, password string, quotaMB int) 
 	if err != nil {
 		return err
 	}
-	if quotaMB < 0 || quotaMB > 1<<20 {
-		return errors.New("cota invalidă")
-	}
-	b.QuotaMB = quotaMB
-	if password != "" {
-		if b.Hash, err = mailPassword(password); err != nil {
-			return err
-		}
+	if b.Hash, err = mailPassword(password); err != nil {
+		return err
 	}
 	if err := m.Store.UpdateMailbox(b); err != nil {
 		return err
@@ -256,17 +355,34 @@ func (m *Manager) AddMailAlias(siteID int64, local, dest string) error {
 	if err := mail.ValidLocal(local); err != nil {
 		return err
 	}
-	var list []string
-	for _, d := range strings.FieldsFunc(strings.ToLower(dest), func(r rune) bool { return r == ',' || r == '\n' || r == '\r' || r == ' ' }) {
-		if err := mail.ValidAddress(d); err != nil {
-			return err
-		}
-		list = append(list, d)
+	list, err := aliasDest(dest)
+	if err != nil {
+		return err
 	}
-	if len(list) == 0 || len(list) > 20 {
-		return errors.New("între 1 și 20 de destinații")
+	if err := m.Store.CreateMailAlias(&store.MailAlias{SiteID: siteID, Local: local, Dest: list}); err != nil {
+		return err
 	}
-	if err := m.Store.CreateMailAlias(&store.MailAlias{SiteID: siteID, Local: local, Dest: strings.Join(list, ",")}); err != nil {
+	return m.writeMail()
+}
+
+func aliasDest(dest string) (string, error) {
+	list, err := addressList(dest)
+	if err == nil && (len(list) == 0 || len(list) > 20) {
+		err = errors.New("între 1 și 20 de destinații")
+	}
+	return strings.Join(list, ","), err
+}
+
+// UpdateMailAlias changes where an alias sends.
+func (m *Manager) UpdateMailAlias(siteID, id int64, dest string) error {
+	if _, err := m.mailSite(siteID); err != nil {
+		return err
+	}
+	list, err := aliasDest(dest)
+	if err != nil {
+		return err
+	}
+	if err := m.Store.UpdateMailAlias(&store.MailAlias{ID: id, SiteID: siteID, Dest: list}); err != nil {
 		return err
 	}
 	return m.writeMail()
@@ -300,12 +416,16 @@ func (m *Manager) MailRecords(site *store.Site) ([]MailRecord, error) {
 	}
 	incs, _ := ParseSPFIncludes(site.SPFInclude)
 	spf := BuildSPF(m.MailHost, m.PublicIP(), incs)
-	return []MailRecord{
+	var recs []MailRecord
+	if ip := net.ParseIP(m.PublicIP()); ip != nil && !m.hosted(mail.Host(site.Domain)) {
+		recs = append(recs, MailRecord{Type: addrType(ip), Name: mail.Host(site.Domain), Content: ip.String()})
+	}
+	return append(recs, []MailRecord{
 		{Type: "MX", Name: site.Domain, Content: m.MailHost, Priority: 10},
 		{Type: "TXT", Name: site.Domain, Content: spf},
 		{Type: "TXT", Name: m.Mail.DKIMSelector() + "._domainkey." + site.Domain, Content: dkim},
 		{Type: "TXT", Name: "_dmarc." + site.Domain, Content: "v=DMARC1; p=quarantine; adkim=r; aspf=r"},
-	}, nil
+	}...), nil
 }
 
 func recordKind(r MailRecord) func(cloudflare.Record) bool {
@@ -394,6 +514,7 @@ func (m *Manager) removeMailDNS(ctx context.Context, site *store.Site) error {
 	}
 	for name, types := range map[string][]string{
 		site.Domain:                        {"MX", "TXT"},
+		mail.Host(site.Domain):             {"A", "AAAA"},
 		sel + "._domainkey." + site.Domain: {"TXT"},
 		"_dmarc." + site.Domain:            {"TXT"},
 	} {
@@ -405,7 +526,8 @@ func (m *Manager) removeMailDNS(ctx context.Context, site *store.Site) error {
 }
 
 // SyncMailTLS gives IMAP/SMTP the panel hostname's certificate (the issued
-// one, or the self-signed fallback). Called after issuing and on renewal.
+// one, or the self-signed fallback), and each mail.<domain> its site's.
+// Called after issuing, on renewal and now and then.
 func (m *Manager) SyncMailTLS() error {
 	if m.Mail == nil {
 		return nil
@@ -414,5 +536,127 @@ func (m *Manager) SyncMailTLS() error {
 	if m.OLS.PanelHasCert() {
 		cert, key = m.OLS.CertPaths(m.OLS.PanelHost)
 	}
-	return m.Mail.SyncTLS(cert, key)
+	err := m.Mail.SyncTLS(cert, key)
+	ids, e := m.Store.MailSiteIDs()
+	if e != nil {
+		return errors.Join(err, e)
+	}
+	var list []mail.NameCert
+	for _, id := range ids {
+		site, e := m.Store.Site(id)
+		if e != nil {
+			continue
+		}
+		if c, ok := m.mailCert(site.Domain); ok {
+			list = append(list, c)
+		}
+	}
+	return errors.Join(err, m.Mail.SyncNames(list))
+}
+
+// mailCert is the certificate good for mail.<domain>, if there is one.
+func (m *Manager) mailCert(domain string) (mail.NameCert, bool) {
+	host := mail.Host(domain)
+	from := m.SharedCert(host) // the domain's, or one above it
+	if from == "" {
+		if from = host; !m.goodCert(from, host) { // mail.<domain> as a subdomain
+			return mail.NameCert{}, false
+		}
+	}
+	c := mail.NameCert{Domain: domain, Names: []string{host}}
+	c.Cert, c.Key = m.OLS.CertPaths(from)
+	if _, err := tls.LoadX509KeyPair(c.Cert, c.Key); err != nil {
+		log.Printf("certificat e-mail %s: %v", host, err)
+		return mail.NameCert{}, false
+	}
+	return c, true
+}
+
+func (m *Manager) goodCert(domain, host string) bool {
+	info, err := ssl.Read(m.certFile(domain))
+	return err == nil && info.Covers(host) && time.Now().Before(info.NotAfter)
+}
+
+// hosted reports whether a site, or a domain of one, has this name.
+func (m *Manager) hosted(name string) bool {
+	list, _ := m.Store.Sites()
+	for _, s := range list {
+		if s.Domain == name {
+			return true
+		}
+	}
+	all, _ := m.Store.AllSiteHosts()
+	for _, hosts := range all {
+		for _, h := range hosts {
+			if h.Host == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ownWebmail reports whether webmail.<domain> answers for a site: with the
+// panel aliases, or with mail on, unless the name is already a site.
+func (m *Manager) ownWebmail(site *store.Site) bool {
+	if m.OLS == nil || !m.OLS.WebmailOn() {
+		return false
+	}
+	return site.PanelAlias || m.MailOn() && m.Store.MailEnabled(site.ID) && !m.hosted(ols.WebmailHost(site.Domain))
+}
+
+// MailClient is what a mail program needs to connect to a site's mailboxes.
+type MailClient struct {
+	Host    string // mail.<domain>, for IMAP, POP3 and SMTP
+	Cert    bool   // the server has a certificate for it
+	NoDNS   bool   // its DNS record is missing or leads elsewhere
+	Webmail string // address of the webmail ("" = not installed)
+}
+
+type hostCheck struct {
+	at  time.Time
+	bad bool
+}
+
+// leadsElsewhere reports whether a name is known not to lead to this server.
+// It doesn't wait for DNS: the answer is from up to 5 minutes ago, or false
+// the first time.
+func (m *Manager) leadsElsewhere(host string) bool {
+	m.stateMu.Lock()
+	defer m.stateMu.Unlock()
+	if m.hostChecks == nil {
+		m.hostChecks = map[string]hostCheck{}
+	}
+	c := m.hostChecks[host]
+	if time.Since(c.at) > 5*time.Minute {
+		m.hostChecks[host] = hostCheck{time.Now(), c.bad}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			addrs, err := m.lookup(ctx, host)
+			var de *net.DNSError
+			me := net.ParseIP(m.PublicIP())
+			bad := err == nil && me != nil && !slices.ContainsFunc(addrs, func(a string) bool { return me.Equal(net.ParseIP(a)) }) || errors.As(err, &de) && de.IsNotFound
+			m.stateMu.Lock()
+			m.hostChecks[host] = hostCheck{time.Now(), bad}
+			m.stateMu.Unlock()
+		}()
+	}
+	return c.bad
+}
+
+// MailClient tells how to connect to a site's mailboxes.
+func (m *Manager) MailClient(site *store.Site) MailClient {
+	c := MailClient{Host: mail.Host(site.Domain)}
+	c.NoDNS = m.leadsElsewhere(c.Host)
+	_, c.Cert = m.mailCert(site.Domain)
+	if m.OLS != nil && m.OLS.WebmailOn() {
+		h := ols.WebmailHost(site.Domain)
+		// The site's own once it surely works: its DNS record may be missing.
+		if !site.PanelAlias && !(m.ownWebmail(site) && (m.goodCert(site.Domain, h) || m.SharedCert(h) != "")) {
+			h = ols.WebmailHost(m.OLS.PanelHost)
+		}
+		c.Webmail = "https://" + h + "/"
+	}
+	return c
 }

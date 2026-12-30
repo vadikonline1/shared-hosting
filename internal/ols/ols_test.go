@@ -153,6 +153,23 @@ func TestValidateRejects(t *testing.T) {
 	}
 }
 
+func TestRenderWebmailWithoutPanelAlias(t *testing.T) {
+	r := newRenderer(t)
+	r.WebmailRoot, r.WebmailData, r.WebmailUser = "/opt/webmail", "/var/lib/webmail", "hpwebmail"
+	if err := r.RenderAll([]Site{{Domain: "a.ro", Slug: "a", Kind: "static", Webmail: true}, {Domain: "b.ro", Slug: "b", Kind: "static"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(r.ConfDir, "vhosts", "webmail_a.conf"))
+	if err != nil || !strings.Contains(string(b), "snappymail") {
+		t.Fatalf("webmail vhost: %v", err)
+	}
+	for _, n := range []string{"webmail_b", "panel_a"} {
+		if _, err := os.Stat(filepath.Join(r.ConfDir, "vhosts", n+".conf")); err == nil {
+			t.Errorf("unexpected vhost %s", n)
+		}
+	}
+}
+
 func TestRenderWebmail(t *testing.T) {
 	r := newRenderer(t)
 	r.WebmailRoot, r.WebmailData, r.WebmailUser = "/opt/hpanel/webmail", "/var/lib/hpwebmail", "hpwebmail"

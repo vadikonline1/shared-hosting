@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
 	"github.com/vadikonline1/shared-hosting/internal/store"
@@ -86,7 +87,13 @@ func (m *Manager) certPlan(site *store.Site, hosts []store.SiteHost, root string
 	if root == site.Domain {
 		p.zone, p.on = site.CFZone, site.SSL
 		if site.PanelAlias {
-			p.base = append(p.base, m.aliasHosts(o)...)
+			p.base = append(p.base, ols.PanelHosts(o)...)
+		}
+		if m.ownWebmail(site) {
+			p.base = append(p.base, ols.WebmailHost(root))
+		}
+		if h := mail.Host(root); m.MailOn() && m.Store.MailEnabled(site.ID) && !m.hosted(h) {
+			p.base = append(p.base, h)
 		}
 	}
 	p.all = slices.Clone(p.base)
@@ -241,6 +248,9 @@ func (m *Manager) issueRoot(ctx context.Context, siteID int64, root string, rene
 	}
 	if err := m.Apply(); err != nil {
 		return res, err
+	}
+	if err := m.SyncMailTLS(); err != nil {
+		log.Printf("certificat e-mail: %v", err)
 	}
 	return res, m.forgetCerts(old...)
 }
@@ -476,6 +486,11 @@ func (m *Manager) sslSoon(domain string) {
 // those acme.sh's cron job didn't, and extends a certificate when more of
 // the domain's names lead here.
 func (m *Manager) CheckSSL(ctx context.Context) {
+	defer func() { // also what acme.sh renewed by itself
+		if err := m.SyncMailTLS(); err != nil {
+			log.Printf("certificat e-mail: %v", err)
+		}
+	}()
 	for _, c := range m.Certs() {
 		if ctx.Err() != nil {
 			return

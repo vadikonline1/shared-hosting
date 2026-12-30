@@ -181,6 +181,30 @@
       });
     }));
 
+    // Generated passwords, in the format of genPassword in mail.go:
+    // <button data-newpass="id of the field">, <button data-copyfrom="id">.
+    const newPassword = () => {
+      const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      let out = "";
+      while (out.length < 16) {
+        crypto.getRandomValues(new Uint8Array(32)).forEach((b) => {
+          if (b < chars.length * 4 && out.length < 16) out += chars[b % chars.length];
+        });
+      }
+      return out.match(/.{4}/g).join("-");
+    };
+    $$("[data-newpass]").forEach((b) => b.addEventListener("click", () => {
+      document.getElementById(b.dataset.newpass).value = newPassword();
+    }));
+    $$("[data-copyfrom]").forEach((b) => b.addEventListener("click", () => {
+      const f = document.getElementById(b.dataset.copyfrom);
+      f.select();
+      if (navigator.clipboard) navigator.clipboard.writeText(f.value).then(() => {
+        b.classList.add("copied");
+        setTimeout(() => b.classList.remove("copied"), 1500);
+      }, () => {});
+    }));
+
     // Submitting a form disables its buttons, so a slow action (SSL,
     // deploy, backup) is not sent twice.
     document.addEventListener("submit", (e) => {

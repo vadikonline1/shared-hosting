@@ -35,6 +35,7 @@ type Site struct {
 	Slug       string
 	Kind       string // "php", "static", "proxy", "node", "docker", "python", "rust"
 	PanelAlias bool
+	Webmail    bool // webmail.<domain>, when the webmail is installed
 	SSL        bool
 	// Upstream is host:port for proxied kinds (proxy/node/docker/python/rust).
 	Upstream string
@@ -374,38 +375,31 @@ func (r *Renderer) RenderAll(sites []Site) error {
 			httpsMaps = append(httpsMaps, mapping{name, hosts})
 		}
 
-		if s.PanelAlias {
-			pname := "panel_" + s.Slug
-			// The alias gets its own vhost so SNI serves the site's
-			// certificate for panel.<domain>. Until the site has one, the
-			// self-signed default keeps the panel reachable on :443 (the
-			// panel always redirects to HTTPS).
-			pc, pk := r.DefaultCert, r.DefaultKey
-			if s.SSL {
-				pc, pk = cert, key
-			}
-			if err := r.writeVHost(vdir, pname, panelTpl, map[string]any{
-				"R": r, "Cert": pc, "Key": pk,
-			}, want); err != nil {
+		// The service names get their own vhosts so SNI serves the site's
+		// certificate for them. Until the site has one, the self-signed
+		// default keeps them reachable on :443 (they always redirect to
+		// HTTPS).
+		pc, pk := r.DefaultCert, r.DefaultKey
+		if s.SSL {
+			pc, pk = cert, key
+		}
+		service := func(name, root string, tpl *template.Template, hosts string) error {
+			if err := r.writeVHost(vdir, name, tpl, map[string]any{"R": r, "Cert": pc, "Key": pk}, want); err != nil {
 				return err
 			}
-			refs = append(refs, vhostRef{pname, panelRoot, filepath.Join(vdir, pname+".conf"), false})
-			ph := strings.Join(PanelHosts(s), ", ")
-			httpMaps = append(httpMaps, mapping{pname, ph})
-			httpsMaps = append(httpsMaps, mapping{pname, ph})
-
-			if r.WebmailOn() {
-				// webmail.<domain>, with the site's certificate (issued
-				// with the panel aliases) like panel.<domain>.
-				wname := "webmail_" + s.Slug
-				if err := r.writeVHost(vdir, wname, webmailTpl, map[string]any{
-					"R": r, "Cert": pc, "Key": pk,
-				}, want); err != nil {
-					return err
-				}
-				refs = append(refs, vhostRef{wname, r.WebmailRoot, filepath.Join(vdir, wname+".conf"), false})
-				httpMaps = append(httpMaps, mapping{wname, WebmailHost(s.Domain)})
-				httpsMaps = append(httpsMaps, mapping{wname, WebmailHost(s.Domain)})
+			refs = append(refs, vhostRef{name, root, filepath.Join(vdir, name+".conf"), false})
+			httpMaps = append(httpMaps, mapping{name, hosts})
+			httpsMaps = append(httpsMaps, mapping{name, hosts})
+			return nil
+		}
+		if s.PanelAlias {
+			if err := service("panel_"+s.Slug, panelRoot, panelTpl, strings.Join(PanelHosts(s), ", ")); err != nil {
+				return err
+			}
+		}
+		if r.WebmailOn() && (s.PanelAlias || s.Webmail) {
+			if err := service("webmail_"+s.Slug, r.WebmailRoot, webmailTpl, WebmailHost(s.Domain)); err != nil {
+				return err
 			}
 		}
 	}
