@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"github.com/vadikonline1/shared-hosting/internal/pagecache"
@@ -163,16 +164,46 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Site creat: "+site.Domain)
 }
 
+// pickedHost is the domain chosen in the menus of a site's header: its state,
+// or nil for all of them.
+func (s *Server) pickedHost(r *http.Request, site *store.Site) (*sites.HostState, error) {
+	v := r.FormValue("host")
+	if v == "" {
+		return nil, nil
+	}
+	list, err := s.Sites.HostStates(site.ID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if strconv.FormatInt(list[i].ID, 10) == v {
+			return &list[i], nil
+		}
+	}
+	return nil, errors.New("domeniul nu mai e în acest site")
+}
+
 func (s *Server) siteSuspend(w http.ResponseWriter, r *http.Request) {
 	site, ok := s.siteFromPath(w, r)
 	if !ok {
 		return
 	}
-	on := r.FormValue("on") == "1"
-	err := s.Sites.Suspend(r.Context(), site.ID, on)
-	msg := site.Domain + " a pornit din nou"
+	on, name := r.FormValue("on") == "1", site.Domain
+	h, err := s.pickedHost(r, site)
+	switch {
+	case err != nil:
+	case h != nil:
+		name = h.Host
+		err = s.Sites.SuspendHost(r.Context(), site.ID, h.ID, on)
+	default:
+		if list, _ := s.Store.SiteHosts(site.ID); len(list) > 0 {
+			name += " cu toate subdomeniile lui"
+		}
+		err = s.Sites.Suspend(r.Context(), site.ID, on)
+	}
+	msg := name + " a pornit din nou"
 	if on {
-		msg = site.Domain + " e oprit: vizitatorii văd pagina „suspendat temporar”"
+		msg = name + " e oprit: vizitatorii văd pagina „suspendat temporar”"
 	}
 	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, msg)
 }
@@ -182,8 +213,17 @@ func (s *Server) siteRestart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := s.Sites.Restart(r.Context(), site.ID)
-	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, site.Domain+" a fost repornit")
+	name := site.Domain
+	h, err := s.pickedHost(r, site)
+	switch {
+	case err != nil:
+	case h != nil:
+		name = h.Host
+		err = s.Sites.RestartHost(r.Context(), site.ID, h.ID)
+	default:
+		err = s.Sites.Restart(r.Context(), site.ID)
+	}
+	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, name+" a fost repornit")
 }
 
 func (s *Server) siteWildcard(w http.ResponseWriter, r *http.Request) {

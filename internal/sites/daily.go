@@ -21,6 +21,13 @@ func (m *Manager) DailyReport(now time.Time) string {
 		name[s.ID] = s.Domain
 		if s.Suspended {
 			stopped = append(stopped, s.Domain)
+			continue
+		}
+		hosts, _ := m.HostStates(s.ID)
+		for _, h := range hosts {
+			if h.Stopped {
+				stopped = append(stopped, h.Host)
+			}
 		}
 	}
 	var b strings.Builder

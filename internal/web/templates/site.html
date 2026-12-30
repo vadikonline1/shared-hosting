@@ -11,13 +11,30 @@
   {{if $s.CMS}}{{if eq $s.CMSStatus "ok"}}<div class="alert ok"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>WordPress e instalat. Administrare: <a href="https://{{$s.Domain}}/wp-admin/" target="_blank" rel="noopener noreferrer">{{$s.Domain}}/wp-admin/</a>. Actualizările minore se fac automat; editorul de cod din WordPress e dezactivat pentru siguranță.</div></div>
   {{else if eq $s.CMSStatus "installing"}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>WordPress se instalează (descărcare, bază de date, configurare). Reîncarcă pagina în câteva momente.</div></div>
   {{else}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Instalarea WordPress a eșuat: {{$s.CMSStatus}}</div></div>{{end}}{{end}}
+  {{if gt (len .Data.Hosts) 1}}<div class="card" id="overview-domains">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>Domeniul și subdomeniile</h2></div><a class="btn ghost sm" href="#domains"><svg><use href="/static/icons.svg#settings"/></svg>Administrează</a></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Domeniu</th><th>Conține</th><th>Stare</th><th>SSL</th><th></th></tr></thead>
+      <tbody>{{range .Data.Hosts}}
+      <tr>
+        <td><a href="http{{if .SSL}}s{{end}}://{{.Host}}" target="_blank" rel="noopener noreferrer">{{.Host}}</a><div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}</div></td>
+        <td><span class="tag">{{if .WordPress}}WordPress{{else if not .ID}}{{template "kind" $s}}{{else if eq $s.Kind "php"}}PHP {{$s.PHPVersion}}{{else}}HTML static{{end}}</span></td>
+        <td>{{if .Stopped}}<span class="badge warn">oprit</span>{{else}}<span class="badge on">pornit</span>{{end}}</td>
+        <td>{{if .SSL}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
+        <td class="actions">{{if .WordPress}}<a class="btn ghost sm" href="http{{if .SSL}}s{{end}}://{{.Host}}/wp-admin/" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#cms"/></svg>wp-admin</a>{{end}}
+          <a class="btn ghost sm" href="/sites/{{$s.ID}}/files?p={{.Dir}}"><svg><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
+          <a class="btn ghost sm" href="/sites/{{$s.ID}}/logs?host={{.Host}}"><svg><use href="/static/icons.svg#file-text"/></svg>Loguri</a></td>
+      </tr>{{end}}
+      </tbody>
+    </table></div>
+  </div>{{end}}
   <div class="grid grid-side">
     <div class="card">
       <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#info"/></svg>Detalii</h2></div>
       <dl class="kv">
         <dt>Director</dt><dd><code class="wrap">{{.Data.Root}}{{if not $s.IsProxied}}/{{$s.DocRoot}}{{end}}</code></dd>
         <dt>Tip</dt><dd>{{if eq $s.Kind "php"}}<a href="#php">PHP {{$s.PHPVersion}}</a> (LSAPI){{else if eq $s.Kind "python"}}Python{{with .Data.Py}} {{.Version}}{{end}}{{else if eq $s.Kind "rust"}}Rust{{else if eq $s.Kind "node"}}Node.js ({{$s.Image}}){{else if eq $s.Kind "docker"}}Container Docker{{else if eq $s.Kind "proxy"}}Reverse proxy → <code>{{$s.Upstream}}</code>{{else}}HTML static{{end}}</dd>
-        <dt>Gazde</dt><dd>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.Wildcard}}, *.{{$s.Domain}}{{end}}{{if $s.PanelAlias}}<div class="mute small">panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}</div>{{end}}{{range .Data.Hosts}}{{if .ID}}<div>{{.Host}}</div>{{end}}{{end}}</dd>
+        <dt>Gazde</dt><dd>{{$s.Domain}}, www.{{$s.Domain}}{{if $s.Wildcard}}, *.{{$s.Domain}}{{end}}{{if $s.PanelAlias}}<div class="mute small">panel: panel.{{$s.Domain}}, admin.{{$s.Domain}}</div>{{end}}</dd>
         {{if $s.HostPort}}<dt>Port local</dt><dd><code>127.0.0.1:{{$s.HostPort}}</code></dd>{{end}}
         <dt>Creat</dt><dd>{{time $s.CreatedAt}}</dd>
       </dl>
@@ -155,7 +172,7 @@
       <tbody>
       {{range .Data.Hosts}}{{$h := .}}
       <tr>
-        <td><a href="http{{if .SSL}}s{{end}}://{{.Host}}" target="_blank" rel="noopener noreferrer">{{.Host}}</a>
+        <td><a href="http{{if .SSL}}s{{end}}://{{.Host}}" target="_blank" rel="noopener noreferrer">{{.Host}}</a>{{if .Stopped}} <span class="badge warn">oprit</span>{{end}}
           <div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}{{range $i, $n := .Names}}{{if $i}}, {{$n}}{{end}}{{end}}</div></td>
         <td><a href="/sites/{{$s.ID}}/files?p={{.Dir}}"><code class="wrap">{{.Dir}}</code></a>{{if and (not .ID) $s.IsProxied}}<div class="cell-sub">domeniul e servit de aplicație</div>{{end}}</td>
         <td>{{if .SSL}}<span class="badge on">activ</span>{{if .Shared}}<div class="cell-sub">certificatul lui {{.Shared}}</div>{{end}}{{else}}<span class="badge warn">lipsă</span>{{end}}{{if and .ID .Cert.State.Error}}<div class="cell-sub wrap-any">Ultima încercare a eșuat: {{.Cert.State.Error}}</div>{{end}}</td>

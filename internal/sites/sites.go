@@ -197,7 +197,7 @@ func (m *Manager) upstream(s *store.Site) string {
 
 func (m *Manager) toOLS(s store.Site) ols.Site {
 	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard,
-		Suspended: s.Suspended, Restart: s.RestartGen, User: m.siteUser(&s), Secrets: !s.SecretsManual,
+		Suspended: s.Stopped(), Restart: s.RestartGen + s.DomainGen, User: m.siteUser(&s), Secrets: !s.SecretsManual,
 		BotRules: bots.Rules(m.BotSet(&s)), DocRoot: s.DocRoot(), DenyPaths: m.denyPaths(&s, s.DocRoot())}
 	if !o.SSL {
 		if by := m.SharedCert(s.Domain); by != "" {
@@ -765,14 +765,26 @@ func (m *Manager) removeRoot(site *store.Site) {
 // an app container is stopped) or starts it again.
 func (m *Manager) Suspend(ctx context.Context, id int64, on bool) error {
 	if !on {
-		if _, err := m.Store.ActiveQuarantine(id); err == nil {
-			return errors.New("site-ul e în carantină pentru e-mailurile trimise: administratorul îl poate elibera din Carantină e-mail")
+		if err := m.mayStart(id); err != nil {
+			return err
 		}
-		if _, err := m.Store.ActiveVulnBlock(id); err == nil {
-			return errors.New("site-ul e oprit din cauza unei vulnerabilități critice: rezolv-o, apoi confirmă din pagina Vulnerabilități")
+		// Everything starts, also what was stopped one by one.
+		if err := m.Store.SetHostsStopped(id, nil); err != nil {
+			return err
 		}
 	}
 	return m.suspend(ctx, id, on)
+}
+
+// mayStart refuses to start a site that a quarantine or a pause holds.
+func (m *Manager) mayStart(id int64) error {
+	if _, err := m.Store.ActiveQuarantine(id); err == nil {
+		return errors.New("site-ul e în carantină pentru e-mailurile trimise: administratorul îl poate elibera din Carantină e-mail")
+	}
+	if _, err := m.Store.ActiveVulnBlock(id); err == nil {
+		return errors.New("site-ul e oprit din cauza unei vulnerabilități critice: rezolv-o, apoi confirmă din pagina Vulnerabilități")
+	}
+	return nil
 }
 
 func (m *Manager) suspend(ctx context.Context, id int64, on bool) error {
@@ -783,9 +795,20 @@ func (m *Manager) suspend(ctx context.Context, id int64, on bool) error {
 	if err := m.Store.SetSiteSuspended(id, on); err != nil {
 		return err
 	}
+	if on || !site.DomainOff {
+		if err := m.runApp(ctx, site, !on); err != nil {
+			return err
+		}
+	}
+	return m.Apply()
+}
+
+// runApp starts or stops the containers of a site; other kinds follow the
+// configuration that Apply writes.
+func (m *Manager) runApp(ctx context.Context, site *store.Site, run bool) error {
 	if site.BuildKind == "compose" {
 		action := "start"
-		if on {
+		if !run {
 			action = "stop"
 		} else if err := m.Services.Ensure(ctx, "apps", 90*time.Second); err != nil {
 			return err
@@ -795,7 +818,7 @@ func (m *Manager) suspend(ctx context.Context, id int64, on bool) error {
 		}
 	} else if site.IsApp() && m.Apps != nil {
 		name := containerName(site)
-		if on {
+		if !run {
 			if err := m.Apps.Stop(ctx, name); err != nil {
 				log.Printf("%s: oprire container: %v", site.Domain, err)
 			}
@@ -803,6 +826,53 @@ func (m *Manager) suspend(ctx context.Context, id int64, on bool) error {
 			return err
 		} else if err := m.Apps.Start(ctx, name); err != nil {
 			return fmt.Errorf("pornire container: %w", err)
+		}
+	}
+	return nil
+}
+
+// SuspendHost stops or starts one domain of a site (0 = the site's own).
+// Stopping the last one that runs stops the whole site; starting one of a
+// stopped site leaves the others stopped.
+func (m *Manager) SuspendHost(ctx context.Context, siteID, hostID int64, on bool) error {
+	list, err := m.HostStates(siteID)
+	if err != nil {
+		return err
+	}
+	site, err := m.Store.Site(siteID)
+	if err != nil {
+		return err
+	}
+	off, found, running := map[int64]bool{}, false, false
+	for _, h := range list {
+		off[h.ID] = h.Stopped
+		if h.ID == hostID {
+			off[h.ID], found = on, true
+		}
+		running = running || !off[h.ID]
+	}
+	switch {
+	case !found:
+		return store.ErrNotFound
+	case !running:
+		return m.suspend(ctx, siteID, true)
+	case site.Suspended:
+		if on {
+			return nil // it is stopped already
+		}
+		if err := m.mayStart(siteID); err != nil {
+			return err
+		}
+	}
+	if err := m.Store.SetHostsStopped(siteID, off); err != nil {
+		return err
+	}
+	if site.Suspended {
+		return m.suspend(ctx, siteID, false)
+	}
+	if hostID == 0 && site.DomainOff != on {
+		if err := m.runApp(ctx, site, !on); err != nil {
+			return err
 		}
 	}
 	return m.Apply()
@@ -832,12 +902,8 @@ func (m *Manager) Restart(ctx context.Context, id int64) error {
 	if site.Suspended {
 		return errors.New("site-ul e oprit: pornește-l mai întâi")
 	}
-	if site.BuildKind == "compose" {
-		if err := m.composeAction(ctx, site, "restart"); err != nil {
-			return err
-		}
-	} else if site.IsApp() && m.Apps != nil {
-		if err := m.Apps.Restart(ctx, containerName(site)); err != nil {
+	if !site.DomainOff {
+		if err := m.restartApp(ctx, site); err != nil {
 			return err
 		}
 	}
@@ -845,6 +911,44 @@ func (m *Manager) Restart(ctx context.Context, id int64) error {
 		if err := m.Store.BumpSiteRestart(id); err != nil {
 			return err
 		}
+	}
+	return m.Apply()
+}
+
+func (m *Manager) restartApp(ctx context.Context, site *store.Site) error {
+	if site.BuildKind == "compose" {
+		return m.composeAction(ctx, site, "restart")
+	}
+	if site.IsApp() && m.Apps != nil {
+		return m.Apps.Restart(ctx, containerName(site))
+	}
+	return nil
+}
+
+// RestartHost is Restart for one domain of a site (0 = the site's own).
+func (m *Manager) RestartHost(ctx context.Context, siteID, hostID int64) error {
+	list, err := m.HostStates(siteID)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(list, func(h HostState) bool { return h.ID == hostID })
+	if i < 0 {
+		return store.ErrNotFound
+	}
+	if list[i].Stopped {
+		return fmt.Errorf("%s e oprit: pornește-l mai întâi", list[i].Host)
+	}
+	if hostID == 0 {
+		site, err := m.Store.Site(siteID)
+		if err != nil {
+			return err
+		}
+		if err := m.restartApp(ctx, site); err != nil {
+			return err
+		}
+	}
+	if err := m.Store.BumpHostRestart(siteID, hostID); err != nil {
+		return err
 	}
 	return m.Apply()
 }

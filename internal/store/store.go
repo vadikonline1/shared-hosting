@@ -37,6 +37,10 @@ type Site struct {
 	Suspended bool
 	// RestartGen changes on every restart (new lsphp process).
 	RestartGen int
+	// DomainOff: only the site's own domain is stopped, its other hosts are
+	// not. DomainGen is RestartGen for that domain alone.
+	DomainOff bool
+	DomainGen int
 	// SPFInclude: extra "include:" domains for the SPF record, space separated.
 	SPFInclude string
 	// CMS: platform installed at creation ("wordpress"), and the result of
@@ -549,6 +553,14 @@ func migrate(db *sql.DB) error {
 		"secrets_manual":    "INTEGER NOT NULL DEFAULT 0",
 		"bots":              "TEXT NOT NULL DEFAULT ''",
 		"domain_dir":        "INTEGER NOT NULL DEFAULT 0",
+		"domain_off":        "INTEGER NOT NULL DEFAULT 0",
+		"domain_gen":        "INTEGER NOT NULL DEFAULT 0",
+	}); err != nil {
+		return err
+	}
+	if err := addColumns(db, "site_hosts", map[string]string{
+		"stopped":     "INTEGER NOT NULL DEFAULT 0",
+		"restart_gen": "INTEGER NOT NULL DEFAULT 0",
 	}); err != nil {
 		return err
 	}
@@ -693,7 +705,7 @@ func (s *Store) DeleteSession(tokenHash string) error {
 
 // --- sites ---
 
-const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service, secrets_manual, domain_dir, php_ext, php_ini, page_cache, bots`
+const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service, secrets_manual, domain_dir, php_ext, php_ini, page_cache, bots, domain_off, domain_gen`
 
 type scanner interface{ Scan(...any) error }
 
@@ -701,7 +713,7 @@ func scanSite(r scanner) (*Site, error) {
 	var st Site
 	var created int64
 	err := r.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created,
-		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService, &st.SecretsManual, &st.DomainDir, &st.PHPExt, &st.PHPIni, &st.PageCache, &st.Bots)
+		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService, &st.SecretsManual, &st.DomainDir, &st.PHPExt, &st.PHPIni, &st.PageCache, &st.Bots, &st.DomainOff, &st.DomainGen)
 	if err != nil {
 		return nil, err
 	}

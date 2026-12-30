@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -110,6 +111,64 @@ func TestSubdomains(t *testing.T) {
 		t.Fatal("subdomain still served")
 	}
 	e.post("/sites/1/suspend", url.Values{"on": {"0"}})
+
+	// One domain at a time. Host 1 = sub.edoc.md, 2 = alt.md, 3 = shop.alt.md.
+	served := func() (on string) {
+		t.Helper()
+		for i, f := range []string{"site_edoc_md", "site_edoc_md-h1", "site_edoc_md-h2", "site_edoc_md-h3"} {
+			if strings.Contains(e.conff("vhosts/"+f+".conf"), "lsphp") {
+				on += strconv.Itoa(i)
+			}
+		}
+		return on
+	}
+	step := func(host, on, want, said string) {
+		t.Helper()
+		_, body := e.post("/sites/1/suspend", url.Values{"on": {on}, "host": {host}})
+		if got := served(); got != want || !strings.Contains(body, said) {
+			t.Fatalf("host %q on=%s: served %q, want %q; %q shown: %v", host, on, got, want, said, strings.Contains(body, said))
+		}
+	}
+	step("1", "1", "023", "sub.edoc.md e oprit")
+	step("0", "1", "23", "2 domenii oprite")
+	step("99", "1", "23", "nu mai e în acest site")
+	if _, body := e.post("/sites/1/restart", url.Values{"host": {"1"}}); !strings.Contains(body, "sub.edoc.md e oprit: pornește-l") {
+		t.Fatal("a stopped domain restarted")
+	}
+	step("2", "1", "3", "3 domenii oprite")
+	step("3", "1", "", "shop.alt.md e oprit") // the last one: the whole site
+	if x, _ := e.srv.Store.Site(1); !x.Suspended {
+		t.Fatal("no domain runs and the site is not stopped")
+	}
+	step("1", "0", "1", "3 domenii oprite") // only the chosen one starts
+	step("", "0", "0123", "cu toate subdomeniile lui")
+
+	// A restart gives new PHP processes to the chosen domain only.
+	sock := func(f string) string {
+		_, c, _ := strings.Cut(e.conff("vhosts/"+f+".conf"), "address")
+		c, _, _ = strings.Cut(c, "\n")
+		return c
+	}
+	all := []string{"site_edoc_md", "site_edoc_md-h1", "site_edoc_md-h2"}
+	for _, x := range []struct{ host, want string }{{"0", "0"}, {"1", "1"}, {"", "012"}} {
+		var before []string
+		for _, f := range all {
+			before = append(before, sock(f))
+		}
+		e.post("/sites/1/restart", url.Values{"host": {x.host}})
+		got := ""
+		for i, f := range all {
+			if sock(f) != before[i] {
+				got += strconv.Itoa(i)
+			}
+		}
+		if got != x.want {
+			t.Fatalf("restart of %q changed %q, want %q", x.host, got, x.want)
+		}
+	}
+	if _, body := e.get("/sites/1"); !strings.Contains(body, `id="overview-domains"`) || strings.Count(body, "Toate domeniile") != 2 {
+		t.Fatal("the overview or the menus lack the domains")
+	}
 
 	if _, body := e.post("/sites/1/hosts/2/delete", url.Values{}); !strings.Contains(body, "șterge întâi subdomeniul shop.alt.md") {
 		t.Fatal("parent deleted before its subdomain")

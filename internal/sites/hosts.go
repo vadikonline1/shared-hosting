@@ -306,7 +306,7 @@ func (m *Manager) hostOLS(site *store.Site, hosts []store.SiteHost, h *store.Sit
 		Domain: h.Host, SiteDomain: site.Domain, DocRoot: h.DocRoot(),
 		Slug: site.Slug + "-h" + strconv.FormatInt(h.ID, 10), Kind: "static",
 		NoWWW: parentOf(site, hosts, h.Host) != "", SSL: h.SSL,
-		User: so.User, Suspended: so.Suspended, Restart: so.Restart, Secrets: so.Secrets, BotRules: so.BotRules,
+		User: so.User, Suspended: site.Suspended || h.Stopped, Restart: site.RestartGen + h.RestartGen, Secrets: so.Secrets, BotRules: so.BotRules,
 	}
 	if site.Kind == "php" {
 		o.Kind, o.PHPBinary, o.DisableFunctions = "php", so.PHPBinary, so.DisableFunctions
@@ -490,13 +490,49 @@ type HostInfo struct {
 	Shared string // the domain whose certificate it uses ("" = its own)
 	Cert   Cert
 	CFZone string
+	// Stopped: visitors see the suspended page. WordPress: found in Dir.
+	Stopped, WordPress bool
+}
+
+// HostState is one domain of a site, for the menus that open, restart or
+// stop it.
+type HostState struct {
+	ID      int64 // 0 = the site's own domain
+	Host    string
+	HTTPS   bool
+	Stopped bool
+}
+
+// URL is the address of its home page.
+func (h HostState) URL() string {
+	if h.HTTPS {
+		return "https://" + h.Host
+	}
+	return "http://" + h.Host
+}
+
+// HostStates lists a site's domains, its own first.
+func (m *Manager) HostStates(siteID int64) ([]HostState, error) {
+	site, err := m.Store.Site(siteID)
+	if err != nil {
+		return nil, err
+	}
+	hosts, err := m.Store.SiteHosts(siteID)
+	if err != nil {
+		return nil, err
+	}
+	out := []HostState{{Host: site.Domain, HTTPS: site.SSL || m.SharedCert(site.Domain) != "", Stopped: site.Stopped()}}
+	for _, h := range hosts {
+		out = append(out, HostState{h.ID, h.Host, h.SSL || m.SharedCert(h.Host) != "", site.Suspended || h.Stopped})
+	}
+	return out, nil
 }
 
 // Hosts lists a site's domains, its own first.
 func (m *Manager) Hosts(site *store.Site) []HostInfo {
 	hosts, _ := m.Store.SiteHosts(site.ID)
 	out := []HostInfo{{Host: site.Domain, Names: ols.Hosts(ols.Site{Domain: site.Domain, Wildcard: site.Wildcard}),
-		Dir: site.DocRoot(), SSL: site.SSL, CFZone: site.CFZone}}
+		Dir: site.DocRoot(), SSL: site.SSL, CFZone: site.CFZone, Stopped: site.Stopped(), WordPress: m.wordPressIn(site, site.DocRoot())}}
 	if !site.SSL {
 		out[0].Shared = m.SharedCert(site.Domain)
 		out[0].SSL = out[0].Shared != ""
@@ -506,6 +542,7 @@ func (m *Manager) Hosts(site *store.Site) []HostInfo {
 		h := &hosts[i]
 		names := hostNames(site, hosts, h.Host)
 		x := HostInfo{ID: h.ID, Host: h.Host, Names: names, Dir: h.DocRoot(), SSL: h.SSL, CFZone: h.CFZone,
+			Stopped: site.Suspended || h.Stopped, WordPress: m.wordPressIn(site, h.DocRoot()),
 			Sub: parentOf(site, hosts, h.Host) != "", Cert: m.cert(h.Host, site.ID, names, st)}
 		x.Shared = m.hostShared(h, !x.Sub)
 		x.SSL = x.SSL || x.Shared != ""

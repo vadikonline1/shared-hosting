@@ -592,7 +592,7 @@ func (s *Server) viewPage(w http.ResponseWriter, r *http.Request) {
 	}
 	down := 0
 	for _, h := range list {
-		if h.State == health.Down && !h.Off && !h.Site.Suspended {
+		if h.State == health.Down && !h.Off && !h.Stopped {
 			down++
 		}
 	}

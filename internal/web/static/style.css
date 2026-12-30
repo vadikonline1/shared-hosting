@@ -347,6 +347,16 @@ details.fold{border:1px solid var(--border);border-radius:var(--r);background:va
 details.fold > summary{cursor:pointer;padding:10px 14px;font-weight:500;font-size:.875rem}
 details.fold > :not(summary){padding:0 14px 14px}
 
+details.pick > .pop{width:max-content;min-width:100%;max-width:min(360px,85vw);max-height:60vh;overflow:auto;padding:6px}
+.pick > .pop form{display:grid}
+details.pick[open] > summary.btn:not(.ghost){background:var(--accent)}
+.pick > .pop a,.pick > .pop button{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);width:100%;min-height:36px;padding:8px 10px;border:0;border-radius:6px;background:none;box-shadow:none;color:var(--text);font-size:.875rem;font-weight:500;text-align:left;overflow-wrap:anywhere}
+.pick > .pop a:hover,.pick > .pop button:hover,.pick > .pop a:focus-visible,.pick > .pop button:focus-visible{background:var(--surface-3);text-decoration:none}
+@media (max-width:760px){
+  .page-head .actions:has(> .pick){position:relative;width:100%}
+  .page-head .pick{position:static}
+  .page-head details.pick > .pop{left:0;right:0;width:auto;max-width:none}
+}
 .nav-pick > .pop{width:min(300px,85vw)}
 .nav-pos{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:var(--sp-2);margin-bottom:var(--sp-3)}
 .nav-pos button{flex-direction:column;min-height:64px;padding:8px;background:var(--surface);color:var(--text-2);border-color:var(--border-strong)}

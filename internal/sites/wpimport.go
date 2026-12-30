@@ -91,6 +91,7 @@ type wpTarget struct {
 	pub  string // its served directory, relative to the site
 	ssl  bool
 	add  bool // a subdomain to be made
+	off  bool // stopped
 }
 
 // wpTarget finds one of the site's domains, or checks the name of a new
@@ -108,14 +109,14 @@ func (m *Manager) wpTarget(site *store.Site, host string, add bool) (t wpTarget,
 		if parent == "" {
 			return t, fmt.Errorf("%s nu e un subdomeniu al site-ului", name)
 		}
-		return wpTarget{host: name, pub: store.SiteHost{Host: name}.DocRoot(), add: true}, nil
+		return wpTarget{host: name, pub: store.SiteHost{Host: name}.DocRoot(), add: true, off: site.Suspended}, nil
 	}
 	if host == site.Domain {
-		return wpTarget{host: host, pub: site.DocRoot(), ssl: site.SSL}, nil
+		return wpTarget{host: host, pub: site.DocRoot(), ssl: site.SSL, off: site.Stopped()}, nil
 	}
 	for i := range hosts {
 		if h := &hosts[i]; h.Host == host {
-			return wpTarget{host: host, pub: h.DocRoot(), ssl: h.SSL || m.SharedCert(host) != ""}, nil
+			return wpTarget{host: host, pub: h.DocRoot(), ssl: h.SSL || m.SharedCert(host) != "", off: site.Suspended || h.Stopped}, nil
 		}
 	}
 	return t, errors.New("alege domeniul în care se importă")
@@ -418,7 +419,9 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, t wpTar
 			w.Warnings = append(w.Warnings, err.Error())
 		}
 		t.ssl = m.SharedCert(t.host) != ""
-		m.waitHost(ctx, fm, t)
+		if !t.off {
+			m.waitHost(ctx, fm, t)
+		}
 	}
 
 	m.wpStep(site.ID, w, "Salvez fișierele vechi și pun site-ul nou")
@@ -439,8 +442,8 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, t wpTar
 			log.Printf("%s: scanare după import: %v", site.Domain, err)
 		}
 	}
-	if site.Suspended {
-		w.Warnings = append(w.Warnings, "site-ul e oprit: pornește-l ca să verifici paginile")
+	if t.off {
+		w.Warnings = append(w.Warnings, t.host+" e oprit: pornește-l ca să verifici paginile")
 		return nil
 	}
 	m.wpStep(site.ID, w, "Verific site-ul")
