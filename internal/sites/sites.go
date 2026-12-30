@@ -5,6 +5,7 @@ package sites
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"errors"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/av"
@@ -14,6 +15,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/files"
 	"github.com/vadikonline1/shared-hosting/internal/gitsync"
 	"github.com/vadikonline1/shared-hosting/internal/services"
+	"html"
 	"log"
 	"os"
 	"os/exec"
@@ -344,11 +346,19 @@ func (m *Manager) Apply() error {
 	return nil
 }
 
-const welcome = `<!doctype html>
-<html lang="ro"><meta charset="utf-8"><title>%s</title>
-<body style="font-family:system-ui;max-width:40rem;margin:4rem auto">
-<h1>%s</h1><p>Site-ul a fost creat. Încarcă fișierele în <code>%s</code>.</p></body></html>
-`
+// welcomeHTML needs nothing from the network, so it works on any new site.
+//
+//go:embed welcome.html
+var welcomeHTML string
+
+// welcomePage is the first page of a new site or host; dir is where its files go.
+func welcomePage(domain, dir string) string {
+	return strings.NewReplacer(
+		"{{domain}}", html.EscapeString(domain),
+		"{{length}}", strconv.Itoa(len(domain)), // sizes the name to fit the screen
+		"{{dir}}", html.EscapeString(dir),
+	).Replace(welcomeHTML)
+}
 
 // CreateOpts is everything the "new site" form can set.
 type CreateOpts struct {
@@ -575,7 +585,7 @@ func (m *Manager) makeDirs(site *store.Site) error {
 		// again and moves nothing there until that works.
 		log.Printf("%s: private_html: %v", site.Domain, err)
 	}
-	if err := os.WriteFile(filepath.Join(root, site.DocRoot(), "index.html"), []byte(fmt.Sprintf(welcome, site.Domain, site.Domain, site.DocRoot())), 0o664); err != nil {
+	if err := os.WriteFile(filepath.Join(root, site.DocRoot(), "index.html"), []byte(welcomePage(site.Domain, site.DocRoot())), 0o664); err != nil {
 		return err
 	}
 	switch site.Kind {

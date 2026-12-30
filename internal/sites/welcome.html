@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ro" class="go">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Felicitări! {{domain}} este online</title>
+<style>
+:root{--blue:#2039c9;--deep:#14268f;--ribbon:#ffc933;--fold:#e9a900}
+*{box-sizing:border-box}
+body{margin:0;background:var(--blue);color:#fff;
+  font:400 1.125rem/1.6 "Avenir Next","Segoe UI Variable Text","Segoe UI",Roboto,system-ui,sans-serif;text-align:center}
+main{display:grid;grid-template-columns:100%;align-content:center;min-height:100vh;min-height:100svh;overflow:hidden;padding:3rem 0 5rem}
+.name{position:relative;padding:1.6rem 1.25rem}
+h1{margin:0;font-weight:800;line-height:1.1;letter-spacing:-.03em;overflow-wrap:anywhere;
+  font-size:clamp(1.75rem,calc(82vw / ({{length}} * .6)),6.5rem)}
+.msg{padding:0 1.25rem}
+.hello{margin:1rem 0 0;font-size:clamp(1.35rem,4vw,2rem);font-weight:600;line-height:1.3}
+.wish{margin:.5rem 0 0}
+.next{max-width:34rem;margin:2.5rem auto 0}
+code{padding:.15em .45em;border-radius:.3em;background:var(--deep);font:.92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+button{margin-top:2rem;padding:.7rem 1.4rem;border:0;border-radius:.4rem;background:var(--ribbon);color:#14205e;font:inherit;font-weight:600;cursor:pointer}
+button:hover{background:#ffd866}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+
+/* The ribbon covers the name until the scissors cut it. */
+.half,.scissors{position:absolute;visibility:hidden;pointer-events:none}
+.half{top:0;bottom:0;width:50.1%;background:linear-gradient(var(--fold) 0 7%,var(--ribbon) 7% 93%,var(--fold) 93%)}
+.left{left:0;transform-origin:0 50%}
+.right{right:0;transform-origin:100% 50%}
+.scissors{left:50%;top:50%;width:120px;height:200px;margin-left:-60px;overflow:visible}
+.blade{transform-origin:60px 95px}
+@media (prefers-reduced-motion:no-preference){
+  .go .left{animation:left 1.1s 1.25s cubic-bezier(.5,0,.8,.5) both}
+  .go .right{animation:right 1.1s 1.25s cubic-bezier(.5,0,.8,.5) both}
+  .go .scissors{animation:cut 1.9s .2s ease-in-out both}
+  .go .b1{animation:b1 1.9s .2s ease-in-out both}
+  .go .b2{animation:b2 1.9s .2s ease-in-out both}
+  .go .msg{animation:show .6s 1.7s both}
+}
+@keyframes left{from{visibility:visible}to{visibility:hidden;transform:translate(-15vw,110vh) rotate(65deg)}}
+@keyframes right{from{visibility:visible}to{visibility:hidden;transform:translate(15vw,110vh) rotate(-65deg)}}
+@keyframes cut{0%{visibility:visible;transform:translateY(70vh)}40%{transform:translateY(0)}58%{transform:translateY(-70px)}
+  70%{transform:translateY(-70px)}100%{visibility:hidden;transform:translateY(90vh)}}
+@keyframes b1{0%,42%{transform:rotate(20deg)}56%,100%{transform:rotate(2deg)}}
+@keyframes b2{0%,42%{transform:rotate(-20deg)}56%,100%{transform:rotate(-2deg)}}
+@keyframes show{from{opacity:0}}
+</style>
+</head>
+<body>
+<main>
+  <div class="name">
+    <h1>{{domain}}</h1>
+    <div class="half left"></div>
+    <div class="half right"></div>
+    <svg class="scissors" viewBox="0 0 120 200" aria-hidden="true">
+      <g class="blade b1"><path d="M54 100 60 4q9 40 6 96z" fill="#fff"/><path d="M57 92 66 96 50 140 41 136z" fill="#ff6b5e"/><ellipse cx="36" cy="160" rx="17" ry="25" transform="rotate(18 36 160)" fill="none" stroke="#ff6b5e" stroke-width="10"/></g>
+      <g class="blade b2"><path d="M66 100 60 4q-9 40-6 96z" fill="#dfe5ff"/><path d="M63 92 54 96 70 140 79 136z" fill="#ff6b5e"/><ellipse cx="84" cy="160" rx="17" ry="25" transform="rotate(-18 84 160)" fill="none" stroke="#ff6b5e" stroke-width="10"/></g>
+      <circle cx="60" cy="95" r="4" fill="#14205e"/>
+    </svg>
+  </div>
+  <div class="msg">
+    <p class="hello">Felicitări! Site-ul tău este online.</p>
+    <p class="wish">Îți dorim mult succes cu el.</p>
+    <p class="next">Încarcă fișierele în <code>{{dir}}</code>. Pagina ta <code>index.html</code> o va înlocui pe aceasta.</p>
+    <button type="button" hidden>Taie panglica din nou</button>
+  </div>
+</main>
+<canvas aria-hidden="true"></canvas>
+<script>
+(function () {
+  var root = document.documentElement, canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d'),
+      button = document.querySelector('button'), name = document.querySelector('.name'),
+      calm = matchMedia('(prefers-reduced-motion: reduce)').matches,
+      colors = ['#ffc933', '#ffffff', '#ff6b5e', '#5fe0b7', '#8fa2ff'], bits = [], w, h, frame, timer, last;
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function size() {
+    var d = Math.min(devicePixelRatio || 1, 2), ow = w;
+    w = innerWidth; h = innerHeight;
+    canvas.width = w * d; canvas.height = h * d;
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    bits.forEach(function (b) { b.x *= w / ow; if (b.down) b.y = h - b.rest; });
+    draw();
+  }
+  function bit(x, y) {
+    return { x: x, y: y, vx: rnd(-1, 1) * Math.min(w * .75, 850), vy: rnd(-1050, -250), s: rnd(6, 12), a: rnd(0, 6.3), va: rnd(-7, 7),
+             t: rnd(0, 6.3), rest: Math.pow(Math.random(), 2) * 26 + 3, c: colors[Math.floor(Math.random() * colors.length)] };
+  }
+  function draw() {
+    ctx.clearRect(0, 0, w, h);
+    bits.forEach(function (b) {
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.a); ctx.scale(1, b.down ? .6 : Math.cos(b.t));
+      ctx.fillStyle = b.c; ctx.fillRect(-b.s / 2, -b.s / 3, b.s, b.s / 1.5); ctx.restore();
+    });
+  }
+  // The confetti falls and stays on the floor of the page.
+  function step(now) {
+    var dt = Math.min((now - last) / 1000, .04), moving = false;
+    last = now;
+    bits.forEach(function (b) {
+      if (b.down) return;
+      moving = true;
+      b.vy = Math.min(b.vy + 1100 * dt, 260 + b.s * 12); b.vx *= 1 - 1.3 * dt;
+      b.x += (b.vx + Math.sin(b.t) * 35) * dt; b.y += b.vy * dt; b.a += b.va * dt; b.t += 6 * dt;
+      if (b.y >= h - b.rest) { b.y = h - b.rest; b.down = true; }
+    });
+    draw();
+    if (moving) frame = requestAnimationFrame(step);
+  }
+  function burst() {
+    var r = name.getBoundingClientRect(), n = w < 600 ? 110 : 220;
+    for (bits = []; n--;) bits.push(bit(w / 2, r.top + r.height / 2));
+    last = performance.now(); frame = requestAnimationFrame(step);
+  }
+  function play() { cancelAnimationFrame(frame); clearTimeout(timer); bits = []; draw(); timer = setTimeout(burst, 1250); }
+
+  size();
+  addEventListener('resize', size);
+  if (calm) {
+    for (var i = 0; i < 90; i++) { var b = bit(rnd(0, w), 0); b.y = h - b.rest; b.down = true; bits.push(b); }
+    draw();
+    return;
+  }
+  button.hidden = false;
+  button.addEventListener('click', function () { root.classList.remove('go'); void root.offsetWidth; root.classList.add('go'); play(); });
+  play();
+})();
+</script>
+</body>
+</html>
