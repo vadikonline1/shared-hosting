@@ -485,7 +485,7 @@ Instalatorul creează contul MariaDB `hpanel@localhost` cu privilegiile la nivel
 - Instalat implicit (`--no-postgres` îl sare), din pachetele distribuției: `postgresql` pe Debian/Ubuntu, `postgresql-server` pe Rocky/Alma. Ascultă doar pe localhost; `pg_hba.conf` e rescris de installer (original în `pg_hba.conf.orig`): `postgres` doar prin peer, restul doar cu parolă SCRAM.
 - Panelul se conectează ca rolul `hpanel` (LOGIN CREATEDB CREATEROLE, nu superuser; parola în `/etc/hpanel/.postgres`). Pentru fiecare bază creează un rol cu același nume, baza deținută de acel rol și `REVOKE ALL ... FROM PUBLIC`, deci un site nu se poate conecta la baza altuia. `CONNECT` pe `postgres` și `template1` e retras de la PUBLIC.
 - În tabul „Baze de date” apare alegerea motorului (MariaDB / PostgreSQL) doar când PostgreSQL e instalat. Conexiune pentru aplicații: host `127.0.0.1`, port `5432`.
-- Backup: `pg_dump --no-owner --no-privileges` în `databases/<nume>.pg.sql`; restaurarea rulează `psql` cu rolul bazei, deci obiectele rămân ale site-ului.
+- Backup: `pg_dump --no-owner --no-privileges` în `databases/<nume>.pg.sql`; importul folosește contul `<baza>-panel`, care primește rolul bazei, deci obiectele rămân ale site-ului.
 - Serviciul `postgresql` e în lista „Servicii” și se oprește automat când nu există nicio bază PostgreSQL (dacă oprirea automată e activă); pornește din nou la crearea primei baze.
 
 ## DNS local (BIND)
@@ -554,6 +554,12 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Destinația „În site” scrie arhive `.tar.gz` (fișiere în `files/`, dump-uri în `databases/`) în `backup/` al fiecărui site, ca proprietarul să le poată descărca. Restaurarea le despachetează în `restore-<dată>/`.
 - Disc aproape plin (sub 10% sau sub 2 GB liberi) la o destinație locală sau în site: se șterg întâi copiile cele mai vechi, până la una; dacă backup-ul eșuează cu „no space left”, se păstrează doar ultima copie și se reîncearcă. Se trimite notificare.
 - Fișierele private ale site-ului (0600/0700) nu pot fi citite de panel. Înainte de backup și de deploy-ul Git, `siteusers` (operația `access`) rulează `setfacl` ca utilizatorul site-ului și dă acces doar panelului, niciodată la `.ssh` și `.gnupg`. Acestea și `.gunicorn` nu intră în backup. Dacă restic nu poate citi câteva fișiere (codul 3), copia se păstrează și notificarea „Backup incomplet” le listează.
+
+### Importul fișierelor SQL
+
+Fișierul SQL vine din site, deci nu e de încredere. Îl citește `internal/sqldump` și îl rulează comandă cu comandă prin driver, cu contul `<baza>-panel` (cel folosit de phpMyAdmin și pgAdmin), care are acces doar la baza aleasă. Programele `mariadb` și `psql` nu se folosesc: execută și linii `\! comandă`, ca utilizatorul panelului. Comenzile psql din fișier sunt refuzate (în afară de `\restrict`, scris de `pg_dump`).
+
+Teste cu servere reale: `HPANEL_TEST_MARIADB_DSN` și `HPANEL_TEST_POSTGRES_DSN` pentru `go test ./internal/dbm`.
 
 ### Import WordPress din FastPanel
 

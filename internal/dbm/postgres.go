@@ -11,7 +11,10 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
+
+	"github.com/vadikonline1/shared-hosting/internal/sqldump"
 )
 
 // Postgres manages PostgreSQL databases. The panel connects as the role
@@ -101,7 +104,11 @@ func (p *Postgres) Drop(ctx context.Context, name, user string) error {
 
 // PGDumper runs pg_dump / psql as the panel role. The password travels in
 // PGPASSWORD (child environment only).
-type PGDumper struct{ DSN string }
+type PGDumper struct {
+	DSN string
+	// Tool makes the account that imports use: it reaches one database only.
+	Tool Tooler
+}
 
 func (d *PGDumper) env(extra ...string) ([]string, []string, error) {
 	u, err := url.Parse(d.DSN)
@@ -149,20 +156,25 @@ func (d *PGDumper) Dump(ctx context.Context, name, path string) error {
 	return f.Sync()
 }
 
-// Import runs SQL from r in the database as its owner role (name), so the
-// objects it creates belong to the site.
+// Import loads SQL from r into a database. The database's tool account
+// becomes the owner's role at login, so the objects belong to the site.
 func (d *PGDumper) Import(ctx context.Context, name string, r io.Reader) error {
-	if _, err := pgIdent(name); err != nil {
+	pass := toolPassword()
+	if err := d.Tool.EnsureTool(ctx, name, name, pass); err != nil {
 		return err
 	}
-	args, env, err := d.env("PGOPTIONS=-c role=" + name)
+	cfg, err := pgconn.ParseConfig(d.DSN)
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, bin("psql"), append(args, "--quiet", "--set=ON_ERROR_STOP=1", "--dbname="+name)...)
-	cmd.Env, cmd.Stdin = env, r
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("import %s: %v %s", name, err, out)
+	cfg.User, cfg.Password, cfg.Database = ToolUser(name), pass, name
+	conn, err := pgconn.ConnectConfig(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(context.WithoutCancel(ctx))
+	if err := sqldump.ImportPostgres(ctx, conn, r); err != nil {
+		return fmt.Errorf("import %s: %w", name, err)
 	}
 	return nil
 }

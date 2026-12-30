@@ -21,6 +21,7 @@ import (
 
 	"github.com/vadikonline1/shared-hosting/internal/backup"
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/sqldump"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/wpimport"
 )
@@ -390,11 +391,11 @@ func dumpDatabase(fm *files.FM, p string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	r, err := wpimport.OpenDump(f)
+	r, err := sqldump.OpenDump(f)
 	if err != nil {
 		return "", err
 	}
-	return wpimport.DumpDatabase(r), nil
+	return sqldump.DumpDatabase(r), nil
 }
 
 func importDump(ctx context.Context, fm *files.FM, db *sql.DB, p string) error {
@@ -403,11 +404,11 @@ func importDump(ctx context.Context, fm *files.FM, db *sql.DB, p string) error {
 		return err
 	}
 	defer f.Close()
-	r, err := wpimport.OpenDump(f)
+	r, err := sqldump.OpenDump(f)
 	if err != nil {
 		return err
 	}
-	_, err = wpimport.Import(ctx, db, r)
+	_, err = sqldump.Import(ctx, db, r, "SET SESSION sql_mode='NO_AUTO_VALUE_ON_ZERO'", "SET SESSION foreign_key_checks=0")
 	return err
 }
 
