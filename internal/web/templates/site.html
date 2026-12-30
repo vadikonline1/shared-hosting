@@ -159,7 +159,8 @@
           <div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}{{range $i, $n := .Names}}{{if $i}}, {{$n}}{{end}}{{end}}</div></td>
         <td><a href="/sites/{{$s.ID}}/files?p={{.Dir}}"><code class="wrap">{{.Dir}}</code></a>{{if and (not .ID) $s.IsProxied}}<div class="cell-sub">domeniul e servit de aplicație</div>{{end}}</td>
         <td>{{if .SSL}}<span class="badge on">activ</span>{{if .Shared}}<div class="cell-sub">certificatul lui {{.Shared}}</div>{{end}}{{else}}<span class="badge warn">lipsă</span>{{end}}{{if and .ID .Cert.State.Error}}<div class="cell-sub wrap-any">Ultima încercare a eșuat: {{.Cert.State.Error}}</div>{{end}}</td>
-        <td class="actions">{{if .ID}}
+        <td class="actions">{{if index $.Data.CanEmpty .ID}}<button type="button" class="danger-ghost sm" data-open="empty-{{.ID}}" aria-label="Golire {{.Host}}" title="Șterge fișierele și baza de date; domeniul rămâne"><svg><use href="/static/icons.svg#eraser"/></svg>Golire</button>{{end}}
+          {{if .ID}}
           {{if not .Shared}}<form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/ssl" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#lock"/></svg>{{if .SSL}}Reemite{{else}}Emite{{end}} SSL</button></form>{{end}}
           {{if or .Sub $.Admin}}<details class="more"><summary class="btn danger-ghost sm icon" aria-label="Șterge {{.Host}}" title="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></summary>
             <div class="pop"><form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/delete" class="stack" data-confirm="Ștergi {{.Host}}? Nu va mai răspunde vizitatorilor.">
@@ -179,6 +180,24 @@
   </div>
 </section>
 {{template "newSubDialog" .}}
+{{range .Data.EmptyHosts}}
+<dialog id="empty-{{.ID}}" aria-labelledby="empty-{{.ID}}-title">
+  <form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/empty">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="empty-{{.ID}}-title">Golire {{.Host}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Se șterg definitiv toate fișierele din <code>{{.Dir}}/</code> și bazele de date bifate. <b>Nu se poate anula.</b> Dacă ai nevoie de ele, fă întâi un <a href="/sites/{{$s.ID}}/backups">backup</a>.</div></div>
+      <div class="stack" role="group" aria-label="Baze de date"><b>Baze de date</b>
+        {{range .DBs}}<label class="check"><input type="checkbox" name="db" value="{{.ID}}"{{if .On}} checked{{end}}> <span><code>{{.Name}}</code>{{if .Shared}} <span class="mute small">o folosește și {{.Shared}}</span>{{else if not .On}} <span class="mute small">nu știu ce domeniu o folosește: bifeaz-o doar dacă e a lui</span>{{end}}</span></label>
+        {{else}}<span class="mute small">{{.Host}} nu are baze de date.</span>{{end}}
+      </div>
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Rămân: domeniul, certificatul SSL, DNS-ul, e-mailul, setările și backup-urile{{if gt (len $.Data.Hosts) 1}}, plus fișierele celorlalte domenii{{end}}. În locul site-ului apare pagina de bun venit.{{if .Git}} Deploy-ul din Git rămâne pornit și pune fișierele la loc la următoarea versiune.{{end}}</span></p>
+      <label class="field">Scrie {{.Host}} pentru confirmare<input name="confirm" placeholder="{{.Host}}" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button class="danger"><svg><use href="/static/icons.svg#eraser"/></svg>Golește {{.Host}}</button></div>
+  </form>
+</dialog>
+{{end}}
 {{if .Admin}}
 <dialog id="new-host" aria-labelledby="new-host-title">
   <form method="post" action="/sites/{{$s.ID}}/hosts">
@@ -307,7 +326,7 @@
       <thead><tr><th>Bază</th><th>Motor</th><th>Utilizator</th><th></th></tr></thead>
       <tbody>
       {{range .Data.DBs}}{{$db := .}}
-      <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg><code>{{.Name}}</code></span></td><td>{{if .IsPostgres}}<span class="badge">PostgreSQL</span>{{else}}<span class="badge">MariaDB</span>{{end}}</td><td><code>{{.User}}</code></td><td class="actions">
+      <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg><code>{{.Name}}</code></span>{{with index $.Data.DBHosts .ID}}<div class="cell-sub">folosită de {{range $i, $n := .}}{{if $i}}, {{end}}{{$n}}{{end}}</div>{{end}}</td><td>{{if .IsPostgres}}<span class="badge">PostgreSQL</span>{{else}}<span class="badge">MariaDB</span>{{end}}</td><td><code>{{.User}}</code></td><td class="actions">
         {{with $.Data.DBAdmin.Tool .}}<a class="btn ghost sm" href="/dbadmin/{{$db.ID}}/" target="_blank" rel="noopener"><svg><use href="/static/icons.svg#external"/></svg>{{.}}</a>{{end}}
         {{if and $.Data.DBAdmin ($.Data.DBAdmin.Full .)}}<a class="btn ghost sm" href="/sites/{{$s.ID}}/db/{{.ID}}/full" title="Backup, restore, import/export și PSQL"><svg><use href="/static/icons.svg#key"/></svg>Acces complet</a>{{end}}
         <form method="post" action="/sites/{{$s.ID}}/db/{{.ID}}/delete" class="inline" data-confirm="Ștergi baza {{.Name}} și utilizatorul ei?">
