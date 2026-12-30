@@ -170,7 +170,7 @@ func makeHostDir(fm *files.FM, host, dir string) error {
 	if err != nil || len(ents) > 0 {
 		return err
 	}
-	return fm.WriteText(dir+"/index.html", fmt.Sprintf(welcome, host, host, dir))
+	return fm.WriteText(dir+"/index.html", welcomePage(host, dir))
 }
 
 // DeleteHost stops serving a host. Its directory stays unless withFiles.
