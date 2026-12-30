@@ -13,7 +13,9 @@ SRC=/opt/hpanel/src
 ARGS_FILE=/etc/hpanel/install.args
 STATUS=/var/lib/hpanel-state/update-status   # root-owned dir, read by the panel
 LOG=/var/log/hpanel-update.log
-BRANCH="${HPANEL_UPDATE_BRANCH:-main}"
+# Only the main branch, on purpose without an option to change it. The full
+# name keeps a tag called "main" from being taken instead.
+REF=refs/heads/main
 
 install -d -o root -g hpanel -m 0750 /var/lib/hpanel-state 2>/dev/null || install -d -m 0750 /var/lib/hpanel-state
 exec 9>/run/hpanel-update.lock
@@ -36,10 +38,24 @@ status() { # result, commit, message
   mv -f "$tmp" "$STATUS"
 }
 
+# what_changed names the installed commit. The subject of a merge commit has
+# the name of the merged branch, which reads as if the update came from that
+# branch, so the title of the pull request (its body) is used instead.
+what_changed() {
+  local LC_ALL=C.UTF-8 s b
+  s="$(git log -1 --format=%s)"
+  if [[ "$s" =~ ^Merge\ pull\ request\ (#[0-9]+) ]]; then
+    s="PR ${BASH_REMATCH[1]}"
+    b="$(git log -1 --format=%b | grep -m1 .)"
+    [[ -n "$b" ]] && s="$b"
+  fi
+  printf '%s' "${s:0:120}"
+}
+
 [[ -d $SRC/.git && -f $ARGS_FILE ]] || { echo "lipsește $SRC sau $ARGS_FILE"; exit 1; }
 cd "$SRC" || exit 1
 OLD="$(git rev-parse HEAD)"
-if ! git fetch -q origin "$BRANCH"; then
+if ! git fetch -q origin "$REF"; then
   status failed "${OLD:0:12}" "git fetch a eșuat"
   exit 1
 fi
@@ -70,7 +86,7 @@ run_install() {
 echo "actualizare ${OLD:0:12} -> ${NEW:0:12}"
 if run_install "$NEW"; then
   echo "actualizat la ${NEW:0:12}"
-  status ok "${NEW:0:12}" "actualizat de la ${OLD:0:12} ($(git log -1 --format=%s | tr -d '\n' | cut -c1-120))"
+  status ok "${NEW:0:12}" "actualizat din main, de la ${OLD:0:12}: $(what_changed)"
   exit 0
 fi
 

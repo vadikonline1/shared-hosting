@@ -20,7 +20,7 @@ func TestMonitor(t *testing.T) {
 		Read:     func() sysinfo.Info { return info },
 		Services: func(context.Context) map[string]string { return svc },
 		Update:   func() map[string]string { return upd },
-		Notify:   func(s, b string) { got = append(got, s) },
+		Notify:   func(s, b string) { got = append(got, s+": "+b) },
 		Seen:     func() string { return seen }, MarkSeen: func(s string) { seen = s },
 		SummaryHour: 9, Now: func() time.Time { return now },
 	}
@@ -73,13 +73,13 @@ func TestMonitor(t *testing.T) {
 	// Update: notified once; "la zi" is silent.
 	upd = map[string]string{"checked": "t1", "result": "ok", "message": "la zi (abc)"}
 	m.Check(ctx)
-	upd = map[string]string{"checked": "t2", "result": "ok", "message": "actualizat de la a la b", "commit": "b"}
+	upd = map[string]string{"checked": "t2", "result": "ok", "message": "actualizat de la a (Merge pull request #61 from me/some-branch)", "commit": "b"}
 	m.Check(ctx)
 	m.Check(ctx)
 	upd = map[string]string{"checked": "t3", "result": "rolled_back", "message": "x"}
 	m.Check(ctx)
 	n := len(got)
-	if !strings.Contains(got[n-2], "Panel actualizat") || !strings.Contains(got[n-1], "Actualizare eșuată") {
+	if !strings.Contains(got[n-2], "Panel actualizat") || !strings.Contains(got[n-2], "de la a (main, PR #61) (commit b)") || !strings.Contains(got[n-1], "Actualizare eșuată") {
 		t.Fatalf("update: %v", got)
 	}
 	// Daily summary at 9, once.
