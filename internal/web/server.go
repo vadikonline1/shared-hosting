@@ -254,6 +254,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/git", s.gitSave)
 	authed.HandleFunc("POST /sites/{id}/git/deploy", s.gitDeploy)
 	authed.HandleFunc("POST /sites/{id}/sftp/{user}/{op}", s.sftpOp)
+	authed.HandleFunc("POST /sites/{id}/keys", s.keyAdd)
+	authed.HandleFunc("POST /sites/{id}/keys/{key}/{op}", s.keyOp)
 	authed.HandleFunc("POST /sites/{id}/mail/{op}", s.mailOp)
 	authed.HandleFunc("POST /sites/{id}/mail/{kind}/{item}/{op}", s.mailItemOp)
 	authed.HandleFunc("GET /sites/{id}/backups", s.siteBackups)

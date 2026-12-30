@@ -491,6 +491,7 @@ func (m *Manager) CheckSSL(ctx context.Context) {
 			log.Printf("certificat e-mail: %v", err)
 		}
 	}()
+	m.ensureMailHosts(ctx) // before the certificates that need the name
 	for _, c := range m.Certs() {
 		if ctx.Err() != nil {
 			return

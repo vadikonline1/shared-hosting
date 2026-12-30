@@ -100,6 +100,8 @@ func (m *Manager) EnableMail(ctx context.Context, siteID int64) error {
 		if _, err := m.SyncMailDNS(ctx, siteID); err != nil {
 			return fmt.Errorf("e-mail activat, dar DNS: %w", err)
 		}
+	} else if err := m.ensureMailHost(ctx, site); err != nil {
+		log.Printf("DNS %s: %v", mail.Host(site.Domain), err)
 	}
 	return nil
 }
@@ -137,6 +139,10 @@ func (m *Manager) removeMail(ctx context.Context, siteID int64) error {
 	}
 	if site.CFZone != "" {
 		if err := m.removeMailDNS(ctx, site); err != nil {
+			log.Printf("DNS e-mail %s: %v", site.Domain, err)
+		}
+	} else if zone, c := m.unlinkedZone(ctx, site); zone != "" {
+		if err := c.DeleteOwnedTypes(ctx, zone, mail.Host(site.Domain), "A", "AAAA"); err != nil {
 			log.Printf("DNS e-mail %s: %v", site.Domain, err)
 		}
 	}
@@ -440,6 +446,67 @@ func recordKind(r MailRecord) func(cloudflare.Record) bool {
 		}
 	}
 	return nil
+}
+
+// unlinkedZone is the Cloudflare zone of a site that isn't linked to it,
+// when the token reaches it ("" = none).
+func (m *Manager) unlinkedZone(ctx context.Context, site *store.Site) (string, DNSProvider) {
+	if site.CFZone != "" || m.Store.Setting(SettingCFToken) == "" {
+		return "", nil
+	}
+	c, err := m.dns()
+	if err != nil {
+		return "", nil
+	}
+	zone, _, err := c.ZoneFor(ctx, site.Domain)
+	if err != nil {
+		return "", nil
+	}
+	return zone, c
+}
+
+// ensureMailHost makes the record of mail.<domain> for a site that isn't
+// linked to Cloudflare although its zone is there. A linked one gets it from
+// the sync. Any record already at that name stays.
+func (m *Manager) ensureMailHost(ctx context.Context, site *store.Site) error {
+	host, ip := mail.Host(site.Domain), net.ParseIP(m.PublicIP())
+	if ip == nil || m.hosted(host) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	zone, c := m.unlinkedZone(ctx, site)
+	if zone == "" {
+		return nil
+	}
+	m.cfMu.Lock()
+	defer m.cfMu.Unlock()
+	list, err := c.ListRecords(ctx, zone)
+	if err != nil {
+		return err
+	}
+	for _, r := range list {
+		if r.Name == host && isAddr(r.Type) && (r.Comment != cloudflare.Marker || r.Content == ip.String()) {
+			return nil
+		}
+	}
+	return c.Ensure(ctx, zone, cloudflare.Record{Type: addrType(ip), Name: host, Content: ip.String()}, nil)
+}
+
+// ensureMailHosts does it for every site with mail: a domain may reach
+// Cloudflare, or the token its zone, later.
+func (m *Manager) ensureMailHosts(ctx context.Context) {
+	if m.Mail == nil || m.Store.Setting(SettingCFToken) == "" {
+		return
+	}
+	ids, _ := m.Store.MailSiteIDs()
+	for _, id := range ids {
+		if site, err := m.Store.Site(id); err == nil && ctx.Err() == nil {
+			if err := m.ensureMailHost(ctx, site); err != nil {
+				log.Printf("DNS %s: %v", mail.Host(site.Domain), err)
+			}
+		}
+	}
 }
 
 // SyncMailDNS publishes the mail records in Cloudflare. Records hpanel did

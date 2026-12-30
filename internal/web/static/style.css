@@ -625,3 +625,7 @@ input.num{width:7.5rem}
 @media (min-width:961px) and (max-width:1180px){
   [data-nav=top] .nav > a > svg,[data-nav=top] .nav .grp-btn > svg:not(.chev){display:none}
 }
+.engine{padding:10px 0;border-top:1px solid var(--border)}
+.card-head + .engine{border-top:0;padding-top:0}
+.engine-key{margin-top:8px}
+.engine-key p{margin:6px 0 0}
