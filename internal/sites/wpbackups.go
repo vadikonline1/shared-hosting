@@ -29,6 +29,9 @@ type WPBackup struct {
 	Dump string // "" = no dump with this name
 }
 
+// IsOf reports whether the backup is named after a domain.
+func (b WPBackup) IsOf(domain string) bool { return wpBase(b.Path) == wpBase(domain) }
+
 // wpBase is a backup's name as FastPanel writes it in a database name:
 // "utilitati.md.tar.gz" and "utilitati_md.sql.gz" both give "utilitati_md".
 func wpBase(p string) string {

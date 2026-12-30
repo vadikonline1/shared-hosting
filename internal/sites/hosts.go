@@ -78,15 +78,38 @@ func (m *Manager) takenBy(names ...string) (string, error) {
 	return "", nil
 }
 
+// checkNewHost refuses a name that the site cannot serve: one that is in use,
+// or whose DNS leads elsewhere. It returns the name in its usual form and the
+// site's domain it is a subdomain of ("" = none).
+func (m *Manager) checkNewHost(site *store.Site, hosts []store.SiteHost, name string) (host, parent string, err error) {
+	if host, err = validate.Domain(name); err != nil {
+		return "", "", err
+	}
+	parent = parentOf(site, hosts, host)
+	if parent != "" {
+		recs, err := m.Store.DNSRecords(site.ID)
+		if err != nil {
+			return "", "", err
+		}
+		for _, r := range recs {
+			// One that leads here already becomes the panel's own.
+			if r.Name == host && isAddr(r.Type) && r.Content != m.PublicIP() {
+				return "", "", fmt.Errorf("DNS-ul site-ului are deja o înregistrare %s pentru %s: șterge-o întâi (tab-ul DNS)", r.Type, host)
+			}
+		}
+	}
+	by, err := m.takenBy(hostNames(site, hosts, host)...)
+	if err == nil && by != "" {
+		err = errors.New(by)
+	}
+	return host, parent, err
+}
+
 // AddHost serves one more domain from the site, out of public_html/<host>.
 // With cf, or when the parent domain is in Cloudflare, its DNS records are
 // made there. A host returned with an error exists, but something is left
 // to do.
 func (m *Manager) AddHost(ctx context.Context, siteID int64, name string, cf bool) (*store.SiteHost, error) {
-	name, err := validate.Domain(name)
-	if err != nil {
-		return nil, err
-	}
 	site, err := m.Store.Site(siteID)
 	if err != nil {
 		return nil, err
@@ -95,18 +118,9 @@ func (m *Manager) AddHost(ctx context.Context, siteID int64, name string, cf boo
 	if err != nil {
 		return nil, err
 	}
-	parent := parentOf(site, hosts, name)
-	if parent != "" {
-		recs, err := m.Store.DNSRecords(siteID)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range recs {
-			// One that leads here already becomes the panel's own.
-			if r.Name == name && isAddr(r.Type) && r.Content != m.PublicIP() {
-				return nil, fmt.Errorf("DNS-ul site-ului are deja o înregistrare %s pentru %s: șterge-o întâi (tab-ul DNS)", r.Type, name)
-			}
-		}
+	name, parent, err := m.checkNewHost(site, hosts, name)
+	if err != nil {
+		return nil, err
 	}
 	h := &store.SiteHost{SiteID: siteID, Host: name}
 	fm, err := files.Open(m.OLS.SiteRoot(site.Domain))

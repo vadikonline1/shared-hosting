@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/backup"
 	"github.com/vadikonline1/shared-hosting/internal/files"
 	"github.com/vadikonline1/shared-hosting/internal/sqldump"
@@ -34,6 +35,8 @@ import (
 // WPImport is the state of a site's last import, kept as a setting.
 type WPImport struct {
 	Domain  string    `json:"domain"`
+	Host    string    `json:"host,omitempty"`     // the domain it goes to: the site's own or another of its hosts
+	NewHost bool      `json:"new_host,omitempty"` // a subdomain made by this import
 	Running bool      `json:"running"`
 	Step    string    `json:"step"`
 	Started time.Time `json:"started"`
@@ -72,6 +75,9 @@ func (m *Manager) WPImport(site *store.Site) *WPImport {
 	if json.Unmarshal([]byte(m.Store.Setting(wpImportKey(site.ID))), &w) != nil || w.Domain != site.Domain {
 		return nil
 	}
+	if w.Host == "" { // imports made before the domain could be chosen
+		w.Host = site.Domain
+	}
 	if _, on := wpImports.Load(site.ID); w.Running && !on {
 		w.Running = false
 		w.Error = "importul a fost întrerupt de repornirea panoului (pasul: " + w.Step + "). Pornește-l din nou."
@@ -79,9 +85,46 @@ func (m *Manager) WPImport(site *store.Site) *WPImport {
 	return &w
 }
 
+// wpTarget is the domain of a site that an import fills.
+type wpTarget struct {
+	host string
+	pub  string // its served directory, relative to the site
+	ssl  bool
+	add  bool // a subdomain to be made
+}
+
+// wpTarget finds one of the site's domains, or checks the name of a new
+// subdomain.
+func (m *Manager) wpTarget(site *store.Site, host string, add bool) (t wpTarget, err error) {
+	hosts, err := m.Store.SiteHosts(site.ID)
+	if err != nil {
+		return t, err
+	}
+	if add {
+		name, parent, err := m.checkNewHost(site, hosts, host)
+		if err != nil {
+			return t, err
+		}
+		if parent == "" {
+			return t, fmt.Errorf("%s nu e un subdomeniu al site-ului", name)
+		}
+		return wpTarget{host: name, pub: store.SiteHost{Host: name}.DocRoot(), add: true}, nil
+	}
+	if host == site.Domain {
+		return wpTarget{host: host, pub: site.DocRoot(), ssl: site.SSL}, nil
+	}
+	for i := range hosts {
+		if h := &hosts[i]; h.Host == host {
+			return wpTarget{host: host, pub: h.DocRoot(), ssl: h.SSL || m.SharedCert(host) != ""}, nil
+		}
+	}
+	return t, errors.New("alege domeniul în care se importă")
+}
+
 // StartWPImport begins the import of an archive from WPBackups in the
-// background. dump is needed only when no dump matches the archive's name.
-func (m *Manager) StartWPImport(siteID int64, archive, dump string) error {
+// background, into host: one of the site's domains or, with add, a new
+// subdomain. dump is needed only when no dump matches the archive's name.
+func (m *Manager) StartWPImport(siteID int64, archive, dump, host string, add bool) error {
 	site, err := m.Store.Site(siteID)
 	if err != nil {
 		return err
@@ -103,12 +146,16 @@ func (m *Manager) StartWPImport(siteID int64, archive, dump string) error {
 	if !slices.Contains(dumps, dump) {
 		return fmt.Errorf("nu am găsit baza de date pentru %s: urcă lângă ea fișierul %s.sql.gz", path.Base(archive), wpBase(archive))
 	}
+	t, err := m.wpTarget(site, host, add)
+	if err != nil {
+		return err
+	}
 	// The same lock as a Git deploy: both replace the site's files.
 	mu, _ := gitLocks.LoadOrStore(siteID, &sync.Mutex{})
 	if !mu.(*sync.Mutex).TryLock() {
 		return errors.New("un import sau un deploy rulează deja pentru acest site")
 	}
-	w := &WPImport{Domain: site.Domain, Running: true, Started: time.Now(), Archive: archive, Dump: dump}
+	w := &WPImport{Domain: site.Domain, Host: t.host, NewHost: t.add, Running: true, Started: time.Now(), Archive: archive, Dump: dump}
 	wpImports.Store(siteID, true)
 	m.wpStep(siteID, w, "Pornire")
 	go func() {
@@ -116,25 +163,25 @@ func (m *Manager) StartWPImport(siteID int64, archive, dump string) error {
 		defer wpImports.Delete(siteID)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 		defer cancel()
-		err := m.importWordPress(ctx, site, w)
+		err := m.importWordPress(ctx, site, t, w)
 		w.Running, w.Ended = false, time.Now()
 		if err != nil {
 			w.Error = err.Error()
-			log.Printf("import wordpress %s: %v", site.Domain, err)
+			log.Printf("import wordpress %s: %v", t.host, err)
 		}
 		m.wpSave(siteID, w)
 		if m.Notify == nil {
 			return
 		}
 		if err != nil {
-			m.Notify("Import WordPress eșuat: "+site.Domain, w.Error)
+			m.Notify("Import WordPress eșuat: "+t.host, w.Error)
 			return
 		}
 		body := fmt.Sprintf("Fișiere: %d\nBaza de date: %s (%d tabele)\nAdresa veche: %s\n", w.Files, w.DB, w.Tables, w.OldHost)
 		for _, x := range w.Warnings {
 			body += "\nAtenție: " + x
 		}
-		m.Notify("WordPress importat: "+site.Domain, body)
+		m.Notify("WordPress importat: "+t.host, body)
 	}()
 	return nil
 }
@@ -218,7 +265,7 @@ RewriteRule . /index.php [L]
 # END WordPress
 `
 
-func (m *Manager) importWordPress(ctx context.Context, site *store.Site, w *WPImport) (err error) {
+func (m *Manager) importWordPress(ctx context.Context, site *store.Site, t wpTarget, w *WPImport) (err error) {
 	root := m.OLS.SiteRoot(site.Domain)
 	fm, err := files.Open(root)
 	if err != nil {
@@ -279,6 +326,9 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, w *WPIm
 		return fmt.Errorf("baza de date: %w", err)
 	}
 	w.DB = d.Name
+	if err := m.Store.SetDatabaseHost(d.ID, t.host); err != nil {
+		return err
+	}
 	swapped := false
 	defer func() {
 		if err == nil || swapped {
@@ -325,9 +375,8 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, w *WPIm
 	w.OldHost = host
 
 	m.wpStep(site.ID, w, "Actualizez adresa site-ului în baza de date")
-	pub := site.DocRoot()
 	oldPath := oldRoot(w.Source)
-	rep := wpimport.NewReplacer(host, site.Domain, oldPath, filepath.Join(root, pub))
+	rep := wpimport.NewReplacer(host, t.host, oldPath, filepath.Join(root, t.pub))
 	changed, tooLong, err := wpimport.ReplaceAll(ctx, db, wp.cfg.Prefix, rep)
 	if err != nil {
 		return fmt.Errorf("înlocuirea adresei vechi: %w", err)
@@ -342,7 +391,7 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, w *WPIm
 	if dbHost == "" {
 		dbHost = "localhost"
 	}
-	src, err := wpimport.Rewrite(rep.Text(wp.src), wpimport.Settings{DBName: d.Name, DBUser: d.User, DBPassword: pass, DBHost: dbHost, Domain: site.Domain})
+	src, err := wpimport.Rewrite(rep.Text(wp.src), wpimport.Settings{DBName: d.Name, DBUser: d.User, DBPassword: pass, DBHost: dbHost, Domain: t.host})
 	if err != nil {
 		return err
 	}
@@ -359,13 +408,31 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, w *WPIm
 		return err
 	}
 
+	if t.add { // only now, so that a bad backup leaves no empty subdomain
+		m.wpStep(site.ID, w, "Creez subdomeniul "+t.host)
+		h, err := m.AddHost(ctx, site.ID, t.host, false)
+		if h == nil {
+			return fmt.Errorf("subdomeniul %s: %w", t.host, err)
+		}
+		if err != nil {
+			w.Warnings = append(w.Warnings, err.Error())
+		}
+		t.ssl = m.SharedCert(t.host) != ""
+		m.waitHost(ctx, fm, t)
+	}
+
 	m.wpStep(site.ID, w, "Salvez fișierele vechi și pun site-ul nou")
-	if err := m.swapSite(site, fm, wp.dir, stage+"/old", w); err != nil {
+	if err := m.swapSite(site, t, fm, wp.dir, stage+"/old", w); err != nil {
+		if t.add {
+			err = fmt.Errorf("%w (subdomeniul %s a fost creat și a rămas)", err, t.host)
+		}
 		return err
 	}
 	swapped = true
-	w.Config = pub + "/wp-config.php"
-	_ = m.Store.SetSiteCMS(site.ID, "wordpress", "ok")
+	w.Config = t.pub + "/wp-config.php"
+	if t.host == site.Domain {
+		_ = m.Store.SetSiteCMS(site.ID, "wordpress", "ok")
+	}
 	m.SweepSecretsLogged(site.ID)
 	if m.MalwareOn() { // what comes from another server may be infected
 		if err := m.MalwareScan(site.ID, true); err != nil {
@@ -381,7 +448,7 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, w *WPIm
 		w.Warnings = append(w.Warnings, "repornirea site-ului: "+err.Error())
 	}
 	m.purgeLogged(site)
-	m.checkWPPage(ctx, site, w)
+	m.checkWPPage(ctx, site, t, w)
 	return nil
 }
 
@@ -490,14 +557,14 @@ func openModes(dir string) (n int, err error) {
 	return n, err
 }
 
-// swapSite archives the current files to backup/import/, then puts the
+// swapSite archives the current files to backup/import/<domain>/, then puts the
 // prepared ones in their place. A failure puts the old ones back.
-func (m *Manager) swapSite(site *store.Site, fm *files.FM, from, old string, w *WPImport) (err error) {
+func (m *Manager) swapSite(site *store.Site, t wpTarget, fm *files.FM, from, old string, w *WPImport) (err error) {
 	smu, _ := sweepLocks.LoadOrStore(site.ID, &sync.Mutex{})
 	smu.(*sync.Mutex).Lock()
 	defer smu.(*sync.Mutex).Unlock()
 
-	root, pub := m.OLS.SiteRoot(site.Domain), site.DocRoot()
+	root, pub := m.OLS.SiteRoot(site.Domain), t.pub
 	keep := map[string]bool{".well-known": true}
 	if pub == files.PublicDir {
 		hosts, err := m.Store.SiteHosts(site.ID)
@@ -521,12 +588,13 @@ func (m *Manager) swapSite(site *store.Site, fm *files.FM, from, old string, w *
 		}
 	}
 	if len(gone) > 1 || len(gone) == 1 && gone[0] != "index.html" { // more than the welcome page
-		dir := filepath.Join(root, "backup", "import")
+		rel := path.Join("backup", "import", t.host) // each domain keeps its own last ones
+		dir := filepath.Join(root, rel)
 		if err := os.MkdirAll(dir, 0o770); err != nil {
 			return err
 		}
 		m.openPrivate(site)
-		name := backup.ArchiveName(site.Domain, time.Now())
+		name := backup.ArchiveName(t.host, time.Now())
 		unread, err := backup.WriteArchive(filepath.Join(dir, name), filepath.Join(root, pub), nil, "")
 		if err == nil && len(unread) > 0 {
 			err = fmt.Errorf("fișier care nu poate fi citit: %s", unread[0])
@@ -535,7 +603,7 @@ func (m *Manager) swapSite(site *store.Site, fm *files.FM, from, old string, w *
 			return fmt.Errorf("copia fișierelor vechi: %w", err)
 		}
 		_, _ = backup.PruneArchives(dir, wpKeepPrevious)
-		w.Previous = "backup/import/" + name
+		w.Previous = rel + "/" + name
 	}
 
 	var undo []func() error
@@ -579,16 +647,48 @@ func (m *Manager) swapSite(site *store.Site, fm *files.FM, from, old string, w *
 	return nil
 }
 
+// url is the domain's home page.
+func (t wpTarget) url() string {
+	if t.ssl {
+		return "https://" + t.host + "/"
+	}
+	return "http://" + t.host + "/"
+}
+
+// waitHost waits until the web server serves a new domain from its own
+// directory: before it reloads, the panel answers for unknown names and the
+// check of the home page would look at the wrong site.
+func (m *Manager) waitHost(ctx context.Context, fm *files.FM, t wpTarget) {
+	token := auth.RandomToken(18)
+	p := t.pub + "/hpanel-" + token[:8] + ".txt"
+	if err := fm.WriteText(p, token); err != nil {
+		log.Printf("%s: %v", t.host, err)
+		return
+	}
+	defer fm.Remove(p)
+	for range 30 {
+		rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		_, body, _, err := m.webGet(rctx, t.url()+path.Base(p), nil)
+		cancel()
+		if err == nil && strings.TrimSpace(string(body)) == token {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+	log.Printf("%s: serverul web nu servește încă subdomeniul", t.host)
+}
+
 // Composer's message when a plugin needs another PHP.
 var phpNeededRe = regexp.MustCompile(`require a PHP version "([<>=^~0-9. ]{1,20})"`)
 
 // checkWPPage asks the web server for the home page. What it finds is a
 // warning: the files and the database are in place by now.
-func (m *Manager) checkWPPage(ctx context.Context, site *store.Site, w *WPImport) {
-	u := "http://" + site.Domain + "/"
-	if site.SSL {
-		u = "https://" + site.Domain + "/"
-	}
+func (m *Manager) checkWPPage(ctx context.Context, site *store.Site, t wpTarget, w *WPImport) {
+	u := t.url()
 	last := ""
 	for i := range 6 { // the web server reloads in the background
 		if i > 0 {
