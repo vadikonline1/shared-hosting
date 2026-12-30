@@ -132,7 +132,7 @@
         <label class="field">Domeniu<select name="parent">{{range .Data.Parents}}<option>{{.}}</option>{{end}}</select></label>
       </div>
       <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg><span>Fișierele stau în folderul domeniului, în <code>public_html/&lt;subdomeniu.domeniu&gt;</code>, lângă ale domeniului principal. Subdomeniul rulează PHP dacă site-ul e PHP; altfel servește fișiere statice.</span></p>
-      {{if .Admin}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Pentru WordPress, Node.js, Python sau Docker pe un subdomeniu, creează un „Site nou” cu numele complet al subdomeniului.</span></p>{{end}}
+      {{if .Admin}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Pentru WordPress nou, Node.js, Python sau Docker pe un subdomeniu, creează un „Site nou” cu numele complet al subdomeniului. Un WordPress din backup se importă într-un subdomeniu din pagina Backup.</span></p>{{end}}
     </div>
     <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#plus"/></svg>Creează subdomeniul</button></div>
   </form>

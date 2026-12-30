@@ -41,18 +41,46 @@ func TestWordPressImport(t *testing.T) {
 		t.Error("the panel's own copy is offered")
 	}
 	for _, a := range []string{"../html.ro/backup/x.tar.gz", "public_html/x.tar.gz", ""} {
-		if _, body := e.post("/sites/1/backups/wordpress", url.Values{"archive": {a}}); !strings.Contains(body, "arhiva nu e în backup/") {
+		if _, body := e.post("/sites/1/backups/wordpress", url.Values{"archive": {a}, "host": {"shop.ro"}}); !strings.Contains(body, "arhiva nu e în backup/") {
 			t.Errorf("%q accepted", a)
 		}
 	}
-	if _, body := e.post("/sites/1/backups/wordpress", url.Values{"archive": {"backup/alone.md.zip"}}); !strings.Contains(body, "alone_md.sql.gz") {
+	if _, body := e.post("/sites/1/backups/wordpress", url.Values{"archive": {"backup/alone.md.zip"}, "host": {"shop.ro"}}); !strings.Contains(body, "alone_md.sql.gz") {
 		t.Error("started without a dump")
+	}
+
+	// Where it goes: one of this site's domains, or a new subdomain of them.
+	if _, body := e.get("/sites/1/backups"); !strings.Contains(body, `<option value="shop.ro" selected>`) || !strings.Contains(body, `name="sub" value="utilitati"`) {
+		t.Error("the only domain and the subdomain's name are not offered")
+	}
+	e.post("/sites/subdomain", url.Values{"name": {"blog"}, "parent": {"shop.ro"}})
+	if _, body := e.get("/sites/1/backups"); !strings.Contains(body, `<option value="blog.shop.ro" >`) || strings.Contains(body, `<option value="shop.ro" selected>`) {
+		t.Error("with a subdomain the user must choose")
+	}
+	imp := func(v url.Values) string {
+		v.Set("archive", "backup/utilitati.md.tar.gz")
+		_, body := e.post("/sites/1/backups/wordpress", v)
+		return body
+	}
+	for _, x := range []struct {
+		v    url.Values
+		want string
+	}{
+		{url.Values{}, "alege domeniul în care se importă"},
+		{url.Values{"host": {"html.ro"}}, "alege domeniul în care se importă"},
+		{url.Values{"kind": {"new"}, "sub": {"x"}, "parent": {"html.ro"}}, "alege domeniul pentru care creezi subdomeniul"},
+		{url.Values{"kind": {"new"}, "sub": {"blog"}, "parent": {"shop.ro"}}, "blog.shop.ro este deja folosit"},
+		{url.Values{"kind": {"new"}, "sub": {"../x"}, "parent": {"shop.ro"}}, "domeniu invalid"},
+	} {
+		if body := imp(x.v); !strings.Contains(body, x.want) || strings.Contains(body, "Importul a pornit") {
+			t.Errorf("%v: no %q", x.v, x.want)
+		}
 	}
 
 	// A bad archive: the live site stays and no database is made.
 	live := filepath.Join(root, "public_html", "shop.ro", "index.html")
 	before, _ := os.ReadFile(live)
-	if _, body := e.post("/sites/1/backups/wordpress", url.Values{"archive": {"backup/utilitati.md.tar.gz"}}); !strings.Contains(body, "Importul a pornit") {
+	if body := imp(url.Values{"kind": {"new"}, "sub": {"nou"}, "parent": {"shop.ro"}}); !strings.Contains(body, "Importul a pornit în nou.shop.ro") {
 		t.Fatal(body)
 	}
 	for i := 0; ; i++ {
@@ -66,6 +94,9 @@ func TestWordPressImport(t *testing.T) {
 	}
 	if _, body := e.get("/sites/1/backups"); !strings.Contains(body, "a eșuat: dezarhivarea backup/utilitati.md.tar.gz") {
 		t.Error("the error is not shown")
+	}
+	if hosts, _ := e.srv.Store.SiteHosts(1); len(hosts) != 1 {
+		t.Errorf("a failed import left a subdomain: %v", hosts)
 	}
 	if after, _ := os.ReadFile(live); string(after) != string(before) || len(e.db.created) != 0 {
 		t.Errorf("site changed, databases %v", e.db.created)
