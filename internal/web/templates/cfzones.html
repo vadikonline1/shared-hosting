@@ -1,0 +1,41 @@
+{{define "crumbs"}}<a href="/settings#cloudflare">Setări</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Domenii din Cloudflare</span>{{end}}
+{{define "content"}}
+<div class="page-head"><div><h1>Domenii din Cloudflare</h1><p>Ce domenii are contul și care sunt deja în panel.</p></div><div class="actions"><a class="btn ghost" href="/settings#cloudflare">Înapoi la Setări</a></div></div>
+<div id="cf-zones" class="stack-lg">{{$csrf := .CSRF}}
+{{if .Data.Err}}<div class="alert"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Lista nu a putut fi citită: {{.Data.Err}}</div></div>
+{{else if not .Data.Zones}}<p class="empty">Contul Cloudflare nu are niciun domeniu pe care îl vede acest token.</p>
+{{else}}
+<form method="get" action="/settings/cloudflare/import" class="stack" id="cf-import">
+  <div class="table-wrap"><table>
+    <thead><tr><th>Domeniu</th><th>În panel</th><th>Duce acum la</th><th class="hide-sm">E-mail</th></tr></thead>
+    <tbody>{{range .Data.Zones}}<tr>
+      <td>{{if .Importable}}<label class="check"><input type="checkbox" name="zone" value="{{.ID}}"> <b>{{.Name}}</b></label>{{else}}<b>{{.Name}}</b>{{end}}
+        <div class="cell-sub">{{if .Err}}{{.Err}}{{else if .Records}}{{.Records}} înregistrări DNS{{end}}{{if .Before}} · <a href="/settings/cloudflare/before/{{.ID}}">DNS-ul dinaintea importului</a>{{end}}</div>
+        {{if ne .Status "active"}}<div class="cell-sub wrap-any">Inactiv în Cloudflare: pune la registrar serverele {{range $i, $n := .NameServers}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}</div>{{end}}</td>
+      <td>{{if .SiteID}}<a href="/sites/{{.SiteID}}">{{.Site}}</a><div class="cell-sub">{{if not .Linked}}<span class="badge warn">DNS nelegat</span>{{else if .Here}}<span class="badge on">sincronizat</span>{{else}}<span class="badge warn">duce în altă parte</span>{{end}}</div>{{else}}<span class="badge">nu</span>{{end}}</td>
+      <td class="wrap-any">{{if .Here}}acest server{{else if .Points}}<code>{{.Points}}</code>{{else}}—{{end}}</td>
+      <td class="wrap-any small hide-sm">{{or .Mail "—"}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{if .Data.New}}<div class="row"><button><svg><use href="/static/icons.svg#download"/></svg>Importă domeniile bifate</button><span class="mute small">Urmează lista exactă a schimbărilor. Nimic nu se modifică până nu confirmi.</span></div>
+  {{else}}<p class="mute small">Toate domeniile din cont sunt în panel și duc la acest server.</p>{{end}}
+</form>
+{{$any := false}}{{range .Data.Zones}}{{if or .Linked .Protect.On}}{{$any = true}}{{end}}{{end}}
+{{if $any}}<div><p class="section-title">Reguli active pe domenii</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Domeniu</th><th>Reguli</th><th>www</th><th></th></tr></thead>
+    <tbody>{{range .Data.Zones}}{{if or .Linked .Protect.On}}<tr>
+      <td><b>{{.Name}}</b>{{if .Protect.Attack}}<div class="cell-sub"><span class="badge err">sub atac</span></div>{{end}}</td>
+      <td>{{if .Protect.On}}<span class="badge on">{{.Protect.Rules}} reguli</span><div class="cell-sub">aplicate {{time .Protect.At}}</div>{{else}}<span class="badge">neaplicate</span>{{end}}
+        {{range .Protect.Problems}}<div class="cell-sub wrap-any">{{.}}</div>{{end}}</td>
+      <td><form method="post" action="/settings/cloudflare/protect/redirect" class="row"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="zone" value="{{.ID}}">
+        <select name="to" aria-label="Redirecționare pentru {{.Name}}"><option value="">fără redirecționare</option><option value="root" {{if eq .Protect.Redirect "root"}}selected{{end}}>www → fără www</option><option value="www" {{if eq .Protect.Redirect "www"}}selected{{end}}>fără www → www</option></select><button class="ghost sm">Salvează</button></form></td>
+      <td class="actions">
+        <form method="post" action="/settings/cloudflare/protect/apply" class="inline"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="zone" value="{{.ID}}"><button class="sm">Aplică</button></form>
+        <form method="post" action="/settings/cloudflare/protect/attack" class="inline"{{if not .Protect.Attack}} data-confirm="Pornești modul „Sub atac” pentru {{.Name}}? Fiecare vizitator așteaptă câteva secunde, iar aplicațiile care apelează site-ul (plăți, API) pot fi oprite."{{end}}><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="zone" value="{{.ID}}"><input type="hidden" name="on" value="{{if .Protect.Attack}}0{{else}}1{{end}}"><button class="ghost sm">{{if .Protect.Attack}}Oprește „Sub atac”{{else}}Sub atac{{end}}</button></form>
+        <form method="post" action="/settings/cloudflare/protect/purge" class="inline"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="zone" value="{{.ID}}"><button class="ghost sm">Golește cache-ul</button></form>
+        {{if or .Protect.On .Protect.Problems}}<form method="post" action="/settings/cloudflare/protect/remove" class="inline" data-confirm="Scoți regulile panelului din Cloudflare pentru {{.Name}}? Regulile făcute de tine acolo rămân."><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="zone" value="{{.ID}}"><button class="danger-ghost sm">Scoate</button></form>{{end}}</td></tr>{{end}}{{end}}</tbody>
+  </table></div>
+  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>La un site WordPress, alege pentru www varianta care e și în WordPress → Setări → Adresa site-ului. Altfel cele două se trimit una la alta la nesfârșit.</span></p></div>{{end}}
+{{end}}
+</div>
+{{end}}

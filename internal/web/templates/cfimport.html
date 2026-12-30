@@ -1,0 +1,41 @@
+{{define "crumbs"}}<a href="/settings#cloudflare">Setări</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Import din Cloudflare</span>{{end}}
+{{define "content"}}
+<div class="page-head"><div><h1>Import din Cloudflare</h1><p>Verifică ce se schimbă. Nimic nu e modificat până nu apeși butonul de jos.</p></div></div>
+<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>După import, vizitatorii ajung imediat pe acest server (<code>{{.Data.IP}}</code>). Un site nou arată doar pagina de început până îi pui fișierele. Dacă domeniul are deja un site în altă parte, alege întâi „doar creează site-ul”, mută fișierele și apoi revino aici pentru DNS.</div></div>
+<form method="post" action="/settings/cloudflare/import" class="stack-lg">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{range .Data.Plans}}{{$id := .ID}}
+<section class="card">
+{{if .Err}}<div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#alert"/></svg>Domeniul nu poate fi importat</h2></div><p>{{.Err}}</p>
+{{else}}
+  <input type="hidden" name="zone" value="{{$id}}"><input type="hidden" name="name_{{$id}}" value="{{.Zone.Name}}">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>{{.Zone.Name}}</h2><p>{{if .Zone.SiteID}}E în panel, la site-ul {{.Zone.Site}}. Se mută doar DNS-ul.{{else}}Se creează un site nou.{{end}}</p></div></div>
+  <div class="stack">
+    {{range .Warnings}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.}}</div></div>{{end}}
+    <div class="form-grid">
+      {{if not .Zone.SiteID}}<label class="field">Tip de site<select name="kind_{{$id}}"><option value="php">PHP (și pentru WordPress)</option><option value="static">HTML static</option></select></label>
+      <label class="field">DNS<select name="dns_{{$id}}"><option value="1">mută domeniul pe acest server acum</option><option value="0">doar creează site-ul, DNS-ul rămâne</option></select></label>{{end}}
+    </div>
+    <label class="check"><input type="checkbox" name="proxied_{{$id}}" value="1" checked> prin proxy-ul Cloudflare (nor portocaliu), necesar pentru regulile de protecție{{if not .Proxied}}; acum e oprit{{end}}</label>
+    {{if $.Data.MailOn}}<label class="check"><input type="checkbox" name="mail_{{$id}}" value="1" {{if .MailOn}}checked{{end}}> mută și e-mailul aici (MX, SPF, DKIM, DMARC)</label>{{end}}
+    <p class="mute small">{{if .Mail}}E-mailul merge acum la {{range $i, $x := .Mail}}{{if $i}}, {{end}}<code>{{$x}}</code>{{end}} și rămâne acolo dacă nu bifezi mutarea. Dacă îl muți, creează imediat după import aceleași căsuțe în panel, altfel mesajele se întorc la expeditor.{{else}}Domeniul nu primește e-mail acum.{{end}}</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Înregistrare</th><th>Acum</th><th>După import</th></tr></thead>
+    <tbody>{{range .Changes}}<tr><td class="wrap-any"><b>{{.Name}}</b></td><td class="wrap-any"><code>{{or .From "nu există"}}</code></td><td class="wrap-any"><code>{{.To}}</code>{{if .Here}}<div class="cell-sub">acest server</div>{{else}}<div class="cell-sub">rămâne pe serverul vechi, cu adresa lui scrisă direct</div>{{end}}</td></tr>
+    {{else}}<tr><td colspan="3" class="empty">Domeniul duce deja la acest server. Panelul doar îl leagă de site.</td></tr>{{end}}</tbody>
+  </table></div>
+  {{if .Subs}}<div><p class="section-title">Subdomenii care se pot muta</p>
+    <p class="mute small">Cele bifate se mută pe acest server, fiecare cu folder propriu și pagina de început. Celelalte rămân unde sunt.</p>
+    {{range .Subs}}<div><label class="check"><input type="checkbox" name="sub_{{$id}}" value="{{.Name}}"> {{.Name}} <span class="mute small wrap-any">{{.Points}}{{if .Same}}, același server cu domeniul{{end}}</span></label></div>{{end}}</div>{{end}}
+  </div>
+{{end}}
+</section>{{end}}
+{{if .Data.Good}}<section class="card">
+  <div class="stack">
+    <label class="check"><input type="checkbox" name="protect" value="1" checked> aplică și regulile de protecție și viteză alese în Setări → Cloudflare</label>
+    <p class="mute small">Restul înregistrărilor DNS (verificări, alte servicii) nu se schimbă și apar în tabul DNS al site-ului. Lista de dinainte se păstrează și se poate descărca din Setări.</p>
+    <div class="form-actions"><a class="btn ghost" href="/settings#cloudflare">Renunță</a><button><svg><use href="/static/icons.svg#download"/></svg>Importă</button></div>
+  </div>
+</section>{{end}}
+</form>
+{{end}}

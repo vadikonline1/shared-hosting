@@ -168,6 +168,21 @@
       setTimeout(ask, 1500);
     });
 
+    // A part of another page that is slow to build:
+    // <div data-load="/page" data-part="#id">. The link inside stays if it fails.
+    $$("[data-load]").forEach((el) => {
+      const wait = $("[data-wait]", el);
+      if (wait) wait.hidden = false;
+      fetch(el.dataset.load, { redirect: "error" }).then((r) => {
+        if (!r.ok) throw new Error(r.status);
+        return r.text();
+      }).then((t) => {
+        const part = new DOMParser().parseFromString(t, "text/html").querySelector(el.dataset.part);
+        if (!part) throw new Error("no part");
+        el.replaceChildren(document.adoptNode(part));
+      }).catch(() => { if (wait) wait.hidden = true; });
+    });
+
     // Copy buttons: <button data-copy="text"><span>label</span></button>.
     $$("[data-copy]").forEach((b) => b.addEventListener("click", () => {
       if (!navigator.clipboard) return;
