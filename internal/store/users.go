@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -202,6 +203,15 @@ func (s *Store) SetUserSites(userID int64, siteIDs []int64) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// SiteOwners lists the clients a site is assigned to.
+func (s *Store) SiteOwners(siteID int64) ([]User, error) {
+	all, err := s.Users()
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(u User) bool { return u.IsAdmin() || !s.CanAccess(u.ID, siteID) }), nil
 }
 
 func (s *Store) CanAccess(userID, siteID int64) bool {

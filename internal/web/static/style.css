@@ -479,6 +479,9 @@ input.num{width:7.5rem}
 .route li.at-warn{border-color:var(--warn)}.route li.at-warn::before{background:var(--warn)}
 .route li.at-down{border-color:var(--danger)}.route li.at-down::before{background:var(--danger)}
 .route li.at-down b,.route li.at-down span{color:var(--danger)}
+.vuln-table td{vertical-align:top}
+.vuln-block{padding-bottom:var(--sp-5)}
+.vulns{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:10px;min-width:260px}
 .trace summary{cursor:pointer;font-size:.8125rem;color:var(--text-2)}
 .trace pre{margin:8px 0}
 @media (max-width:760px){
