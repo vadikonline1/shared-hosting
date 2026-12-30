@@ -504,3 +504,7 @@ input.num{width:7.5rem}
 .ext > span{min-width:0;overflow-wrap:anywhere}
 .ext b{font-weight:600}
 .ext .cell-sub{display:block}
+
+/* Robots: a site's own choice shows only when it is the one used. */
+.bot-form:has([name=mode][value=server]:checked) .bot-kinds{display:none}
+.bot-form .bot-kinds{padding-left:var(--sp-5)}

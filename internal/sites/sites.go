@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/av"
+	"github.com/vadikonline1/shared-hosting/internal/bots"
 	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"github.com/vadikonline1/shared-hosting/internal/docker"
 	"github.com/vadikonline1/shared-hosting/internal/files"
@@ -191,7 +192,7 @@ func (m *Manager) upstream(s *store.Site) string {
 func (m *Manager) toOLS(s store.Site) ols.Site {
 	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard,
 		Suspended: s.Suspended, Restart: s.RestartGen, User: m.siteUser(&s), Secrets: !s.SecretsManual,
-		DocRoot: s.DocRoot(), DenyPaths: m.denyPaths(&s, s.DocRoot())}
+		BotRules: bots.Rules(m.BotSet(&s)), DocRoot: s.DocRoot(), DenyPaths: m.denyPaths(&s, s.DocRoot())}
 	if !o.SSL {
 		if by := m.SharedCert(s.Domain); by != "" {
 			o.SSL, o.CertDomain = true, by

@@ -109,7 +109,7 @@ func (s *Server) shieldPage(w http.ResponseWriter, r *http.Request) {
 		"CF": st["cloudflare"], "Allows": allows, "FWAllow": fwAllow, "Events": events, "Search": search,
 		"Top": shield.Top(recent, 5), "State": state, "Dropped": dropped,
 		"Alive": now.Sub(state.At) < 3*time.Minute, "MyIP": clientIP(r),
-		"Steps": stepNames(set),
+		"Steps": stepNames(set), "BotKinds": botKinds(s.Sites.BotDefault()), "BotSums": s.botSums(""),
 	}, "", "")
 }
 
@@ -174,6 +174,10 @@ func (s *Server) shieldOp(w http.ResponseWriter, r *http.Request) {
 		to = "/shield#rules"
 		err = s.saveShieldRules(r)
 		msg = "Regulile au fost salvate"
+	case "bots":
+		to = "/shield#bots"
+		err = s.Sites.SetBotDefault(formBots(r))
+		msg = "Alegerea a fost salvată pentru toate site-urile care nu au una proprie"
 	case "rules-reset":
 		to = "/shield#rules"
 		set, def := e.Settings(), shield.Defaults()

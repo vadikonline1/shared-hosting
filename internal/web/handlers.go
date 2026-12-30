@@ -223,6 +223,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	}
 	data["Cert"] = s.Sites.SiteCert(site)
 	data["SSLAuto"] = s.Sites.SSLAuto()
+	s.botData(site, data)
 	s.hostsData(site, data)
 	s.pythonData(site, data)
 	s.mailData(site, data)

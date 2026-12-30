@@ -5,9 +5,12 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/vadikonline1/shared-hosting/internal/bots"
 )
 
 // Event is one offence seen in a log.
@@ -248,7 +251,10 @@ func (r Request) Events() []Event {
 		// Answers below 400 mean the site really has that address.
 		out = add(out, "web_probe")
 	}
-	if (r.Status == 404 || r.Status == 403 || r.Status == 400) && !assetRe.MatchString(lpath) {
+	// A robot refused by name (403) goes on through the site's links: that is
+	// not a scan, and its address may be welcome on another site.
+	named := r.Status == 403 && !slices.Contains([]string{"", "bad"}, bots.Match(r.Agent).Kind)
+	if (r.Status == 404 || r.Status == 403 || r.Status == 400) && !named && !assetRe.MatchString(lpath) {
 		e := base
 		e.Rule, e.Distinct = "web_scan", r.VHost+r.Path
 		out = append(out, e)
