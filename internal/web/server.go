@@ -78,6 +78,8 @@ type Server struct {
 	// AdminEmail is the address given at installation, suggested to an
 	// administrator who has none in their account.
 	AdminEmail string
+	// Channels are the users' own notification channels (nil: not offered).
+	Channels *notify.Personal
 	// TelegramURL replaces https://api.telegram.org (tests).
 	TelegramURL string
 
@@ -177,7 +179,7 @@ var funcs = template.FuncMap{
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
 	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks", "access", "view"} {
-		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
+		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/channels.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
 		}
@@ -304,6 +306,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /account", s.accountPage)
 	authed.HandleFunc("GET /account/totp.png", s.totpQR)
 	authed.HandleFunc("POST /account/{op}", s.accountOp)
+	authed.HandleFunc("POST /account/notify/{kind}/{op}", s.channelOp)
 	authed.HandleFunc("GET /users", adminOnly(s.usersPage))
 	authed.HandleFunc("POST /users", adminOnly(s.userAdd))
 	authed.HandleFunc("POST /users/{uid}/{op}", adminOnly(s.userOp))

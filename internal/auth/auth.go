@@ -226,6 +226,11 @@ func (a *Auth) AllowAccessCode(userID int64, ip string) bool {
 	return a.allowLink(fmt.Sprintf("access:%d:%s", userID, ip), 3, LinkTTL) && a.allowLink(fmt.Sprintf("access:%d", userID), 10, time.Hour)
 }
 
+// AllowTest limits test messages to notification channels: 15 per user every hour.
+func (a *Auth) AllowTest(userID int64) bool {
+	return a.allowLink(fmt.Sprintf("test:%d", userID), 15, time.Hour)
+}
+
 // RandomDigits is a code to type in.
 func RandomDigits(n int) string {
 	out := make([]byte, 0, n)

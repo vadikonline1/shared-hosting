@@ -366,18 +366,16 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		m.OutQueue = &outmail.Queue{Bin: eximBin()}
 		m.EximLog = cfg.Shield.EximLog
 	}
+	personal := personalChannels(cfg, st)
 	hub := &notify.Hub{
+		Personal: personal,
 		Mailer:   &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, To: cfg.SMTP.To},
 		Telegram: func() *notify.Telegram { return web.TelegramFrom(st) },
 		Host:     cfg.Hostname,
 	}
 	m.Notify = hub.Notify
 	m.PanelURL = "https://" + cfg.Hostname
-	m.NotifyUser = func(to, subject, body string) {
-		if err := hub.Mailer.SendTo(to, subject, body); err != nil {
-			log.Printf("notificare e-mail: %v", err)
-		}
-	}
+	m.NotifyUser = func(u store.User, subject, body string) { personal.ToUser(u, subject, body) }
 	m.ACMEEmail = cfg.ACME.Email
 	m.WordPress = &cms.WordPress{URL: cfg.CMS.WordPressURL, CacheDir: filepath.Join(cfg.DataDir, "cms-cache")}
 	if u := os.Getenv("HPANEL_WORDPRESS_URL"); u != "" {
@@ -708,6 +706,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		FirewallStatus:  filepath.Join(stateDir, "firewall-status"),
 		Shield:          sh,
 		AdminEmail:      cfg.SMTP.To,
+		Channels:        personalChannels(cfg, m.Store),
 	}
 	if r.PMAOn() || cfg.PGAdmin.Socket != "" && m.PG != nil {
 		srv.DBAdmin = &web.DBAdmin{PMASecret: cfg.PHPMyAdmin.Secret}
@@ -814,6 +813,11 @@ func dnsApply() {
 	if err := a.Apply(ctx); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// personalChannels sends on the channels users connected in "Contul meu".
+func personalChannels(cfg *config.Config, st *store.Store) *notify.Personal {
+	return &notify.Personal{Store: st, Mailer: &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From}, Host: cfg.Hostname, ServerMail: cfg.SMTP.To}
 }
 
 func shieldPaths(cfg *config.Config) shield.Paths { return shield.NewPaths(cfg.DataDir, stateDir) }

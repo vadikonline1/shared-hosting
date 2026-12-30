@@ -317,7 +317,7 @@ Roundcube (cea mai nouă versiune de pe GitHub, verificată la fiecare rulare a 
 - Roundcube vorbește cu Dovecot pe `ssl://127.0.0.1:993` și cu Exim pe `ssl://127.0.0.1:465`, cu adresa și parola căsuței. Expeditorul trebuie să fie căsuța autentificată, ca la orice client.
 - Adrese: `webmail.<hostname panel>` (certificat propriu, emis împreună cu cel al panelului, dar separat, ca un DNS lipsă să nu blocheze certificatul panelului) și `webmail.<domeniu>` pentru site-urile cu alias de panel (intră în certificatul și în DNS-ul site-ului, ca `panel.<domeniu>`).
 
-## Notificări (e-mail și Telegram)
+## Notificări
 
 Panelul verifică serverul la fiecare minut (`internal/monitor`) și trimite doar schimbările de stare, la e-mailul administratorului și, dacă e configurat în Setări → Notificări, pe Telegram (token de bot + chat id, opțional un topic din grup):
 
@@ -327,6 +327,16 @@ Panelul verifică serverul la fiecare minut (`internal/monitor`) și trimite doa
 - raport zilnic la ora 9 (se poate opri): resurse, servicii, site-uri care nu merg, atacuri și backup-uri din ultimele 24 de ore, adrese blocate, vulnerabilități, malware și carantină (`internal/sites/daily.go`). Se trimite o dată pe zi, și dacă panelul repornește în acea oră.
 
 Tokenul Telegram stă în baza panelului și nu e afișat întreg. „Salvează și trimite test” salvează doar dacă mesajul de test a ajuns. Topicul se dă ca ID sau ca link (`https://t.me/c/<grup>/<topic>`, din care se ia și chat id-ul) și se trimite ca `message_thread_id`. Dacă topicul e șters sau închis între timp, notificarea ajunge în grup, ca să nu se piardă.
+
+### Canalele fiecărui utilizator
+
+În Contul meu → Notificări fiecare utilizator își conectează propriile canale: Telegram (bot, chat, topic), e-mail, Slack și Discord (webhook). Codul e în `internal/notify/channels.go` (trimitere), `personal.go` (cine ce primește) și `internal/web/channels.go`.
+
+- **Conectarea cere testul:** panelul trimite un cod de 6 cifre la destinația nouă, iar canalul e folosit doar după ce codul e scris în panel (10 minute, 5 încercări, cel mult 15 teste pe oră). Așa se vede și o adresă greșită pe care serviciul o acceptă. La schimbare, destinația veche rămâne activă până la confirmare.
+- **Administratorii** primesc evenimentele serverului pe canalele lor, pe lângă adresa de la instalare și Telegram-ul din Setări; aceeași destinație primește un singur mesaj. Adresa de la instalare se poate opri după ce un administrator are un canal propriu.
+- **Clienții** primesc alertele site-urilor lor (atacuri, vulnerabilități). Fără nicio alegere, ele vin la adresa de e-mail a contului, ca înainte.
+- **Dacă toate canalele eșuează**, mesajul merge la adresa contului (client) sau la cea de la instalare (administrator). Ultima eroare a unui canal se vede în pagină.
+- **Securitate:** panelul trimite doar la `hooks.slack.com`, `hooks.slack-gov.com` și `discord.com`, cu adresa verificată și fără redirecționări, deci un utilizator nu îl poate folosi ca să ajungă la servicii interne. Tokenurile și webhook-urile stau în baza panelului, nu apar în pagină, în erori sau în jurnal. Mențiunile (`@everyone`, `<!channel>`) sunt dezactivate.
 
 ## Login prin link pe e-mail
 
