@@ -40,7 +40,7 @@ func TestSubdomains(t *testing.T) {
 	e := newEnv(t)
 	e.login()
 	e.post("/sites", url.Values{"domain": {"edoc.md"}, "kind": {"php"}, "panel_alias": {"1"}})
-	if !strings.Contains(e.read("edoc.md/public_html/edoc.md/index.html"), "public_html/edoc.md") {
+	if !strings.Contains(e.read("edoc.md/public_html/edoc.md/index.html"), "<h1>edoc.md</h1>") {
 		t.Fatal("no directory for the domain")
 	}
 	if c := e.conff("vhosts/site_edoc_md.conf"); !strings.Contains(c, "$VH_ROOT/public_html/edoc.md\n") {

@@ -351,12 +351,12 @@ func (m *Manager) Apply() error {
 //go:embed welcome.html
 var welcomeHTML string
 
-// welcomePage is the first page of a new site or host; dir is where its files go.
-func welcomePage(domain, dir string) string {
+// welcomePage is the first page of a new site or host. It is public, so it
+// says nothing about where the files are kept.
+func welcomePage(domain string) string {
 	return strings.NewReplacer(
 		"{{domain}}", html.EscapeString(domain),
 		"{{length}}", strconv.Itoa(len(domain)), // sizes the name to fit the screen
-		"{{dir}}", html.EscapeString(dir),
 	).Replace(welcomeHTML)
 }
 
@@ -585,7 +585,7 @@ func (m *Manager) makeDirs(site *store.Site) error {
 		// again and moves nothing there until that works.
 		log.Printf("%s: private_html: %v", site.Domain, err)
 	}
-	if err := os.WriteFile(filepath.Join(root, site.DocRoot(), "index.html"), []byte(welcomePage(site.Domain, site.DocRoot())), 0o664); err != nil {
+	if err := os.WriteFile(filepath.Join(root, site.DocRoot(), "index.html"), []byte(welcomePage(site.Domain)), 0o664); err != nil {
 		return err
 	}
 	switch site.Kind {
