@@ -175,26 +175,53 @@
 
 {{define "siteTabs"}}
 {{$id := .Data.Site.ID}}
-<nav class="tabs" aria-label="Secțiuni site">
-  <a href="/sites/{{$id}}#overview"><svg class="i i-sm"><use href="/static/icons.svg#dashboard"/></svg>Prezentare</a>
-  <a href="/sites/{{$id}}#domains"><svg class="i i-sm"><use href="/static/icons.svg#link-2"/></svg>Domenii</a>
-  {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}#php"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>PHP</a>
-  <a href="/sites/{{$id}}#speed"><svg class="i i-sm"><use href="/static/icons.svg#zap"/></svg>Viteză</a>{{end}}
-  <a href="/sites/{{$id}}#bots"><svg class="i i-sm"><use href="/static/icons.svg#cpu"/></svg>Boți și AI</a>
-  {{if .ShieldOn}}<a href="/attacks?site={{$id}}"><svg class="i i-sm"><use href="/static/icons.svg#shield"/></svg>Atacuri</a>{{end}}
-  {{if .Data.Site.IsProxied}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
-  <a href="/sites/{{$id}}/files"{{if hasPrefix .Path (printf "/sites/%d/files" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
-  <a href="/sites/{{$id}}#secrets"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg>Secrete</a>
-  <a href="/sites/{{$id}}#db"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg>Baze de date</a>
-  <a href="/sites/{{$id}}#mail"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg>E-mail</a>
-  <a href="/sites/{{$id}}#cron"><svg class="i i-sm"><use href="/static/icons.svg#clock"/></svg>Cron</a>
-  {{if ne .Data.Site.Kind "proxy"}}<a href="/sites/{{$id}}#git"><svg class="i i-sm"><use href="/static/icons.svg#git"/></svg>Git</a>{{end}}
-  <a href="/sites/{{$id}}#dns"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>DNS</a>
-  <a href="/sites/{{$id}}#sftp"><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>SFTP</a>
-  <a href="/sites/{{$id}}/terminal"{{if eq .Path (printf "/sites/%d/terminal" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>Terminal</a>
-  <a href="/sites/{{$id}}/logs"{{if eq .Path (printf "/sites/%d/logs" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
-  <a href="/sites/{{$id}}/backups"{{if eq .Path (printf "/sites/%d/backups" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#archive"/></svg>Backup</a>
-  {{if .Admin}}<a href="/sites/{{$id}}#danger"><svg class="i i-sm"><use href="/static/icons.svg#trash"/></svg>Ștergere</a>{{end}}
+<nav class="sitenav" aria-label="Secțiuni site">
+  <button type="button" class="sitenav-toggle" aria-expanded="false" aria-controls="site-sections"><svg class="i"><use href="/static/icons.svg#menu"/></svg><span class="sitenav-cur">Secțiunile site-ului</span><svg class="i chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+  <div class="sitenav-body" id="site-sections">
+    <a href="/sites/{{$id}}#overview"><svg class="i i-sm"><use href="/static/icons.svg#dashboard"/></svg>Prezentare</a>
+    <div class="grp">
+      <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-domains"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>Domenii și e-mail<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+      <div class="grp-title">Domenii și e-mail</div>
+      <div class="grp-items" id="site-domains">
+        <a href="/sites/{{$id}}#domains"><svg class="i i-sm"><use href="/static/icons.svg#link-2"/></svg>Domenii</a>
+        <a href="/sites/{{$id}}#dns"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>DNS</a>
+        <a href="/sites/{{$id}}#mail"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg>E-mail</a>
+      </div>
+    </div>
+    <div class="grp">
+      <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-dev"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>Dezvoltare<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+      <div class="grp-title">Dezvoltare</div>
+      <div class="grp-items" id="site-dev">
+        {{if .Data.Site.IsProxied}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
+        {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}#php"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>PHP</a>
+        <a href="/sites/{{$id}}#speed"><svg class="i i-sm"><use href="/static/icons.svg#zap"/></svg>Viteză</a>{{end}}
+        {{if ne .Data.Site.Kind "proxy"}}<a href="/sites/{{$id}}#git"><svg class="i i-sm"><use href="/static/icons.svg#git"/></svg>Git</a>{{end}}
+        <a href="/sites/{{$id}}#cron"><svg class="i i-sm"><use href="/static/icons.svg#clock"/></svg>Cron</a>
+        <a href="/sites/{{$id}}/terminal"{{if eq .Path (printf "/sites/%d/terminal" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>Terminal</a>
+      </div>
+    </div>
+    <div class="grp">
+      <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-files"><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere și date<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+      <div class="grp-title">Fișiere și date</div>
+      <div class="grp-items" id="site-files">
+        <a href="/sites/{{$id}}/files"{{if hasPrefix .Path (printf "/sites/%d/files" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
+        <a href="/sites/{{$id}}#db"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg>Baze de date</a>
+        <a href="/sites/{{$id}}/backups"{{if eq .Path (printf "/sites/%d/backups" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#archive"/></svg>Backup</a>
+        <a href="/sites/{{$id}}#sftp"><svg class="i i-sm"><use href="/static/icons.svg#upload"/></svg>SFTP</a>
+        <a href="/sites/{{$id}}#secrets"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg>Secrete</a>
+      </div>
+    </div>
+    <div class="grp">
+      <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-traffic"><svg class="i i-sm"><use href="/static/icons.svg#shield"/></svg>Trafic și securitate<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+      <div class="grp-title">Trafic și securitate</div>
+      <div class="grp-items" id="site-traffic">
+        {{if .ShieldOn}}<a href="/attacks?site={{$id}}"{{if hasPrefix .Path "/attacks"}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#shield"/></svg>Atacuri</a>{{end}}
+        <a href="/sites/{{$id}}#bots"><svg class="i i-sm"><use href="/static/icons.svg#cpu"/></svg>Boți și AI</a>
+        <a href="/sites/{{$id}}/logs"{{if eq .Path (printf "/sites/%d/logs" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
+      </div>
+    </div>
+    {{if .Admin}}<a class="sitenav-del" href="/sites/{{$id}}#danger"><svg class="i i-sm"><use href="/static/icons.svg#trash"/></svg>Ștergere</a>{{end}}
+  </div>
 </nav>
 {{end}}
 

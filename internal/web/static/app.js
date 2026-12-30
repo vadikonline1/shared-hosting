@@ -26,11 +26,35 @@
     let cur = location.hash.slice(1);
     if (!ids.includes(cur)) cur = ids[0];
     panels.forEach((p) => { p.hidden = p.id !== cur; });
-    $$(".tabs a").forEach((a) => {
+    $$(".tabs a, .sitenav a").forEach((a) => {
       if (a.pathname !== location.pathname || !a.hash) return;
       if (a.hash === "#" + cur) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
+  }
+
+  // Names the current section on the closed menu of a site.
+  function syncSiteNav() {
+    $$(".sitenav").forEach((n) => {
+      const a = $("a[aria-current]", n);
+      const name = a ? a.textContent.trim() : "";
+      $$(".grp", n).forEach((g) => {
+        const cur = $(".grp-cur", g), on = !!a && g.contains(a);
+        cur.textContent = on ? name : "";
+        cur.hidden = !on;
+      });
+      if (a) $(".sitenav-cur", n).textContent = name;
+    });
+  }
+
+  // Closes every open drop-down except the one that holds el.
+  function closeMenus(el) {
+    $$(".grp.open, .sitenav.open").forEach((m) => {
+      if (el && m.contains(el)) return;
+      m.classList.remove("open");
+      $("button[aria-expanded]", m).setAttribute("aria-expanded", "false");
+    });
+    $$("details.more[open]").forEach((d) => { if (!el || !d.contains(el)) d.open = false; });
   }
 
   function setTheme(t) {
@@ -46,11 +70,13 @@
     });
 
     syncTabs();
+    syncSiteNav();
     // Only pages with tab panels jump to the top; elsewhere a #link is a
     // normal anchor and must keep its scroll position.
     window.addEventListener("hashchange", () => {
       if (!$$("[data-tab]").length) return;
       syncTabs();
+      syncSiteNav();
       window.scrollTo({ top: 0 });
     });
 
@@ -70,15 +96,43 @@
       setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
     }));
 
-    // Mobile navigation drawer.
-    const body = document.body;
+    // Main menu: a drawer on small screens; on large ones the same button
+    // narrows it to icons, and it can sit left, right or at the top.
+    const body = document.body, nav = window.hpNav;
+    const small = window.matchMedia("(max-width:960px)");
+    const menuBtn = $(".menu-btn");
+    const syncNav = () => {
+      const open = small.matches ? body.classList.contains("nav-open") : !nav.mini;
+      const mini = document.documentElement.hasAttribute("data-nav-mini") && !small.matches;
+      if (menuBtn) {
+        menuBtn.setAttribute("aria-expanded", String(open));
+        menuBtn.title = small.matches ? "Meniu" : open ? "Restrânge meniul" : "Extinde meniul";
+        menuBtn.setAttribute("aria-label", menuBtn.title);
+      }
+      $$(".nav a").forEach((a) => { if (mini) a.title = $(".t", a).textContent; else a.removeAttribute("title"); });
+      $$("[data-nav-pos]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.navPos === nav.pos)));
+    };
+    const setNav = () => { nav.save(); syncNav(); window.dispatchEvent(new Event("resize")); };
     $$("[data-nav-toggle]").forEach((b) => b.addEventListener("click", () => {
-      const open = !body.classList.contains("nav-open");
-      body.classList.toggle("nav-open", open);
+      if (small.matches) { body.classList.toggle("nav-open"); syncNav(); } else { nav.mini = !nav.mini; setNav(); }
+    }));
+    $$("[data-nav-pos]").forEach((b) => b.addEventListener("click", () => { nav.pos = b.dataset.navPos; setNav(); }));
+    small.addEventListener("change", () => { body.classList.remove("nav-open"); closeMenus(); syncNav(); });
+    syncNav();
+
+    // Drop-down groups of the menus.
+    $$(".grp-btn, .sitenav-toggle").forEach((b) => b.addEventListener("click", () => {
+      const open = b.parentElement.classList.toggle("open");
       b.setAttribute("aria-expanded", String(open));
     }));
+    document.addEventListener("click", (e) => closeMenus(e.target.closest(".sitenav a, .nav a") ? null : e.target));
+    document.addEventListener("focusin", (e) => closeMenus(e.target));
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") body.classList.remove("nav-open");
+      if (e.key !== "Escape") return;
+      const m = $(".grp.open, .sitenav.open, details.more[open]");
+      if (m && m.contains(document.activeElement)) $("button, summary", m).focus();
+      closeMenus();
+      if (body.classList.contains("nav-open")) { body.classList.remove("nav-open"); syncNav(); menuBtn.focus(); }
     });
 
     // Dismissible alerts.

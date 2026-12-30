@@ -18,35 +18,57 @@
   <aside class="sidebar" id="sidebar" aria-label="Navigare principală">
     <a class="brand" href="/">
       <span class="brand-mark"><svg><use href="/static/icons.svg#server"/></svg></span>
-      <span>hpanel<small>Panou de găzduire</small></span>
+      <span class="t">hpanel<small>Panou de găzduire</small></span>
     </a>
     <nav class="nav">
       {{if .Limited}}
-      <a href="/access" {{if eq .Path "/access"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#lock"/></svg>Confirmă adresa IP</a>
+      <a href="/access" {{if eq .Path "/access"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#lock"/></svg><span class="t">Confirmă adresa IP</span></a>
       {{else}}
-      <a href="/" {{if eq .Path "/"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#dashboard"/></svg>Panou de control</a>
-      <a href="/sites" {{if hasPrefix .Path "/sites"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#globe"/></svg>Site-uri</a>
-      <a href="/health" {{if hasPrefix .Path "/health"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#check-circle"/></svg>Health check{{if .Down}}<span class="nav-count">{{.Down}}</span>{{end}}</a>
-      <a href="/vulns" {{if hasPrefix .Path "/vulns"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#alert"/></svg>Vulnerabilități{{if .Vulnerable}}<span class="nav-count">{{.Vulnerable}}</span>{{end}}</a>
-      {{if .ShieldOn}}<a href="/attacks" {{if hasPrefix .Path "/attacks"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#zap"/></svg>Atacuri{{if .Attacks}}<span class="nav-count">{{len .Attacks}}</span>{{end}}</a>{{end}}
+      <a href="/" {{if eq .Path "/"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#dashboard"/></svg><span class="t">Panou de control</span></a>
+      <a href="/sites" {{if hasPrefix .Path "/sites"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#globe"/></svg><span class="t">Site-uri</span></a>
+      <a href="/health" {{if hasPrefix .Path "/health"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><span class="t">Health check</span>{{if .Down}}<span class="nav-count">{{.Down}}</span>{{end}}</a>
+      <div class="grp">
+        <button type="button" class="grp-btn" aria-expanded="false" aria-controls="nav-sec"><svg class="i"><use href="/static/icons.svg#shield"/></svg>Securitate<svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+        <div class="nav-label"><span class="t">Securitate</span></div>
+        <div class="grp-items" id="nav-sec">
+          {{if .ShieldOn}}<a href="/attacks" {{if hasPrefix .Path "/attacks"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#zap"/></svg><span class="t">Atacuri</span>{{if .Attacks}}<span class="nav-count">{{len .Attacks}}</span>{{end}}</a>{{end}}
+          <a href="/vulns" {{if hasPrefix .Path "/vulns"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#alert"/></svg><span class="t">Vulnerabilități</span>{{if .Vulnerable}}<span class="nav-count">{{.Vulnerable}}</span>{{end}}</a>
+          {{if .Admin}}<a href="/malware" {{if hasPrefix .Path "/malware"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#shield"/></svg><span class="t">Antivirus</span>{{if .Malware}}<span class="nav-count">{{.Malware}}</span>{{end}}</a>
+          {{if .Firewall}}<a href="/shield" {{if hasPrefix .Path "/shield"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#shield"/></svg><span class="t">Protecție</span></a>
+          <a href="/firewall" {{if hasPrefix .Path "/firewall"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#lock"/></svg><span class="t">Firewall</span></a>{{end}}{{end}}
+        </div>
+      </div>
       {{if .Admin}}
-      <div class="nav-label">Server</div>
-      <a href="/backups" {{if hasPrefix .Path "/backups"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#archive"/></svg>Backup</a>
-      {{if .Firewall}}<a href="/firewall" {{if hasPrefix .Path "/firewall"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#lock"/></svg>Firewall</a>
-      <a href="/shield" {{if hasPrefix .Path "/shield"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#shield"/></svg>Protecție</a>{{end}}
-      <a href="/malware" {{if hasPrefix .Path "/malware"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#shield"/></svg>Antivirus{{if .Malware}}<span class="nav-count">{{.Malware}}</span>{{end}}</a>
-      <a href="/maillog" {{if hasPrefix .Path "/maillog"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#mail"/></svg>Jurnal e-mail{{if .MailAlerts}}<span class="nav-count">{{.MailAlerts}}</span>{{end}}</a>
-      <a href="/quarantine" {{if hasPrefix .Path "/quarantine"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Carantină e-mail{{if .Quarantined}}<span class="nav-count">{{.Quarantined}}</span>{{end}}</a>
-      <a href="/services" {{if hasPrefix .Path "/services"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#activity"/></svg>Servicii</a>
-      <a href="/users" {{if hasPrefix .Path "/users"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#users"/></svg>Utilizatori</a>
-      <a href="/settings" {{if hasPrefix .Path "/settings"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#settings"/></svg>Setări</a>
+      <div class="grp">
+        <button type="button" class="grp-btn" aria-expanded="false" aria-controls="nav-mail"><svg class="i"><use href="/static/icons.svg#mail"/></svg>E-mail<svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+        <div class="nav-label"><span class="t">E-mail</span></div>
+        <div class="grp-items" id="nav-mail">
+          <a href="/maillog" {{if hasPrefix .Path "/maillog"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#mail"/></svg><span class="t">Jurnal e-mail</span>{{if .MailAlerts}}<span class="nav-count">{{.MailAlerts}}</span>{{end}}</a>
+          <a href="/quarantine" {{if hasPrefix .Path "/quarantine"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#shield-check"/></svg><span class="t">Carantină e-mail</span>{{if .Quarantined}}<span class="nav-count">{{.Quarantined}}</span>{{end}}</a>
+        </div>
+      </div>
+      <div class="grp">
+        <button type="button" class="grp-btn" aria-expanded="false" aria-controls="nav-server"><svg class="i"><use href="/static/icons.svg#server"/></svg>Server<svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+        <div class="nav-label"><span class="t">Server</span></div>
+        <div class="grp-items" id="nav-server">
+          <a href="/services" {{if hasPrefix .Path "/services"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#activity"/></svg><span class="t">Servicii</span></a>
+          <a href="/backups" {{if hasPrefix .Path "/backups"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#archive"/></svg><span class="t">Backup</span></a>
+          <a href="/users" {{if hasPrefix .Path "/users"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#users"/></svg><span class="t">Utilizatori</span></a>
+          <a href="/settings" {{if hasPrefix .Path "/settings"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#settings"/></svg><span class="t">Setări</span></a>
+        </div>
+      </div>
       {{end}}
-      <div class="nav-label">Cont</div>
-      <a href="/account" {{if hasPrefix .Path "/account"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#user"/></svg>Contul meu</a>
-      <a href="/access" {{if hasPrefix .Path "/access"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#key"/></svg>IP-uri confirmate</a>
+      <div class="grp">
+        <button type="button" class="grp-btn" aria-expanded="false" aria-controls="nav-account"><svg class="i"><use href="/static/icons.svg#user"/></svg>Cont<svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+        <div class="nav-label"><span class="t">Cont</span></div>
+        <div class="grp-items" id="nav-account">
+          <a href="/account" {{if hasPrefix .Path "/account"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#user"/></svg><span class="t">Contul meu</span></a>
+          <a href="/access" {{if hasPrefix .Path "/access"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#key"/></svg><span class="t">IP-uri confirmate</span></a>
+        </div>
+      </div>
       {{end}}
     </nav>
-    <div class="side-foot"><span class="status-dot"></span>Online · <code>{{.PanelHost}}</code></div>
+    <div class="side-foot"><span class="status-dot"></span><span class="t">Online · <code>{{.PanelHost}}</code></span></div>
   </aside>
   <div class="scrim" data-nav-toggle></div>
   <div class="main">
@@ -54,6 +76,18 @@
       <button class="icon-btn menu-btn" type="button" data-nav-toggle aria-controls="sidebar" aria-expanded="false" aria-label="Meniu"><svg class="i"><use href="/static/icons.svg#menu"/></svg></button>
       <nav class="crumbs" aria-label="Breadcrumb">{{block "crumbs" .}}<a href="/">hpanel</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>{{.Title}}</span>{{end}}</nav>
       <div class="top-actions">
+        <details class="more nav-pick">
+          <summary class="icon-btn" aria-label="Poziția meniului" title="Poziția meniului"><svg class="i"><use href="/static/icons.svg#layout"/></svg></summary>
+          <div class="pop">
+            <p class="section-title">Poziția meniului</p>
+            <div class="nav-pos">
+              <button type="button" data-nav-pos="left" aria-pressed="true"><svg><use href="/static/icons.svg#panel-left"/></svg>Stânga</button>
+              <button type="button" data-nav-pos="top" aria-pressed="false"><svg><use href="/static/icons.svg#panel-top"/></svg>Sus</button>
+              <button type="button" data-nav-pos="right" aria-pressed="false"><svg><use href="/static/icons.svg#panel-right"/></svg>Dreapta</button>
+            </div>
+            <p class="mute small">Alegerea rămâne salvată în acest browser.</p>
+          </div>
+        </details>
         <button class="icon-btn" type="button" data-theme-toggle aria-label="Schimbă tema (luminos / întunecat)" title="Temă luminoasă / întunecată">
           <svg class="i theme-light"><use href="/static/icons.svg#moon"/></svg><svg class="i theme-dark"><use href="/static/icons.svg#sun"/></svg>
         </button>

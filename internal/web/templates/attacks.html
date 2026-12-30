@@ -15,6 +15,7 @@
   <div><h1>Atacuri{{with $d.Site}} asupra {{.Domain}}{{end}}</h1><p>Când începe un atac asupra unui site, ce s-a încercat și când s-a oprit.</p></div>
   <div class="actions">{{if $d.Site}}<a class="btn ghost" href="/attacks">Toate site-urile</a>{{end}}{{if .Admin}}<a class="btn ghost" href="/shield"><svg><use href="/static/icons.svg#shield"/></svg>Protecție</a>{{end}}</div>
 </div>
+{{if $d.Site}}{{template "siteTabs" .}}{{end}}
 {{if eq $d.Set.Mode "off"}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Protecția e oprită: niciun atac nu e detectat.{{if .Admin}} <a href="/shield">Pornește-o</a>{{end}}</div></div>
 {{else if eq $d.Set.Mode "monitor"}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Protecția doar înregistrează atacurile. Nimeni nu e blocat.</div></div>{{end}}
 
