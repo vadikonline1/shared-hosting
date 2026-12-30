@@ -45,6 +45,10 @@ func (s *Server) sftpTemp(w http.ResponseWriter, r *http.Request) {
 			back(w, r, to, errors.New("accesul temporar se deschide pentru un singur IP"), "")
 			return
 		}
+		if own, ok := store.IPPrefix(clientIP(r)); (!ok || rule.Source != own.String()) && s.stepNeeded(r) {
+			back(w, r, accessURL+"#pas", errStep, "")
+			return
+		}
 	}
 	t, err := s.Sites.AddTempSFTP(site.ID, r.FormValue("ttl"))
 	if err != nil {

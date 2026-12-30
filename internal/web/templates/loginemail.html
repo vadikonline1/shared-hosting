@@ -4,11 +4,27 @@
 <h1>Verifică e-mailul</h1>
 <p class="sub">Dacă adresa are un cont, ți-am trimis un link de autentificare. Linkul e valabil 15 minute și merge o singură dată.</p>
 <p><a href="/login">Înapoi la autentificare</a></p>
+{{else if eq .Step "access"}}
+<h1>Confirmare</h1>
+<p class="sub">Apasă butonul în browserul în care ești conectat la panel.</p>
+<form method="post" action="/access/link">
+  <input type="hidden" name="t" value="{{.Token}}">
+  <button>Confirmă</button>
+</form>
+{{else if eq .Step "access-other"}}
+<h1>Nu s-a confirmat nimic</h1>
+<p class="sub">Linkul merge doar în browserul care l-a cerut. Dacă tu ai cerut confirmarea, scrie acolo codul din e-mail.</p>
+<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Dacă nu ai cerut-o tu, altcineva îți știe parola: schimb-o.</div></div>
+{{else if eq .Step "access-bad"}}
+<h1>Link nevalabil</h1>
+<p class="sub">Cere altul din panel.</p>
+<p><a href="/access">Înapoi în panel</a></p>
 {{else if eq .Step "confirm"}}
 <h1>Autentificare</h1>
 <p class="sub">Apasă butonul ca să intri în panel.</p>
 <form method="post" action="/login/link">
   <input type="hidden" name="t" value="{{.Token}}">
+  <label class="check"><input type="checkbox" name="remember" value="1" checked> Ține minte această adresă IP. Debifează pe un calculator sau o rețea străină.</label>
   <button>Intră în panel</button>
 </form>
 {{else}}

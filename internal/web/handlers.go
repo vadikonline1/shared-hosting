@@ -97,6 +97,9 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, token stri
 		Name: auth.CookieName, Value: token, Path: "/", HttpOnly: true,
 		Secure: s.Secure, SameSite: http.SameSiteStrictMode, MaxAge: int(auth.SessionTTL.Seconds()),
 	})
+	if u, _, ok := s.Auth.Session(token); ok && s.accessOf(r, u, token).Level != accessFull {
+		s.Store.AddAudit(u.Name, clientIP(r), "autentificare de pe un IP neconfirmat")
+	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

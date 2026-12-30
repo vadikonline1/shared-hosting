@@ -578,14 +578,17 @@ func migrate(db *sql.DB) error {
 	}); err != nil {
 		return err
 	}
-	return addColumns(db, "admins", map[string]string{
+	if err := addColumns(db, "admins", map[string]string{
 		"role":         "TEXT NOT NULL DEFAULT 'admin'",
 		"totp_secret":  "TEXT NOT NULL DEFAULT ''",
 		"totp_pending": "TEXT NOT NULL DEFAULT ''",
 		"totp_last":    "INTEGER NOT NULL DEFAULT 0",
 		"recovery":     "TEXT NOT NULL DEFAULT ''",
 		"email":        "TEXT NOT NULL DEFAULT ''",
-	})
+	}); err != nil {
+		return err
+	}
+	return migrateAccess(db)
 }
 
 func hasColumn(db *sql.DB, table, col string) (bool, error) {

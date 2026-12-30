@@ -515,3 +515,4 @@ input.num{width:7.5rem}
 .attack pre.log,.attacks pre.log{border-radius:var(--r);max-height:220px}
 .attacks td{vertical-align:top}
 .attacks .trace{margin-top:6px}
+.access-note{margin-top:var(--sp-4)}

@@ -199,6 +199,10 @@ func (s *Server) dbAdmin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sesiunea a expirat, autentifică-te din nou în panel", http.StatusUnauthorized)
 		return
 	}
+	if s.accessOf(r, u, token).Level != accessFull {
+		s.refuseAccess(w, r)
+		return
+	}
 	num, full := strings.CutSuffix(r.PathValue("db"), "-full")
 	id, err := strconv.ParseInt(num, 10, 64)
 	if err != nil || strconv.FormatInt(id, 10) != num {

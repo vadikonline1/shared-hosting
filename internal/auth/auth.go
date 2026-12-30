@@ -220,6 +220,12 @@ func (a *Auth) AllowCode(userID int64) bool {
 	return a.allowLink(fmt.Sprintf("code:%d", userID), 3, LinkTTL)
 }
 
+// AllowAccessCode limits the codes that confirm an address: 3 for one
+// address every 15 minutes, 10 an hour in all.
+func (a *Auth) AllowAccessCode(userID int64, ip string) bool {
+	return a.allowLink(fmt.Sprintf("access:%d:%s", userID, ip), 3, LinkTTL) && a.allowLink(fmt.Sprintf("access:%d", userID), 10, time.Hour)
+}
+
 // RandomDigits is a code to type in.
 func RandomDigits(n int) string {
 	out := make([]byte, 0, n)
