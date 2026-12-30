@@ -27,15 +27,27 @@ type User struct {
 	// Email receives login links. A client with an e-mail logs in only
 	// through a link; an admin can use the link or the password.
 	Email string
+	// EmailVerified is the address the user proved to read (with a code or a
+	// login link). Another one in Email has to be proven again.
+	EmailVerified string
+	// IPSeeded: the first address was already confirmed by itself.
+	IPSeeded bool
 }
+
+// CanConfirm: the user has a way to confirm a new IP address, so asking for
+// it can't lock them out.
+func (u User) CanConfirm() bool { return u.TOTPSecret != "" || u.MailOK() }
+
+// MailOK: the user's e-mail address is known to work.
+func (u User) MailOK() bool { return u.Email != "" && u.Email == u.EmailVerified }
 
 func (u User) IsAdmin() bool { return u.Role == RoleAdmin }
 
-const userCols = `id, username, password_hash, role, totp_secret, totp_pending, totp_last, recovery, email`
+const userCols = `id, username, password_hash, role, totp_secret, totp_pending, totp_last, recovery, email, email_verified, ip_seeded`
 
 func scanUser(r scanner) (*User, error) {
 	var u User
-	err := r.Scan(&u.ID, &u.Name, &u.Hash, &u.Role, &u.TOTPSecret, &u.TOTPPending, &u.TOTPLast, &u.Recovery, &u.Email)
+	err := r.Scan(&u.ID, &u.Name, &u.Hash, &u.Role, &u.TOTPSecret, &u.TOTPPending, &u.TOTPLast, &u.Recovery, &u.Email, &u.EmailVerified, &u.IPSeeded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -58,7 +70,11 @@ func (s *Store) SetEmail(id int64, email string) error {
 			return errors.New("adresa de e-mail aparține altui utilizator")
 		}
 	}
-	_, err := s.db.Exec(`UPDATE admins SET email=? WHERE id=?`, email, id)
+	if _, err := s.db.Exec(`UPDATE admins SET email=? WHERE id=?`, email, id); err != nil {
+		return err
+	}
+	// Links and codes on their way to the old address no longer work.
+	_, err := s.db.Exec(`DELETE FROM login_tokens WHERE user_id=?`, id)
 	return err
 }
 

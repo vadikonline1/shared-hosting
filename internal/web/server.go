@@ -75,6 +75,9 @@ type Server struct {
 	SysInfo func() sysinfo.Info
 	// Mailer sends e-mail login links (nil: links are not offered).
 	Mailer *notify.Mailer
+	// AdminEmail is the address given at installation, suggested to an
+	// administrator who has none in their account.
+	AdminEmail string
 	// Channels are the users' own notification channels (nil: not offered).
 	Channels *notify.Personal
 	// TelegramURL replaces https://api.telegram.org (tests).
@@ -89,6 +92,7 @@ const (
 	csrfKey ctxKey = iota
 	userKey
 	tokenKey
+	accessKey
 )
 
 // user returns the logged-in user (nil on public pages).
@@ -174,7 +178,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks", "access", "view"} {
 		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/channels.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -193,10 +197,15 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /login/email", s.loginEmail)
 	mux.HandleFunc("GET /login/link", s.loginLinkPage)
 	mux.HandleFunc("POST /login/link", s.loginLink)
+	mux.HandleFunc("GET /access/link", s.accessLinkPage)
+	mux.HandleFunc("POST /access/link", s.accessLink)
 	mux.HandleFunc("GET "+pagecache.PurgePath+"{token}", s.pageCachePurge)
 
 	authed := http.NewServeMux()
 	authed.HandleFunc("POST /logout", s.logout)
+	authed.HandleFunc("GET /access", s.accessPage)
+	authed.HandleFunc("POST /access/{op}", s.accessOp)
+	authed.HandleFunc("GET /view", s.viewPage)
 	authed.HandleFunc("GET /{$}", s.dashboard)
 	authed.HandleFunc("GET /sites", s.sitesPage)
 	authed.HandleFunc("POST /sites", adminOnly(s.createSite))
@@ -336,6 +345,13 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
+		// From an address that isn't confirmed only the confirmation and
+		// the view-only page can be reached.
+		acc := s.accessOf(r, u, token)
+		if !acc.allows(r) {
+			s.refuseAccess(w, r)
+			return
+		}
 		if r.Method == http.MethodPost {
 			// Uploads are multipart; ParseMultipartForm makes FormValue see them.
 			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
@@ -350,10 +366,11 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if s.Shield != nil && u.IsAdmin() {
+		if s.Shield != nil && u.IsAdmin() && acc.Level == accessFull {
 			s.Shield.SeenAdmin(u.Name, clientIP(r))
 		}
 		ctx := context.WithValue(r.Context(), csrfKey, csrf)
+		ctx = context.WithValue(ctx, accessKey, acc)
 		ctx = context.WithValue(ctx, userKey, u)
 		ctx = context.WithValue(ctx, tokenKey, token)
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -415,6 +432,10 @@ type page struct {
 	Vulnerable int
 	// Attacks: the user's sites under a big attack now (badge and banner).
 	Attacks []attackView
+	// Limited: the address isn't confirmed; the menu has nothing to offer.
+	Limited bool
+	// AskConfirm: the user has no way to confirm addresses yet.
+	AskConfirm bool
 	// ShieldOn: the panel watches for attacks.
 	ShieldOn bool
 }
@@ -442,7 +463,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	p := page{}
 	if u := user(r); u != nil {
 		p.User, p.Admin = u.Name, u.IsAdmin()
-		if p.Admin {
+		p.Limited = accessFrom(r).Level != accessFull
+		p.AskConfirm = !p.Limited && !u.CanConfirm() && s.ipConfirmOn()
+		if p.Admin && !p.Limited {
 			q, _ := s.Store.QuarantinedSites()
 			p.Quarantined = len(q)
 			p.MailAlerts = s.Store.OpenMailAlerts()
@@ -450,9 +473,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 			p.Down = s.Store.DownHosts()
 			p.Vulnerable = s.Store.VulnBlockCount()
 		}
-		p.Attacks = s.attacksNow(u)
+		if !p.Limited {
+			p.Attacks = s.attacksNow(u)
+		}
 	}
-	if err := s.pages[name].Execute(w, page{Attacks: p.Attacks, ShieldOn: s.Shield != nil, Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
+	if err := s.pages[name].Execute(w, page{Limited: p.Limited, AskConfirm: p.AskConfirm, Attacks: p.Attacks, ShieldOn: s.Shield != nil, Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }

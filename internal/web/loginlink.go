@@ -104,5 +104,17 @@ func (s *Server) loginLink(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "login2fa", "Cod de verificare", nil, "", "")
 		return
 	}
+	// The link came from the user's mailbox: the address works, and the IP
+	// that uses it is as good as confirmed, if they want to keep it.
+	if u, _, ok := s.Auth.Session(token); ok && u.Email != "" {
+		if err := s.Store.VerifyEmail(u.ID, u.Email); err != nil {
+			log.Printf("verificare e-mail %s: %v", u.Name, err)
+		}
+		if r.FormValue("remember") == "1" {
+			if err := s.trustIP(u, clientIP(r), "link"); err != nil {
+				log.Printf("IP confirmat prin link pentru %s: %v", u.Name, err)
+			}
+		}
+	}
 	s.startSession(w, r, token)
 }

@@ -6,12 +6,16 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/vadikonline1/shared-hosting/internal/siteusers"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/term"
 )
+
+// terminalRecheck is how often an open terminal checks that it still may be.
+var terminalRecheck = 20 * time.Second
 
 // terminalOff says why the terminal can't be used ("" = it can).
 func (s *Server) terminalOff(site *store.Site) string {
@@ -69,6 +73,24 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	// An open terminal ends with the access it was opened with (logout, the
+	// address no longer confirmed).
+	go func() {
+		t := time.NewTicker(terminalRecheck)
+		defer t.Stop()
+		token, _ := r.Context().Value(tokenKey).(string)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			if u, _, ok := s.Auth.Session(token); !ok || s.accessOf(r, u, token).Level != accessFull || !u.IsAdmin() && !s.Store.CanAccess(u.ID, site.ID) {
+				cancel()
+				return
+			}
+		}
+	}()
 	go func() {
 		defer cancel()
 		buf := make([]byte, 32<<10)

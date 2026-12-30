@@ -347,6 +347,19 @@ Fiecare utilizator poate avea un e-mail (panel → Utilizatori). Pe pagina de lo
 - Linkul folosește gazda cererii doar dacă e panelul sau un alias `panel.`/`admin.` al unui site; altfel hostname-ul panelului, ca un `Host` falsificat să nu poată fura linkul.
 - E-mailul pleacă prin Exim local (127.0.0.1:25).
 
+## IP-uri confirmate
+
+Parola sau o sesiune furată nu ajung: de pe o adresă IP neconfirmată, un utilizator autentificat vede doar pagina de confirmare (`internal/web/access.go`). Fișierele, terminalul, phpMyAdmin/pgAdmin și restul panelului rămân închise. Lista paginilor permise e scurtă (`access.allows`), deci o pagină adăugată mai târziu e închisă din start; `TestIPGateMatrix` încearcă toate rutele.
+
+- **Prima adresă** de pe care se conectează un utilizator e confirmată singură, o dată. La actualizarea unui panel folosit deja, contează ultima adresă din jurnalul de acțiuni (90 de zile).
+- **Celelalte adrese** se confirmă cu un cod de 8 cifre sau un link trimise pe e-mail (10 minute, o singură folosire, 5 încercări, salvate doar ca hash) ori cu un cod din aplicația 2FA. Codul și linkul merg doar în sesiunea și de pe adresa care le-au cerut: proprietarul care apasă din greșeală linkul cerut de un străin nu îi deschide accesul. Adresa de e-mail din pagină și IP-ul din mesaj sunt mascate. La login-ul prin link, bifa „Ține minte această adresă IP” confirmă adresa direct.
+- **Firewall:** SSH (administratori) și SFTP (toți) se deschid pentru adresele confirmate, pe lângă regulile din Firewall. Pentru IPv6 se confirmă rețeaua /64. Ștergerea unei adrese închide porturile pentru conexiuni noi; conexiunile SSH/SFTP deja deschise rămân până se încheie. Un terminal web se închide în cel mult 20 de secunde.
+- **Acces pentru altcineva** (altă adresă, regulă de firewall, SFTP temporar pentru alt IP): se cere din nou un cod, valabil apoi 10 minute.
+- **Doar vizualizare, 30 de minute:** fără confirmare se poate deschide `/view`, cu starea domeniilor și resursele serverului. Nu arată vulnerabilități, loguri, utilizatori sau adrese și nu poate schimba nimic. E legat de sesiune și de IP, de cel mult 3 ori în 24 de ore per utilizator, iar titularul primește un e-mail.
+- **Fără blocare proprie:** confirmarea se cere doar conturilor care au cum să confirme, adică au 2FA sau un e-mail verificat (cu un cod sau un login prin link). Un administrator fără ele o pornește din panel → IP-uri confirmate. Dacă nu mai merge nici e-mailul, nici aplicația, pe server: `sudo -u hpanel /opt/hpanel/bin/hpanel confirm-ip <utilizator> <ip>`, sau `confirm-ip off` pentru tot serverul.
+- O adresă neconfirmată nu ajunge pe lista albă a protecției, chiar dacă parola de administrator e corectă.
+- Cu `--firewall none`, SSH și SFTP nu sunt filtrate; confirmarea protejează doar panelul.
+
 ## Protecție la ghicirea parolelor
 
 Login-ul în panel (parolă și cod 2FA) și SFTP numără încercările greșite per IP în baza panelului, deci un restart nu le resetează (`internal/guard`):

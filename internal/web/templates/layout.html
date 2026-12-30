@@ -21,6 +21,9 @@
       <span>hpanel<small>Panou de găzduire</small></span>
     </a>
     <nav class="nav">
+      {{if .Limited}}
+      <a href="/access" {{if eq .Path "/access"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#lock"/></svg>Confirmă adresa IP</a>
+      {{else}}
       <a href="/" {{if eq .Path "/"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#dashboard"/></svg>Panou de control</a>
       <a href="/sites" {{if hasPrefix .Path "/sites"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#globe"/></svg>Site-uri</a>
       <a href="/health" {{if hasPrefix .Path "/health"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#check-circle"/></svg>Health check{{if .Down}}<span class="nav-count">{{.Down}}</span>{{end}}</a>
@@ -40,6 +43,8 @@
       {{end}}
       <div class="nav-label">Cont</div>
       <a href="/account" {{if hasPrefix .Path "/account"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#user"/></svg>Contul meu</a>
+      <a href="/access" {{if hasPrefix .Path "/access"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#key"/></svg>IP-uri confirmate</a>
+      {{end}}
     </nav>
     <div class="side-foot"><span class="status-dot"></span>Online · <code>{{.PanelHost}}</code></div>
   </aside>
@@ -52,7 +57,7 @@
         <button class="icon-btn" type="button" data-theme-toggle aria-label="Schimbă tema (luminos / întunecat)" title="Temă luminoasă / întunecată">
           <svg class="i theme-light"><use href="/static/icons.svg#moon"/></svg><svg class="i theme-dark"><use href="/static/icons.svg#sun"/></svg>
         </button>
-        <a class="user-chip" href="/account" title="Contul meu"><span class="avatar">{{initial .User}}</span><span class="who">{{.User}}<span class="role">{{if .Admin}}administrator{{else}}client{{end}}</span></span></a>
+        <a class="user-chip" href="{{if .Limited}}/access{{else}}/account{{end}}" title="Contul meu"><span class="avatar">{{initial .User}}</span><span class="who">{{.User}}<span class="role">{{if .Admin}}administrator{{else}}client{{end}}</span></span></a>
         <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="icon-btn" aria-label="Ieșire" title="Ieșire"><svg class="i"><use href="/static/icons.svg#logout"/></svg></button></form>
       </div>
     </header>
@@ -60,6 +65,7 @@
       {{if .Flash}}<div class="flash ok" role="status"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>{{.Flash}}</div><button class="x" type="button" aria-label="Închide"><svg class="i i-sm"><use href="/static/icons.svg#x"/></svg></button></div>{{end}}
       {{if .Error}}<div class="flash err" role="alert"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.Error}}</div><button class="x" type="button" aria-label="Închide"><svg class="i i-sm"><use href="/static/icons.svg#x"/></svg></button></div>{{end}}
       {{if and .Attacks (not (hasPrefix .Path "/attacks"))}}<div class="alert err" role="alert"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><b>Atac în desfășurare</b> asupra {{range $i, $a := .Attacks}}{{if lt $i 3}}{{if $i}}, {{end}}{{$a.Site.Domain}}{{else if eq $i 3}} și altele{{end}}{{end}}. <a href="/attacks">Vezi detaliile</a></div></div>{{end}}
+      {{if and .AskConfirm (eq .Path "/")}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Contul tău poate fi folosit de pe orice adresă IP. <a href="/access">Pornește confirmarea adreselor noi</a></div></div>{{end}}
       {{template "content" .}}
     </main>
   </div>

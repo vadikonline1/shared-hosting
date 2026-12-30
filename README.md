@@ -31,6 +31,8 @@ Opțiuni (se păstrează la rulările următoare; `--with-X` anulează un `--no-
 
 Firewall: public sunt doar 80/443 și porturile de e-mail. SSH și SFTP sunt permise doar pentru IP-ul de pe care instalezi. Alte IP-uri se adaugă din panel → Firewall.
 
+IP-uri confirmate: după ce pornești confirmarea (panel → IP-uri confirmate), contul tău cere un cod de pe orice adresă nouă, iar SSH și SFTP se deschid doar pentru adresele confirmate și cele din Firewall. Dacă nu primești codul: `sudo -u hpanel /opt/hpanel/bin/hpanel confirm-ip admin <ip>`.
+
 Protecție: atacurile, scanările și parolele ghicite sunt blocate automat, pe trepte (30 min, 4 h, 24 h, permanent). Lista albă, regulile, deblocarea și jurnalul sunt în panel → Protecție.
 
 Când începe un atac mare asupra unui site, administratorul și proprietarul site-ului primesc mesaj, iar panelul arată atacul în pagina Atacuri.

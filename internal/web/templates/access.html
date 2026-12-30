@@ -1,0 +1,119 @@
+{{define "accessCodes"}}{{$d := .Data}}<div class="stack">
+  {{if $d.MailOK}}
+  <form method="post" action="/access/code" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button{{if $d.Sent}} class="ghost"{{end}}><svg><use href="/static/icons.svg#mail"/></svg>{{if $d.Sent}}Trimite alt cod{{else}}Trimite codul pe {{$d.Email}}{{end}}</button>
+  </form>
+  {{end}}
+  {{if and $d.Sent (ne $d.Sent "enable")}}{{template "accessCodeForm" .}}{{end}}
+  {{if $d.TOTP}}
+  <form method="post" action="/access/totp" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="field">{{if $d.MailOK}}Sau codul{{else}}Codul{{end}} din aplicația de autentificare<input name="code" class="mono" autocomplete="one-time-code" required><span class="hint">Merge și un cod de rezervă. Codul folosit la autentificare nu mai e valabil, așteaptă-l pe următorul.</span></label>
+    <div class="form-actions"><button{{if $d.MailOK}} class="ghost"{{end}}>Confirmă cu aplicația</button></div>
+  </form>
+  {{end}}
+</div>{{end}}
+
+{{define "accessCodeForm"}}
+  <form method="post" action="/access/confirm" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="field">Codul primit pe {{.Data.SentTo}}<input name="code" class="mono" inputmode="numeric" autocomplete="one-time-code" required><span class="hint">Valabil 10 minute. Poți deschide și linkul din e-mail, în acest browser.</span></label>
+    <div class="form-actions"><button>Confirmă</button></div>
+  </form>
+{{end}}
+
+{{define "trustedVia"}}{{if eq . "first"}}prima conectare{{else if eq . "email"}}cod pe e-mail{{else if eq . "totp"}}cod din aplicație{{else if eq . "link"}}link de autentificare{{else if eq . "cli"}}de pe server{{else}}adăugat manual{{end}}{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+{{if not $d.Full}}
+<div class="page-head"><div><h1>Adresa IP nu e confirmată</h1><p>Ești conectat de pe <code>{{$d.IP}}</code>. Confirmă adresa ca să intri în panel.</p></div></div>
+<div class="grid grid-2">
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Confirmă adresa</h2></div>
+  <p>După confirmare ai acces complet de pe această adresă, inclusiv SFTP{{if .Admin}} și SSH{{end}}.</p>
+  {{template "accessCodes" .}}
+</section>
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#clock"/></svg>Doar vizualizare, 30 de minute</h2></div>
+  <p>Vezi starea site-urilor, fără să confirmi adresa. Nu poți schimba nimic și nu ai acces la fișiere, baze de date, SSH sau SFTP.</p>
+  {{if $d.View}}<div class="form-actions"><a class="btn" href="/view">Continuă până la {{$d.Until.Format "15:04"}}</a></div>
+  {{else}}<form method="post" action="/access/view"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Deschide vizualizarea</button></form>
+  <p class="hint access-note">De cel mult 3 ori în 24 de ore.</p>{{end}}
+</section>
+</div>
+<div class="divider"></div>
+{{if .Admin}}<details class="fold"><summary>Codul nu ajunge?</summary>
+  <p>Pe server, cu root (din SSH de pe o adresă confirmată sau din consola furnizorului):</p>
+  <pre class="log">sudo -u hpanel /opt/hpanel/bin/hpanel confirm-ip {{$d.User}} {{$d.IP}}</pre>
+</details>{{end}}
+{{else}}
+<div class="page-head"><div><h1>IP-uri confirmate</h1><p>De pe alte adrese, contul tău cere întâi un cod. SFTP{{if .Admin}} și SSH{{end}} se deschid pentru adresele de aici{{if and .Admin $.Firewall}} și din <a href="/firewall">Firewall</a>{{end}}.</p></div>
+  {{if or $d.Protected .Admin}}<div class="actions"><button type="button" data-open="ip-add"><svg><use href="/static/icons.svg#plus"/></svg>Adaugă adresă</button></div>{{end}}</div>
+
+{{if not $d.On}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Confirmarea e oprită pe tot serverul: panelul poate fi folosit de pe orice adresă.</div></div>
+{{else if not $d.Protected}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>Pornește confirmarea</h2><p>Primești un cod, ca să fie sigur că e-mailurile ajung la tine. Până atunci, contul merge de pe orice adresă.</p></div><span class="badge warn">oprită</span></div>
+  {{if eq (print $d.Sent) "enable"}}{{template "accessCodeForm" .}}{{end}}
+  {{if $d.MailOn}}<form method="post" action="/access/enable" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="field">E-mail<input name="email" type="email" value="{{$d.MyEmail}}" autocomplete="email" required>{{if not .Admin}}<span class="hint">După aceea vei intra în panel doar cu link pe e-mail.</span>{{end}}</label>
+    <label class="field">Parola contului{{if not $d.NeedPassword}} <span class="hint">doar dacă schimbi adresa</span>{{end}}<input name="password" type="password" autocomplete="current-password"{{if $d.NeedPassword}} required{{end}}></label>
+    <div class="form-actions"><button{{if eq (print $d.Sent) "enable"}} class="ghost"{{end}}>Trimite codul</button></div>
+  </form>{{else}}<p>Serverul nu trimite e-mailuri.</p>{{end}}
+  <p class="note access-note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Fără e-mail: activează <a href="/account#2fa">autentificarea în doi pași</a> și confirmi cu codul din aplicație.</span></p>
+</section>
+{{end}}
+
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Adresele tale</h2>{{if $d.Protected}}<span class="badge on">confirmare pornită</span>{{end}}</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Adresă</th><th class="hide-sm">Confirmată</th><th>Folosită ultima dată</th><th></th></tr></thead>
+    <tbody>{{range $d.Mine}}<tr>
+      <td><span class="cell-main"><code>{{.CIDR}}</code>{{if .Current}}<span class="tag">acum</span>{{end}}</span>{{with .Note}}<div class="cell-sub">{{.}}</div>{{end}}</td>
+      <td class="hide-sm">{{time .Created}}<div class="cell-sub">{{template "trustedVia" .Via}}</div></td>
+      <td>{{if .LastSeen.IsZero}}niciodată{{else}}{{time .LastSeen}}{{end}}</td>
+      <td class="actions">{{if not .Current}}<form method="post" action="/access/delete" class="inline" data-confirm="Ștergi adresa {{.CIDR}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="danger-ghost sm"><svg><use href="/static/icons.svg#trash"/></svg>Șterge</button></form>{{end}}</td>
+    </tr>{{else}}<tr><td colspan="4" class="empty">Nicio adresă.</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+
+{{if $d.Protected}}
+<section class="card" id="pas">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#key"/></svg>Confirmă că ești tu</h2><p>Se cere înainte să deschizi accesul pentru altă adresă: aici, în Firewall sau la SFTP temporar.</p></div>{{if not $d.Elevated.IsZero}}<span class="badge on">până la {{$d.Elevated.Format "15:04"}}</span>{{end}}</div>
+  {{if $d.Elevated.IsZero}}{{template "accessCodes" .}}{{else}}<p>Confirmat. Poți deschide accesul pentru alte adrese.</p>{{end}}
+</section>
+{{end}}
+
+{{if .Admin}}
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#users"/></svg>Adresele celorlalți utilizatori</h2></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Utilizator</th><th>Adresă</th><th class="hide-sm">Folosită ultima dată</th><th></th></tr></thead>
+    <tbody>{{range $d.Others}}<tr>
+      <td>{{.UserName}}</td><td><code>{{.CIDR}}</code>{{with .Note}}<div class="cell-sub">{{.}}</div>{{end}}</td>
+      <td class="hide-sm">{{if .LastSeen.IsZero}}niciodată{{else}}{{time .LastSeen}}{{end}}</td>
+      <td class="actions"><form method="post" action="/access/delete" class="inline" data-confirm="Ștergi adresa {{.CIDR}} a lui {{.UserName}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="danger-ghost sm"><svg><use href="/static/icons.svg#trash"/></svg>Șterge</button></form></td>
+    </tr>{{else}}<tr><td colspan="4" class="empty">Nicio adresă.</td></tr>{{end}}</tbody>
+  </table></div>
+  <div class="card-foot"><form method="post" action="/access/mode" class="inline"{{if $d.On}} data-confirm="Oprești confirmarea adreselor pentru toți utilizatorii?"{{end}}><input type="hidden" name="csrf" value="{{.CSRF}}">{{if $d.On}}<button class="ghost sm">Oprește confirmarea pe tot serverul</button>{{else}}<input type="hidden" name="on" value="1"><button class="sm">Pornește confirmarea pe server</button>{{end}}</form></div>
+</section>
+{{end}}
+
+<dialog id="ip-add" aria-labelledby="ip-add-t">
+  <form method="post" action="/access/add">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="dialog-head"><h2 id="ip-add-t">Adaugă adresă</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      {{if and $d.Protected $d.Elevated.IsZero}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Întâi confirmă că ești tu, mai jos în pagină.</div></div>{{end}}
+      <label class="field">IP sau rețea (CIDR)<input name="ip" class="mono" placeholder="203.0.113.7" required></label>
+      {{if .Admin}}<label class="field">Pentru<select name="user">{{range $d.Users}}<option value="{{.ID}}"{{if eq .ID $d.Me}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
+      <label class="field">Notă <span class="hint">opțional</span><input name="note" placeholder="birou" maxlength="100"></label>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button{{if and $d.Protected $d.Elevated.IsZero}} disabled{{end}}>Adaugă</button></div>
+  </form>
+</dialog>
+{{end}}
+{{end}}

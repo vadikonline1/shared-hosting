@@ -58,6 +58,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Actualizare automată din `main` (timer orar, rollback dacă panelul nu pornește, buton „Verifică acum”)
 - [x] Actualizări de securitate automate ale sistemului, OpenLiteSpeed și PHP (noaptea, cu repornirea serviciilor afectate și revenire dacă OpenLiteSpeed nu mai pornește), din panel → Setări → Sistem
 - [x] Firewall închis implicit: public doar web și mail; SSH, SFTP și alte porturi doar pentru IP-urile permise din panel
+- [x] IP-uri confirmate: panelul, bazele de date, SSH și SFTP doar de pe adrese confirmate prin e-mail sau 2FA, cu vizualizare limitată de 30 de minute fără confirmare
 - [x] Protecție automată: atacuri, scanări de porturi și de site-uri, flood și parole ghicite, blocate în nftables pe trepte (30 min, 4 h, 24 h, permanent), cu listă albă, liste publice actualizate și gestionare din panel → Protecție
 - [x] Health check pentru fiecare domeniu: local, DNS și prin Cloudflare, cu locul unde se rupe traseul, ruta spre Cloudflare și notificări la cădere și revenire
 - [x] Expirarea certificatelor SSL: ale panelului, cele primite de vizitatori și cele găsite în fișierele site-urilor (/home), cu notificări la 30, 15, 3, 2 și 1 zile

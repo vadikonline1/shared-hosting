@@ -205,6 +205,9 @@ func (s *Server) userOp(w http.ResponseWriter, r *http.Request) {
 			err = errors.New("trebuie să rămână cel puțin un administrator")
 		default:
 			err, msg = s.Store.DeleteUser(id), fmt.Sprintf("Utilizatorul %s a fost șters", target.Name)
+			if err == nil && s.FirewallRules != "" {
+				err = s.syncFirewall() // the deleted user's confirmed addresses
+			}
 		}
 	default:
 		http.NotFound(w, r)

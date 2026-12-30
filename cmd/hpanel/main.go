@@ -6,6 +6,8 @@
 //	hpanel captcha-off        turn the login captcha off (if wrong keys lock you out)
 //	hpanel unban [<ip>|all]   remove a ban; no ip: list bans
 //	hpanel allow <ip|cidr>    put an address on the allow list (never blocked)
+//	hpanel confirm-ip <user> <ip>  confirm an address for a user (when no mail arrives)
+//	hpanel confirm-ip off|on  stop or start asking for confirmed addresses
 //	hpanel firewall-seed <ip>...  allow SSH/SFTP from these IPs (installer, once)
 //	hpanel apply              re-render the OLS config and request a reload
 //	hpanel reload             request a graceful OLS reload (used by acme.sh)
@@ -261,6 +263,8 @@ func main() {
 		unbanCmd(cfg, flag.Arg(1))
 	case "allow":
 		allowCmd(cfg, flag.Arg(1))
+	case "confirm-ip":
+		confirmIPCmd(cfg, *cfgPath, flag.Arg(1), flag.Arg(2))
 	case "captcha-off":
 		// Recovery when wrong captcha keys block the login page.
 		st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
@@ -701,6 +705,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		FirewallTrigger: filepath.Join(cfg.DataDir, "run", "firewall-apply"),
 		FirewallStatus:  filepath.Join(stateDir, "firewall-status"),
 		Shield:          sh,
+		AdminEmail:      cfg.SMTP.To,
 		Channels:        personalChannels(cfg, m.Store),
 	}
 	if r.PMAOn() || cfg.PGAdmin.Socket != "" && m.PG != nil {
@@ -715,7 +720,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	go srv.ExpireLoop(ctx)
 	if _, err := os.Stat(srv.FirewallBase); err != nil {
 		srv.FirewallRules = "" // no managed firewall (--firewall none or dev)
-	} else if err := web.SyncFirewallRules(m.Store, srv.FirewallRules); err != nil {
+	} else if err := web.SyncFirewallRules(m.Store, srv.FirewallBase, srv.FirewallRules); err != nil {
 		log.Printf("firewall la pornire: %v", err)
 	}
 	if m.SiteUsers != nil {
@@ -724,7 +729,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	if m.LocalDNS != nil {
 		srv.DNSStatus = filepath.Join(stateDir, "dns.json")
 		m.OnDNSPorts = func() {
-			if err := web.SyncFirewall(m.Store, srv.FirewallRules, srv.FirewallTrigger); err != nil {
+			if err := web.SyncFirewall(m.Store, srv.FirewallBase, srv.FirewallRules, srv.FirewallTrigger); err != nil {
 				log.Printf("firewall după DNS: %v", err)
 			}
 		}
@@ -965,6 +970,35 @@ func allowCmd(cfg *config.Config, ip string) {
 	fmt.Printf("%s nu mai poate fi blocat\n", p)
 }
 
+// confirmIPCmd is the way back in when neither the e-mail nor the
+// authenticator app works.
+func confirmIPCmd(cfg *config.Config, cfgPath, user, ip string) {
+	st, err := store.Open(filepath.Join(cfg.DataDir, "panel.db"))
+	must(err)
+	defer st.Close()
+	if ip == "" && (user == "on" || user == "off") {
+		must(st.SetSetting(web.SettingIPConfirm, user))
+		fmt.Printf("confirmarea adreselor IP: %s\n", map[string]string{"on": "pornită", "off": "oprită"}[user])
+		return
+	}
+	p, err := web.TrustPrefix(ip)
+	if user == "" || err != nil {
+		log.Fatal("folosire: hpanel confirm-ip <utilizator> <ip>  sau  hpanel confirm-ip off|on")
+	}
+	u, err := st.UserByName(user)
+	if err != nil {
+		log.Fatalf("utilizatorul %q nu există", user)
+	}
+	must(st.AddTrustedIP(u.ID, p, "", "cli"))
+	st.AddAudit("server", "", "IP confirmat pentru "+u.Name+": "+p)
+	base := filepath.Join(filepath.Dir(cfgPath), "firewall.json")
+	if _, err := os.Stat(base); err == nil {
+		run := filepath.Join(cfg.DataDir, "run")
+		must(web.SyncFirewall(st, base, filepath.Join(run, "firewall-rules.json"), filepath.Join(run, "firewall-apply")))
+	}
+	fmt.Printf("%s e confirmat pentru %s\n", p, u.Name)
+}
+
 func termDaemon(args []string) {
 	fs := flag.NewFlagSet("term-daemon", flag.ExitOnError)
 	sock := fs.String("socket", "/run/hpanel-term/term.sock", "socket for the panel")
@@ -1136,7 +1170,7 @@ func firewallSeed(cfg *config.Config, cfgPath string, ips []string) {
 		}
 		must(st.SetSetting("firewall_seeded", time.Now().UTC().Format(time.RFC3339)))
 	}
-	must(web.SyncFirewallRules(st, filepath.Join(cfg.DataDir, "run", "firewall-rules.json")))
+	must(web.SyncFirewallRules(st, filepath.Join(filepath.Dir(cfgPath), "firewall.json"), filepath.Join(cfg.DataDir, "run", "firewall-rules.json")))
 }
 
 // lswsDir derives /usr/local/lsws from the default lsphp binary

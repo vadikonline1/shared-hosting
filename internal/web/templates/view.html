@@ -1,0 +1,22 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head"><div><h1>Starea site-urilor</h1><p>Doar vizualizare{{if $d.Limited}}, până la {{$d.Until.Format "15:04"}} (încă ~{{$d.Left}} min){{end}}. Se reîncarcă singură la un minut.</p></div>
+  {{if $d.Limited}}<div class="actions"><a class="btn" href="/access">Confirmă adresa</a></div>{{end}}</div>
+<div class="stats">
+  <div class="stat"><span class="stat-icon green"><svg class="i"><use href="/static/icons.svg#globe"/></svg></span><div><div class="stat-label">Domenii</div><div class="stat-value">{{len $d.Hosts}}</div></div></div>
+  <div class="stat"><span class="stat-icon{{if $d.Down}} red{{end}}"><svg class="i"><use href="/static/icons.svg#alert"/></svg></span><div><div class="stat-label">Căzute</div><div class="stat-value">{{$d.Down}}</div></div></div>
+  {{with $d.Sys}}<div class="stat"><span class="stat-icon blue"><svg class="i"><use href="/static/icons.svg#memory"/></svg></span><div><div class="stat-label">Memorie</div><div class="stat-value">{{.MemPct}}%</div><div class="stat-meta">procesor {{.LoadPct}}%</div></div></div>
+  <div class="stat"><span class="stat-icon amber"><svg class="i"><use href="/static/icons.svg#hard-drive"/></svg></span><div><div class="stat-label">Disc</div><div class="stat-value">{{.DiskPct}}%</div><div class="stat-meta">pornit de {{uptime .Uptime}}</div></div></div>{{end}}
+</div>
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>Domenii</h2></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Domeniu</th><th>Stare</th><th class="hide-sm">HTTPS</th><th class="hide-sm">Verificat</th></tr></thead>
+    <tbody>{{range $d.Hosts}}<tr><td>{{.Host}}</td>
+      <td>{{if .Off}}<span class="badge">nu se verifică</span>{{else if .Site.Suspended}}<span class="badge">suspendat</span>{{else if eq .State "ok"}}<span class="badge on">UP</span>{{else if eq .State "down"}}<span class="badge err">DOWN</span> <span class="mute small">din {{time .Since}}</span>{{else if eq .State ""}}<span class="badge">neverificat</span>{{else}}<span class="badge warn">atenție</span>{{end}}</td>
+      <td class="hide-sm">{{if .HTTPS}}<span class="badge on">da</span>{{else}}<span class="badge warn">nu</span>{{end}}</td>
+      <td class="hide-sm mute">{{if .State}}{{time .CheckedAt}}{{else}}—{{end}}</td></tr>
+    {{else}}<tr><td colspan="4" class="empty">Niciun domeniu.</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+{{end}}

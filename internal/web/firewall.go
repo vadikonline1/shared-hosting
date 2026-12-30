@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 	"net/netip"
 	"os"
@@ -28,8 +29,10 @@ func (s *Server) firewallPage(w http.ResponseWriter, r *http.Request) {
 	if berr != nil {
 		baseErr = berr.Error()
 	}
+	ips, _ := s.Store.TrustedIPs(0)
 	s.render(w, r, "firewall", "Firewall", map[string]any{
-		"Base": base, "BaseErr": baseErr, "Rules": rules, "MyIP": clientIP(r),
+		"Trusted": ips,
+		"Base":    base, "BaseErr": baseErr, "Rules": rules, "MyIP": clientIP(r),
 		"Status":    firewall.ReadStatus(s.FirewallStatus),
 		"PublicTCP": joinInts(base.PublicTCP), "PublicUDP": joinInts(base.PublicUDP),
 	}, "", "")
@@ -44,6 +47,10 @@ func joinInts(p []int) string {
 }
 
 func (s *Server) firewallAdd(w http.ResponseWriter, r *http.Request) {
+	if s.stepNeeded(r) {
+		back(w, r, accessURL+"#pas", errStep, "")
+		return
+	}
 	err := s.addFirewallRule(r)
 	if err == nil {
 		err = s.syncFirewall()
@@ -92,17 +99,12 @@ func (s *Server) firewallDelete(w http.ResponseWriter, r *http.Request) {
 
 // syncFirewall writes the rules file and asks root to apply it.
 func (s *Server) syncFirewall() error {
-	if err := SyncFirewallRules(s.Store, s.FirewallRules); err != nil {
-		return err
-	}
-	if s.FirewallTrigger == "" {
-		return nil
-	}
-	return os.WriteFile(s.FirewallTrigger, []byte(time.Now().UTC().Format(time.RFC3339Nano)+"\n"), 0o640)
+	return SyncFirewall(s.Store, s.FirewallBase, s.FirewallRules, s.FirewallTrigger)
 }
 
-// SyncFirewallRules writes the stored rules to path (used at start-up too).
-func SyncFirewallRules(st *store.Store, path string) error {
+// SyncFirewallRules writes the stored rules, and those for the confirmed
+// addresses, to path (used at start-up too). basePath has the port numbers.
+func SyncFirewallRules(st *store.Store, basePath, path string) error {
 	list, err := st.FirewallRules()
 	if err != nil {
 		return err
@@ -119,16 +121,58 @@ func SyncFirewallRules(st *store.Store, path string) error {
 	if st.LocalDNSCount() > 0 {
 		rules = append(rules, firewall.Rule{Port: 53, Proto: "udp"}, firewall.Rule{Port: 53, Proto: "tcp"})
 	}
+	ips, err := st.TrustedIPs(0)
+	if err != nil {
+		return err
+	}
+	// The other rules don't depend on the base: an unreadable one must not
+	// stop them.
+	base, err := firewall.LoadBase(basePath)
+	if err != nil {
+		log.Printf("firewall: adresele confirmate nu sunt deschise: %v", err)
+		ips = nil
+	}
+	have := map[firewall.Rule]bool{}
+	for _, r := range rules {
+		have[r] = true
+	}
+	for _, r := range trustedRules(base, ips) {
+		// Root refuses a longer file as a whole.
+		if !have[r] && len(rules) < firewall.MaxRules {
+			have[r] = true
+			rules = append(rules, r)
+		}
+	}
 	// Blocked addresses have their own table (package shield).
 	return firewall.WriteRules(path, rules)
 }
 
+// trustedRules opens SSH (administrators) and SFTP for confirmed addresses.
+func trustedRules(base firewall.Base, ips []store.TrustedIP) []firewall.Rule {
+	var out []firewall.Rule
+	for _, t := range ips {
+		if p, err := netip.ParsePrefix(t.CIDR); err != nil || p.Addr().IsLoopback() {
+			continue // always open
+		}
+		ports := []int{base.SFTPPort}
+		if t.Role == store.RoleAdmin {
+			ports = append(ports, base.SSHPort)
+		}
+		for _, p := range ports {
+			if p > 0 {
+				out = append(out, firewall.Rule{Port: p, Proto: "tcp", Source: t.CIDR})
+			}
+		}
+	}
+	return out
+}
+
 // SyncFirewall writes the rules and asks root to apply them.
-func SyncFirewall(st *store.Store, rulesPath, trigger string) error {
+func SyncFirewall(st *store.Store, basePath, rulesPath, trigger string) error {
 	if rulesPath == "" {
 		return nil
 	}
-	if err := SyncFirewallRules(st, rulesPath); err != nil {
+	if err := SyncFirewallRules(st, basePath, rulesPath); err != nil {
 		return err
 	}
 	if trigger == "" {
