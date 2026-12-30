@@ -650,7 +650,8 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	if fwRules != "" {
 		sh = &shield.Engine{
 			Store: m.Store, Paths: shieldPaths(cfg), WebLog: cfg.Shield.WebLog, EximLog: cfg.Shield.EximLog,
-			Journal: true, Notify: m.Notify, ApplyWeb: m.Apply,
+			Journal: true, Notify: m.Notify, ApplyWeb: m.Apply, PanelURL: m.PanelURL,
+			NotifySite: func(id int64, subject, body string) { m.TellOwners(id, subject, body, "/attacks") },
 		}
 		go sh.Run(ctx)
 	}

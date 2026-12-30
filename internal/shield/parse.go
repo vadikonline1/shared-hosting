@@ -24,6 +24,7 @@ type Event struct {
 	// sees their address and OpenLiteSpeed must refuse them.
 	Proxied bool
 	Agent   string // User-Agent of web requests
+	Site    string // slug of the site it was aimed at ("" = none)
 }
 
 // All the text in a log line that a stranger chooses (user names, HELO,
@@ -220,7 +221,7 @@ func (r Request) dbTool() bool {
 
 // Events lists the offences of a request.
 func (r Request) Events() []Event {
-	base := Event{IP: r.IP, Proxied: r.Proxied, Agent: r.Agent}
+	base := Event{IP: r.IP, Proxied: r.Proxied, Agent: r.Agent, Site: r.Site()}
 	where := r.VHost
 	if s := r.Site(); s != "" {
 		where = s

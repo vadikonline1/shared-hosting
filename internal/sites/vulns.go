@@ -443,7 +443,7 @@ func (m *Manager) releaseVuln(ctx context.Context, v SiteVulns, by, note string)
 	if s, err := m.Store.Site(v.Site.ID); err == nil && s.Suspended {
 		state = "Site-ul rămâne oprit din alt motiv."
 	}
-	m.tellSite(v.Site.ID, "✅ "+v.Site.Domain+": blocarea pentru vulnerabilități s-a încheiat", fmt.Sprintf("De: %s\nMotiv: %s\n\n%s", by, note, state), true)
+	m.tellSite(v.Site.ID, "✅ "+v.Site.Domain+": blocarea pentru vulnerabilități s-a încheiat", fmt.Sprintf("De: %s\nMotiv: %s\n\n%s", by, note, state), "/vulns", true)
 	return nil
 }
 
@@ -637,11 +637,16 @@ func (m *Manager) tellOwners(n vulnNews) {
 	if n.paused {
 		sub, intro = "⛔ "+n.Site.Domain+" a fost oprit: vulnerabilitate critică", vulnPausedText+"\n\nDupă remediere intră în panel → Vulnerabilități și apasă „Am remediat, verifică”."
 	}
-	m.tellSite(n.Site.ID, sub, intro+"\n\nComponentă: versiunea curentă → versiunea necesară\n\n"+n.text(30), false)
+	m.tellSite(n.Site.ID, sub, intro+"\n\nComponentă: versiunea curentă → versiunea necesară\n\n"+n.text(30), "/vulns", false)
+}
+
+// TellOwners mails the owners of a site, with a link to a page of the panel.
+func (m *Manager) TellOwners(id int64, subject, body, page string) {
+	m.tellSite(id, subject, body, page, false)
 }
 
 // tellSite mails a site's owners, and the admin too if asked.
-func (m *Manager) tellSite(id int64, subject, body string, admin bool) {
+func (m *Manager) tellSite(id int64, subject, body, page string, admin bool) {
 	if admin && m.Notify != nil {
 		m.Notify(subject, body)
 	}
@@ -650,12 +655,12 @@ func (m *Manager) tellSite(id int64, subject, body string, admin bool) {
 	}
 	owners, err := m.Store.SiteOwners(id)
 	if err != nil {
-		log.Printf("vulnerabilități: %v", err)
+		log.Printf("notificare proprietari: %v", err)
 		return
 	}
 	for _, u := range owners {
 		if u.Email != "" {
-			m.NotifyUser(u.Email, subject, body+"\n\n"+m.PanelURL+"/vulns")
+			m.NotifyUser(u.Email, subject, body+"\n\n"+m.PanelURL+page)
 		}
 	}
 }

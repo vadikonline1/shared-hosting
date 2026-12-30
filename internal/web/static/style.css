@@ -508,3 +508,10 @@ input.num{width:7.5rem}
 /* Robots: a site's own choice shows only when it is the one used. */
 .bot-form:has([name=mode][value=server]:checked) .bot-kinds{display:none}
 .bot-form .bot-kinds{padding-left:var(--sp-5)}
+
+/* Atacuri */
+.attack{padding-bottom:var(--sp-5)}
+.attack > p{margin:0}
+.attack pre.log,.attacks pre.log{border-radius:var(--r);max-height:220px}
+.attacks td{vertical-align:top}
+.attacks .trace{margin-top:6px}

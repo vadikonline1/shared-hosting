@@ -463,6 +463,24 @@ CREATE TABLE IF NOT EXISTS cert_notices (
   level INTEGER NOT NULL DEFAULT -1,    -- days left at the last notification
   muted INTEGER NOT NULL DEFAULT 0
 );
+-- Attacks on sites, from their start to their end.
+CREATE TABLE IF NOT EXISTS site_attacks (
+  id INTEGER PRIMARY KEY,
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  started_at INTEGER NOT NULL,
+  last_at INTEGER NOT NULL,
+  ended_at INTEGER NOT NULL DEFAULT 0,  -- 0 = going on
+  big INTEGER NOT NULL DEFAULT 0,
+  notified INTEGER NOT NULL DEFAULT 0,
+  hits INTEGER NOT NULL DEFAULT 0,
+  ips INTEGER NOT NULL DEFAULT 0,
+  blocked INTEGER NOT NULL DEFAULT 0,
+  peak INTEGER NOT NULL DEFAULT 0,      -- requests per minute
+  peak_ips INTEGER NOT NULL DEFAULT 0,
+  info TEXT NOT NULL DEFAULT ''         -- JSON of attackInfo
+);
+CREATE INDEX IF NOT EXISTS site_attacks_site ON site_attacks(site_id);
+CREATE INDEX IF NOT EXISTS site_attacks_open ON site_attacks(ended_at);
 CREATE TABLE IF NOT EXISTS health_events (
   id INTEGER PRIMARY KEY,
   site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
@@ -702,6 +720,14 @@ func (s *Store) Sites() ([]Site, error) {
 
 func (s *Store) Site(id int64) (*Site, error) {
 	st, err := scanSite(s.db.QueryRow(`SELECT `+siteCols+` FROM sites WHERE id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return st, err
+}
+
+func (s *Store) SiteBySlug(slug string) (*Site, error) {
+	st, err := scanSite(s.db.QueryRow(`SELECT `+siteCols+` FROM sites WHERE slug=?`, slug))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

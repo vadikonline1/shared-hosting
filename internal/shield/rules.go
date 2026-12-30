@@ -76,6 +76,8 @@ func RuleName(key string) string {
 		return "Insistă cât e blocat"
 	case "leak":
 		return "Fișier sensibil expus"
+	case FloodKind:
+		return "Trafic neobișnuit de mare (posibil DDoS)"
 	}
 	return key
 }
@@ -104,6 +106,12 @@ type Settings struct {
 	Custom    []string        `json:"custom"`
 	HideFiles bool            `json:"hide_files"`
 	Notify    bool            `json:"notify"`
+	// SiteAlert: which attacks on a site its owner and the administrator are
+	// told about at once (AlertBig, AlertAll, AlertOff).
+	SiteAlert string `json:"site_alert"`
+	// SiteFlood: requests per minute on one site, from everybody together,
+	// that may be a flood.
+	SiteFlood int `json:"site_flood"`
 }
 
 const settingKey = "shield"
@@ -111,7 +119,7 @@ const settingKey = "shield"
 // Defaults are the settings of a new install.
 func Defaults() Settings {
 	s := Settings{Mode: ModeBlock, Rules: map[string]RuleSet{}, Steps: []int{30, 240, 1440}, Forget: 30,
-		Retry: 30, Lists: map[string]bool{}, HideFiles: true, Notify: true}
+		Retry: 30, Lists: map[string]bool{}, HideFiles: true, Notify: true, SiteAlert: AlertBig, SiteFlood: 3000}
 	for _, r := range Rules {
 		s.Rules[r.Key] = RuleSet{On: r.On, Max: r.Max, Window: r.Window}
 	}
@@ -175,6 +183,12 @@ func (s *Settings) normalize() {
 	}
 	if s.Retry < 0 || s.Retry > 100000 {
 		s.Retry = def.Retry
+	}
+	if s.SiteAlert != AlertBig && s.SiteAlert != AlertAll && s.SiteAlert != AlertOff {
+		s.SiteAlert = def.SiteAlert
+	}
+	if s.SiteFlood < MinSiteFlood || s.SiteFlood > MaxSiteFlood {
+		s.SiteFlood = def.SiteFlood
 	}
 	lists := map[string]bool{}
 	for _, l := range Lists {
