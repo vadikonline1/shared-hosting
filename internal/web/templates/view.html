@@ -13,7 +13,7 @@
   <div class="table-wrap"><table>
     <thead><tr><th>Domeniu</th><th>Stare</th><th class="hide-sm">HTTPS</th><th class="hide-sm">Verificat</th></tr></thead>
     <tbody>{{range $d.Hosts}}<tr><td>{{.Host}}</td>
-      <td>{{if .Off}}<span class="badge">nu se verifică</span>{{else if .Site.Suspended}}<span class="badge">suspendat</span>{{else if eq .State "ok"}}<span class="badge on">UP</span>{{else if eq .State "down"}}<span class="badge err">DOWN</span> <span class="mute small">din {{time .Since}}</span>{{else if eq .State ""}}<span class="badge">neverificat</span>{{else}}<span class="badge warn">atenție</span>{{end}}</td>
+      <td>{{if .Off}}<span class="badge">nu se verifică</span>{{else if .Stopped}}<span class="badge">suspendat</span>{{else if eq .State "ok"}}<span class="badge on">UP</span>{{else if eq .State "down"}}<span class="badge err">DOWN</span> <span class="mute small">din {{time .Since}}</span>{{else if eq .State ""}}<span class="badge">neverificat</span>{{else}}<span class="badge warn">atenție</span>{{end}}</td>
       <td class="hide-sm">{{if .HTTPS}}<span class="badge on">da</span>{{else}}<span class="badge warn">nu</span>{{end}}</td>
       <td class="hide-sm mute">{{if .State}}{{time .CheckedAt}}{{else}}—{{end}}</td></tr>
     {{else}}<tr><td colspan="4" class="empty">Niciun domeniu.</td></tr>{{end}}</tbody>

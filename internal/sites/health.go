@@ -61,6 +61,8 @@ type HealthHost struct {
 	Site   store.Site
 	HTTPS  bool
 	Result health.Result
+	// Stopped: this domain, or the whole site, was stopped on purpose.
+	Stopped bool
 }
 
 // Pending: failed once, not confirmed (nor reported) yet.
@@ -81,8 +83,8 @@ func (m *Manager) HealthHosts() ([]HealthHost, error) {
 		return nil, err
 	}
 	var out []HealthHost
-	add := func(s store.Site, host string, ssl bool) {
-		h := HealthHost{SiteHealth: store.SiteHealth{Host: host, SiteID: s.ID, Path: "/"}, Site: s, HTTPS: ssl || m.SharedCert(host) != ""}
+	add := func(s store.Site, host string, ssl, stopped bool) {
+		h := HealthHost{SiteHealth: store.SiteHealth{Host: host, SiteID: s.ID, Path: "/"}, Site: s, HTTPS: ssl || m.SharedCert(host) != "", Stopped: stopped}
 		if k, ok := known[host]; ok && k.SiteID == s.ID {
 			h.SiteHealth = k
 			_ = json.Unmarshal([]byte(k.Result), &h.Result)
@@ -90,9 +92,9 @@ func (m *Manager) HealthHosts() ([]HealthHost, error) {
 		out = append(out, h)
 	}
 	for _, s := range list {
-		add(s, s.Domain, s.SSL)
+		add(s, s.Domain, s.SSL, s.Stopped())
 		for _, h := range extra[s.ID] {
-			add(s, h.Host, h.SSL)
+			add(s, h.Host, h.SSL, s.Suspended || h.Stopped)
 		}
 	}
 	return out, nil
@@ -136,7 +138,7 @@ func (m *Manager) healthDue(now time.Time) ([]HealthHost, error) {
 	}
 	m.pruneHealth(all)
 	return slices.DeleteFunc(all, func(h HealthHost) bool {
-		if h.Off || h.Site.Suspended || now.Sub(h.Site.CreatedAt) < healthGrace {
+		if h.Off || h.Stopped || now.Sub(h.Site.CreatedAt) < healthGrace {
 			return true
 		}
 		wait := every

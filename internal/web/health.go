@@ -29,7 +29,7 @@ func (s *Server) visibleHealth(r *http.Request) ([]sites.HealthHost, error) {
 	})
 	rank := func(h sites.HealthHost) int {
 		switch {
-		case h.Off || h.Site.Suspended:
+		case h.Off || h.Stopped:
 			return 3
 		case h.State == health.Down:
 			return 0
@@ -53,7 +53,7 @@ func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
 	for _, h := range list {
 		ids[h.SiteID] = true
 		switch {
-		case h.Off || h.Site.Suspended:
+		case h.Off || h.Stopped:
 			other++
 		case h.State == health.OK:
 			up++
@@ -92,7 +92,7 @@ func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	host := r.FormValue("host")
 	list = slices.DeleteFunc(list, func(h sites.HealthHost) bool {
-		return h.Off || h.Site.Suspended || host != "" && h.Host != host
+		return h.Off || h.Stopped || host != "" && h.Host != host
 	})
 	if len(list) == 0 {
 		back(w, r, "/health", fmt.Errorf("nu e nimic de verificat"), "")

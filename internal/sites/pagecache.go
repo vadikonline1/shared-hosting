@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -115,10 +116,15 @@ func (m *Manager) PageCacheView(s *store.Site) PageCacheView {
 }
 
 func (m *Manager) isWordPress(s *store.Site) bool {
-	if s.CMS == "wordpress" {
-		return true
+	return s.CMS == "wordpress" || m.wordPressIn(s, s.DocRoot())
+}
+
+// wordPressIn reports whether a served directory of a PHP site holds WordPress.
+func (m *Manager) wordPressIn(s *store.Site, dir string) bool {
+	if s.Kind != "php" {
+		return false
 	}
-	_, err := os.Stat(filepath.Join(m.OLS.SiteRoot(s.Domain), s.DocRoot(), "wp-includes", "version.php"))
+	_, err := os.Stat(filepath.Join(m.OLS.SiteRoot(s.Domain), dir, "wp-includes", "version.php"))
 	return err == nil
 }
 
@@ -216,6 +222,14 @@ func (m *Manager) PurgePageCache(ctx context.Context, s *store.Site) error {
 	if !pagecache.Parse(s.PageCache).On || s.Suspended {
 		return nil
 	}
+	list, err := m.HostStates(s.ID)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(list, func(h HostState) bool { return !h.Stopped })
+	if i < 0 {
+		return nil
+	}
 	b := make([]byte, 24)
 	_, _ = rand.Read(b)
 	token := hex.EncodeToString(b)
@@ -232,7 +246,7 @@ func (m *Manager) PurgePageCache(ctx context.Context, s *store.Site) error {
 			}
 		}
 		rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		resp, _, _, err := m.webGet(rctx, "http://"+s.Domain+pagecache.PurgePath+token, nil)
+		resp, _, _, err := m.webGet(rctx, "http://"+list[i].Host+pagecache.PurgePath+token, nil)
 		cancel()
 		select {
 		case <-done:

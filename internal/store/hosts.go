@@ -16,6 +16,9 @@ type SiteHost struct {
 	SSL       bool
 	CFZone    string // Cloudflare zone with its records ("" = not managed)
 	CreatedAt time.Time
+	Stopped   bool // it alone serves the suspended page (see Site.DomainOff)
+	// RestartGen changes on every restart of this host alone.
+	RestartGen int
 }
 
 // DocRoot is the served directory, relative to the site.
@@ -31,12 +34,12 @@ func (s *Site) DocRoot() string {
 	return "public_html"
 }
 
-const hostCols = `id, site_id, host, ssl, cf_zone, created_at`
+const hostCols = `id, site_id, host, ssl, cf_zone, created_at, stopped, restart_gen`
 
 func scanHost(r scanner) (*SiteHost, error) {
 	var h SiteHost
 	var created int64
-	if err := r.Scan(&h.ID, &h.SiteID, &h.Host, &h.SSL, &h.CFZone, &created); err != nil {
+	if err := r.Scan(&h.ID, &h.SiteID, &h.Host, &h.SSL, &h.CFZone, &created, &h.Stopped, &h.RestartGen); err != nil {
 		return nil, err
 	}
 	h.CreatedAt = time.Unix(created, 0)
@@ -94,6 +97,46 @@ func (s *Store) AddSiteHost(h *SiteHost) error {
 
 func (s *Store) DeleteSiteHost(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM site_hosts WHERE id=?`, id)
+	return err
+}
+
+// Stopped reports whether the site's own domain is stopped, alone or with the
+// whole site.
+func (s *Site) Stopped() bool { return s.Suspended || s.DomainOff }
+
+// SetHostsStopped records which of a site's domains are stopped one by one:
+// off holds host ids, 0 for the site's own domain.
+func (s *Store) SetHostsStopped(siteID int64, off map[int64]bool) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE sites SET domain_off=? WHERE id=?`, off[0], siteID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE site_hosts SET stopped=0 WHERE site_id=?`, siteID); err != nil {
+		return err
+	}
+	for id, on := range off {
+		if !on {
+			continue
+		}
+		if _, err := tx.Exec(`UPDATE site_hosts SET stopped=1 WHERE site_id=? AND id=?`, siteID, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// BumpHostRestart asks for fresh processes for one domain of a site (0 = its
+// own domain).
+func (s *Store) BumpHostRestart(siteID, hostID int64) error {
+	q, args := `UPDATE site_hosts SET restart_gen=restart_gen+1 WHERE site_id=? AND id=?`, []any{siteID, hostID}
+	if hostID == 0 {
+		q, args = `UPDATE sites SET domain_gen=domain_gen+1 WHERE id=?`, args[:1]
+	}
+	_, err := s.db.Exec(q, args...)
 	return err
 }
 

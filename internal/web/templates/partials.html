@@ -142,20 +142,34 @@
 
 {{/* Site header + tabs. Call with the page and the active tab name. */}}
 {{define "siteHead"}}
-{{$s := .Data.Site}}
+{{$s := .Data.Site}}{{$d := domains $s}}
 <div class="page-head">
   <div class="title-row">
     <span class="site-icon"><svg class="i i-lg"><use href="/static/icons.svg#{{template "kindicon" $s}}"/></svg></span>
     <div>
       <h1>{{$s.Domain}}</h1>
-      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if https $s}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if $s.Suspended}}<span class="badge warn">oprit</span>{{end}}{{if $s.CMS}}{{if eq $s.CMSStatus "installing"}}<span class="badge info">WordPress se instalează</span>{{else if ne $s.CMSStatus "ok"}}<span class="badge err">WordPress: eroare</span>{{end}}{{end}}</p>
+      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if https $s}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if not $d.On}}<span class="badge warn">oprit</span>{{else if $d.Off}}<span class="badge warn" title="{{range $i, $h := $d.Off}}{{if $i}}, {{end}}{{$h.Host}}{{end}}">{{if eq (len $d.Off) 1}}un domeniu oprit{{else}}{{len $d.Off}} domenii oprite{{end}}</span>{{end}}{{if $s.CMS}}{{if eq $s.CMSStatus "installing"}}<span class="badge info">WordPress se instalează</span>{{else if ne $s.CMSStatus "ok"}}<span class="badge err">WordPress: eroare</span>{{end}}{{end}}</p>
     </div>
   </div>
   <div class="actions">
+    {{if gt (len $d.All) 1}}
+    {{if $d.On}}<details class="more pick"><summary class="btn ghost" title="Pornește din nou procesele (PHP, Python, Rust sau container)"><svg><use href="/static/icons.svg#refresh"/></svg>Repornește<svg><use href="/static/icons.svg#chevron-down"/></svg></summary>
+      <div class="pop"><form method="post" action="/sites/{{$s.ID}}/restart"><input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button name="host" value="">Toate domeniile</button>{{range $d.On}}<button name="host" value="{{.ID}}">{{.Host}}</button>{{end}}</form></div></details>
+    <details class="more pick"><summary class="btn ghost" title="Vizitatorii văd pagina „suspendat temporar”"><svg><use href="/static/icons.svg#stop"/></svg>Oprește<svg><use href="/static/icons.svg#chevron-down"/></svg></summary>
+      <div class="pop"><form method="post" action="/sites/{{$s.ID}}/suspend"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="1">
+        <button name="host" value="">Toate domeniile</button>{{range $d.On}}<button name="host" value="{{.ID}}">{{.Host}}</button>{{end}}</form></div></details>{{end}}
+    {{if $d.Off}}<details class="more pick"><summary class="btn"><svg><use href="/static/icons.svg#play"/></svg>Pornește<svg><use href="/static/icons.svg#chevron-down"/></svg></summary>
+      <div class="pop"><form method="post" action="/sites/{{$s.ID}}/suspend"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="0">
+        <button name="host" value="">Toate domeniile</button>{{range $d.Off}}<button name="host" value="{{.ID}}">{{.Host}}</button>{{end}}</form></div></details>{{end}}
+    <details class="more pick"><summary class="btn ghost"><svg><use href="/static/icons.svg#external"/></svg>Deschide site-ul<svg><use href="/static/icons.svg#chevron-down"/></svg></summary>
+      <div class="pop">{{range $d.All}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Host}}{{if .Stopped}}<span class="badge warn">oprit</span>{{end}}</a>{{end}}</div></details>
+    {{else}}
     {{if not $s.Suspended}}<form method="post" action="/sites/{{$s.ID}}/restart" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost" title="Pornește din nou procesele site-ului (PHP, Python, Rust sau container)"><svg><use href="/static/icons.svg#refresh"/></svg>Repornește</button></form>{{end}}
     <form method="post" action="/sites/{{$s.ID}}/suspend" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="{{if $s.Suspended}}0{{else}}1{{end}}">
       {{if $s.Suspended}}<button><svg><use href="/static/icons.svg#play"/></svg>Pornește site-ul</button>{{else}}<button class="ghost" title="Vizitatorii văd pagina „suspendat temporar”"><svg><use href="/static/icons.svg#stop"/></svg>Oprește</button>{{end}}</form>
     <a class="btn ghost" href="https://{{$s.Domain}}" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#external"/></svg>Deschide site-ul</a>
+    {{end}}
   </div>
 </div>
 {{end}}

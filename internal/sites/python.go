@@ -126,7 +126,7 @@ func (m *Manager) pythonApp(s *store.Site, p *store.SitePython) pyapp.App {
 	}
 	return pyapp.App{Lang: lang, Domain: s.Domain, Slug: s.Slug, Port: s.HostPort, Python: p.Version, Mode: p.Mode, Target: p.Target,
 		Command: s.Cmd, Workers: p.Workers, PostInstall: p.PostInstall, Env: env,
-		Stopped: p.Stopped || s.Suspended, Restart: s.RestartGen, Setup: p.Setup}
+		Stopped: p.Stopped || s.Stopped(), Restart: s.RestartGen + s.DomainGen, Setup: p.Setup}
 }
 
 // writePython gives the daemon the current Python sites.
@@ -196,7 +196,7 @@ func (m *Manager) PythonAction(id int64, action string) error {
 	if !site.IsNative() {
 		return errors.New("site-ul nu e Python sau Rust")
 	}
-	if site.Suspended && action != "stop" {
+	if site.Stopped() && action != "stop" {
 		return errors.New("site-ul e oprit: pornește-l mai întâi")
 	}
 	switch action {

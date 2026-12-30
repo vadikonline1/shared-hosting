@@ -1,4 +1,4 @@
-{{define "healthBadge"}}{{if .Off}}<span class="badge">oprit</span>{{else if .Site.Suspended}}<span class="badge">site suspendat</span>{{else if eq .State ""}}<span class="badge">neverificat</span>{{else if eq .State "ok"}}<span class="badge on">UP</span>{{else if eq .State "down"}}<span class="badge err">DOWN</span>{{else if eq .State "setup"}}<span class="badge warn">DNS nesetat</span>{{else if eq .State "unknown"}}<span class="badge">necunoscut</span>{{else}}<span class="badge warn">atenție</span>{{end}}{{end}}
+{{define "healthBadge"}}{{if .Off}}<span class="badge">oprit</span>{{else if .Stopped}}<span class="badge">site suspendat</span>{{else if eq .State ""}}<span class="badge">neverificat</span>{{else if eq .State "ok"}}<span class="badge on">UP</span>{{else if eq .State "down"}}<span class="badge err">DOWN</span>{{else if eq .State "setup"}}<span class="badge warn">DNS nesetat</span>{{else if eq .State "unknown"}}<span class="badge">necunoscut</span>{{else}}<span class="badge warn">atenție</span>{{end}}{{end}}
 
 {{define "content"}}
 {{$d := .Data}}
@@ -23,7 +23,7 @@
       <div class="health-name">{{template "healthBadge" .}}<div><a href="/sites/{{.SiteID}}"><b>{{.Host}}</b></a>{{if ne .Path "/"}}<code class="small">{{.Path}}</code>{{end}}
         <div class="cell-sub">{{if .State}}{{if eq .State "down"}}căzut din {{time .Since}} · {{end}}verificat {{time .CheckedAt}}{{if and .Result.LocalMS (ne .Result.Cause "server")}} · local {{.Result.LocalMS}} ms{{end}}{{if .Result.PublicMS}} · {{if .Result.Cloudflare}}prin Cloudflare{{else}}public{{end}} {{.Result.PublicMS}} ms{{end}}{{else if .Off}}nu se verifică{{else}}prima verificare urmează{{end}}</div></div></div>
       <div class="health-act">
-        {{if not (or .Off .Site.Suspended)}}<form method="post" action="/health/check" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Verifică</button></form>{{end}}
+        {{if not (or .Off .Stopped)}}<form method="post" action="/health/check" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Verifică</button></form>{{end}}
         <details class="more"><summary class="btn ghost sm icon" aria-label="Opțiuni pentru {{.Host}}" title="Opțiuni"><svg><use href="/static/icons.svg#settings"/></svg></summary>
           <div class="pop"><form method="post" action="/sites/{{.SiteID}}/health" class="stack">
             <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Host}}">
@@ -33,7 +33,7 @@
           </form></div></details>
       </div>
     </div>
-    {{if and .State (not .Off) (not .Site.Suspended)}}
+    {{if and .State (not .Off) (not .Stopped)}}
     {{if ne .State "ok"}}<p class="health-msg{{if eq .State "down"}} bad{{end}}">{{.Result.Message}}.{{if .Pending}} <span class="mute">Se verifică din nou într-un minut, înainte de notificare.</span>{{end}}</p>{{end}}
     <ol class="route" aria-label="Traseul vizitatorului spre {{.Host}}">{{range .Result.Hops}}<li class="at-{{.State}}"><b>{{.Name}}</b><span>{{or .Detail "neverificat"}}</span></li>{{end}}</ol>
     {{if and .Result.Advice (ne .State "ok")}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{.Result.Advice}}{{with .Result.Ray}} Ray ID: <code>{{.}}</code>.{{end}}</span></p>{{end}}

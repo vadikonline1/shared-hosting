@@ -179,7 +179,7 @@ var funcs = template.FuncMap{
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
 	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks", "access", "view"} {
-		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/channels.html", "templates/"+p+".html")
+		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https, "domains": s.domains}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/channels.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
 		}
@@ -445,6 +445,22 @@ type page struct {
 
 // https reports whether a site's domain is on HTTPS, with its own certificate
 // or its parent domain's.
+// domains lists a site's domains for the menus of its header.
+func (s *Server) domains(site *store.Site) domainMenu {
+	list, _ := s.Sites.HostStates(site.ID)
+	d := domainMenu{All: list}
+	for _, h := range list {
+		if h.Stopped {
+			d.Off = append(d.Off, h)
+		} else {
+			d.On = append(d.On, h)
+		}
+	}
+	return d
+}
+
+type domainMenu struct{ All, On, Off []sites.HostState }
+
 func (s *Server) https(site *store.Site) bool {
 	return site.SSL || s.Sites.SharedCert(site.Domain) != ""
 }
