@@ -95,6 +95,7 @@ type Database struct {
 	Name   string
 	User   string
 	Engine string // "mariadb" or "postgres"
+	Host   string // the site's domain or subdomain that uses it ("" = not recorded)
 }
 
 // IsPostgres reports whether the database lives in PostgreSQL.
@@ -563,7 +564,10 @@ func migrate(db *sql.DB) error {
 	}); err != nil {
 		return err
 	}
-	if err := addColumns(db, "databases", map[string]string{"engine": "TEXT NOT NULL DEFAULT 'mariadb'"}); err != nil {
+	if err := addColumns(db, "databases", map[string]string{
+		"engine": "TEXT NOT NULL DEFAULT 'mariadb'",
+		"host":   "TEXT NOT NULL DEFAULT ''",
+	}); err != nil {
 		return err
 	}
 	hadFW, err := hasColumn(db, "ip_bans", "fw")
@@ -858,7 +862,7 @@ func (s *Store) DeleteSite(id int64) error {
 // --- databases ---
 
 func (s *Store) CreateDatabase(d *Database) error {
-	res, err := s.db.Exec(`INSERT INTO databases(site_id, name, user, engine) VALUES(?,?,?,?)`, d.SiteID, d.Name, d.User, d.engine())
+	res, err := s.db.Exec(`INSERT INTO databases(site_id, name, user, engine, host) VALUES(?,?,?,?,?)`, d.SiteID, d.Name, d.User, d.engine(), d.Host)
 	if err != nil {
 		return err
 	}
@@ -867,7 +871,7 @@ func (s *Store) CreateDatabase(d *Database) error {
 }
 
 func (s *Store) Databases(siteID int64) ([]Database, error) {
-	rows, err := s.db.Query(`SELECT id, site_id, name, user, engine FROM databases WHERE site_id=? ORDER BY name`, siteID)
+	rows, err := s.db.Query(`SELECT id, site_id, name, user, engine, host FROM databases WHERE site_id=? ORDER BY name`, siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -875,7 +879,7 @@ func (s *Store) Databases(siteID int64) ([]Database, error) {
 	var out []Database
 	for rows.Next() {
 		var d Database
-		if err := rows.Scan(&d.ID, &d.SiteID, &d.Name, &d.User, &d.Engine); err != nil {
+		if err := rows.Scan(&d.ID, &d.SiteID, &d.Name, &d.User, &d.Engine, &d.Host); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -885,7 +889,7 @@ func (s *Store) Databases(siteID int64) ([]Database, error) {
 
 func (s *Store) Database(id int64) (*Database, error) {
 	var d Database
-	err := s.db.QueryRow(`SELECT id, site_id, name, user, engine FROM databases WHERE id=?`, id).Scan(&d.ID, &d.SiteID, &d.Name, &d.User, &d.Engine)
+	err := s.db.QueryRow(`SELECT id, site_id, name, user, engine, host FROM databases WHERE id=?`, id).Scan(&d.ID, &d.SiteID, &d.Name, &d.User, &d.Engine, &d.Host)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -897,6 +901,13 @@ func (d *Database) engine() string {
 		return "mariadb"
 	}
 	return d.Engine
+}
+
+// SetDatabaseHost records which domain or subdomain of the site uses a
+// database: its full name, or "" for none in particular.
+func (s *Store) SetDatabaseHost(id int64, host string) error {
+	_, err := s.db.Exec(`UPDATE databases SET host=? WHERE id=?`, host, id)
+	return err
 }
 
 func (s *Store) DeleteDatabase(id int64) error {
