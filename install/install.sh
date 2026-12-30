@@ -22,7 +22,7 @@
 #        [--php-upgrade]         (move to the newest PHP; without it an installed
 #                                 server keeps its version and gets its patches)
 #        [--php-extra 8.5]       (other PHP versions, selectable per site) [--no-antispam]
-#        [--no-webmail]          (Roundcube at webmail.<hostname>, needs the mail server)
+#        [--no-webmail]          (SnappyMail at webmail.<hostname>, needs the mail server)
 #        [--no-pull]             (do not fetch the latest main before installing)
 #        [--no-antivirus]        (ClamAV for uploads, skipped anyway below 2 GB RAM,
 #                                 and Linux Malware Detect for the sites)
@@ -611,11 +611,15 @@ if [[ $WITH_MAIL == 1 ]]; then
   MAIL_PORTS="25,465,587,993,995"
   WEBMAIL=0
   if [[ $WITH_WEBMAIL == 1 ]]; then
-    log "Webmail: Roundcube (PHP ca utilizatorul $WEBMAIL_USER)"
+    log "Webmail: SnappyMail (PHP ca utilizatorul $WEBMAIL_USER)"
+    # gpgv checks the release's signature.
+    command -v gpgv >/dev/null || { if [[ $FAMILY == debian ]]; then pkg_install gpgv; else pkg_install gnupg2; fi; } || true
     if PHP_BIN="$PHP_BIN" WEBMAIL_ROOT="$WEBMAIL_ROOT" WEBMAIL_DATA="$WEBMAIL_DATA" WEBMAIL_USER="$WEBMAIL_USER" \
        KEY_FILE="$ETC/webmail.key" DB_PASS_FILE="$ETC/webmail-db.pass" DB_SOCK="$DB_SOCK" \
        bash "$REPO_DIR/install/webmail/setup-webmail.sh"; then WEBMAIL=1
-    else warn "Roundcube nu a putut fi instalat: e-mailul merge fără webmail (vezi mesajele de mai sus)"; fi
+    elif [[ -L "$WEBMAIL_ROOT/snappymail" ]]; then
+      WEBMAIL=1; warn "SnappyMail nu a putut fi actualizat: rămâne versiunea instalată (vezi mesajele de mai sus)"
+    else warn "SnappyMail nu a putut fi instalat: e-mailul merge fără webmail (vezi mesajele de mai sus)"; fi
   fi
 else
   log "Exim: SMTP local (doar 127.0.0.1 / ::1)"

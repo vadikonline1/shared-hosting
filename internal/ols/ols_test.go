@@ -178,8 +178,9 @@ func TestRenderWebmail(t *testing.T) {
 		t.Error("webmail.b.ro mapped without panel aliases")
 	}
 	wm := read(t, filepath.Join(r.ConfDir, "vhosts", "webmail.conf"))
-	for _, want := range []string{"docRoot                   $VH_ROOT/roundcube/public_html",
-		"add                     lsapi:hpanel_webmail_php php", `upload_tmp_dir "/var/lib/hpwebmail/temp"`, r.DefaultCert} {
+	for _, want := range []string{"docRoot                   $VH_ROOT/snappymail",
+		"add                     lsapi:hpanel_webmail_php php", `upload_tmp_dir "/var/lib/hpwebmail/temp"`,
+		`open_basedir "/opt/hpanel/webmail/:/var/lib/hpwebmail/"`, "!^/snappymail/v/[0-9.]+/(static|themes)/", r.DefaultCert} {
 		if !strings.Contains(wm, want) {
 			t.Errorf("webmail.conf lacks %q", want)
 		}

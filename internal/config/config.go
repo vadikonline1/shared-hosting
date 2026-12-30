@@ -35,7 +35,7 @@ type Config struct {
 	SFTP SFTPConfig `json:"sftp"`
 	Cron CronConfig `json:"cron"`
 	Mail MailConfig `json:"mail"`
-	// Webmail is Roundcube, run by OLS as its own user. Empty Root = off.
+	// Webmail is SnappyMail, run by OLS as its own user. Empty Root = off.
 	Webmail WebmailConfig `json:"webmail"`
 	// PHPMyAdmin and PGAdmin: web tools for the site databases, reached
 	// only through the panel (/dbadmin/). Empty = off.
@@ -98,14 +98,14 @@ type PHPMyAdminConfig struct {
 	Secret string `json:"secret"`
 }
 
-// WebmailConfig describes the Roundcube install made by install.sh.
+// WebmailConfig describes the SnappyMail install made by install.sh.
 type WebmailConfig struct {
-	// Root is the OLS vhRoot; Roundcube is Root/roundcube (public_html is
-	// the document root). Root-owned, world-readable code.
+	// Root is the OLS vhRoot; SnappyMail is Root/snappymail (the
+	// document root). Root-owned, world-readable code.
 	Root string `json:"root"`
-	// Data holds Roundcube's SQLite DB, temp and logs (0700, User).
+	// Data holds SnappyMail's settings, user files, cache and temp (0700, User).
 	Data string `json:"data"`
-	// User is the Unix user Roundcube's PHP runs as (not the sites user).
+	// User is the Unix user SnappyMail's PHP runs as (not the sites user).
 	User string `json:"user"`
 }
 

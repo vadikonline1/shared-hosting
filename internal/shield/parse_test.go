@@ -117,11 +117,12 @@ func TestWebRules(t *testing.T) {
 		`"203.0.113.5|200|site_a|GET /?c=1;wget+http://e/x HTTP/1.1|` + ua + `|"`:                               "web_attack",
 		`"203.0.113.5|200|site_a|GET / HTTP/1.1|sqlmap/1.8 (https://sqlmap.org)|"`:                              "web_tool",
 		`"203.0.113.5|200|site_a|POST /wp-login.php HTTP/1.1|` + ua + `|"`:                                      "web_login",
-		`"203.0.113.5|401|webmail|POST /?_task=login HTTP/1.1|` + ua + `|"`:                                     "web_login",
+		`"203.0.113.5|203|webmail_a_ro|POST /?/Json/&q[]=/0/ HTTP/1.1|` + ua + `|"`:                             "web_login",
 		`"203.0.113.5|200|site_a|POST /xmlrpc.php HTTP/1.1|` + ua + `|"`:                                        "web_xmlrpc",
 		`"203.0.113.5|404|site_a|GET /pagina-veche HTTP/1.1|` + ua + `|"`:                                       "web_scan",
 		`"203.0.113.5|200|site_a|GET / HTTP/1.1|Mozilla/5.0 (compatible; GPTBot/1.2)|"`:                         "web_ai",
 		// Ordinary traffic.
+		`"203.0.113.5|200|webmail_a_ro|POST /?/Json/&q[]=/0/ HTTP/1.1|` + ua + `|"`:                                         "",
 		`"203.0.113.5|302|site_a|POST /wp-login.php HTTP/1.1|` + ua + `|"`:                                                  "",
 		`"203.0.113.5|404|site_a|GET /img/logo.png HTTP/1.1|` + ua + `|"`:                                                   "",
 		`"203.0.113.5|200|site_a|GET /search?q=select+a+union+member&sort=asc;page=2 HTTP/1.1|` + ua + `|"`:                 "",

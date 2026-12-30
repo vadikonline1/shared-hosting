@@ -27,13 +27,13 @@ id hpanel >/dev/null 2>&1 || useradd --system -u 2000 -g hpanel -G hpsites -d $D
 getent group hpmail >/dev/null || groupadd --system -g 2002 hpmail
 getent group vmail >/dev/null || groupadd --system -g 2003 vmail
 id vmail >/dev/null 2>&1 || useradd --system -u 2003 -g vmail -d /var/vmail -M -s /usr/sbin/nologin vmail
-# Webmail (optional): HPANEL_WEBMAIL_ROOT points at a Roundcube tree
-# (<root>/roundcube/public_html), e.g. one made by install/webmail/setup-webmail.sh.
+# Webmail (optional): HPANEL_WEBMAIL_ROOT points at a SnappyMail tree
+# (<root>/snappymail), e.g. one made by install/webmail/setup-webmail.sh.
 WM_ROOT="${HPANEL_WEBMAIL_ROOT:-}"
 if [ -n "$WM_ROOT" ]; then
   getent group hpwebmail >/dev/null || groupadd --system -g 2004 hpwebmail
   id hpwebmail >/dev/null 2>&1 || useradd --system -u 2004 -g hpwebmail -d /var/lib/hpwebmail -M -s /usr/sbin/nologin hpwebmail
-  install -d -o hpwebmail -g hpwebmail -m 0700 /var/lib/hpwebmail /var/lib/hpwebmail/temp /var/lib/hpwebmail/logs
+  install -d -o hpwebmail -g hpwebmail -m 0700 /var/lib/hpwebmail /var/lib/hpwebmail/temp
 fi
 WORKER_USER="$(awk '/^workerUser/{print $2}' $LSWS/conf/httpd_config.conf)"
 [ -n "$WORKER_USER" ] && id "$WORKER_USER" >/dev/null 2>&1 && usermod -aG hpsites "$WORKER_USER"
