@@ -116,6 +116,25 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 - Rămân doar în Cloudflare: NS, HTTPS, SVCB, TLSA și alte tipuri necunoscute panelului, plus `_acme-challenge` (TXT). Un subdomeniu care e site separat își are înregistrările la acel site.
 - Clienții văd înregistrările unui domeniu din Cloudflare, dar doar administratorul le schimbă.
 
+### Importul domeniilor din Cloudflare
+
+- Setări → Cloudflare arată domeniile din cont: care sunt în panel, unde duc și unde merge e-mailul lor (`internal/sites/cfimport.go`). Lista se încarcă separat, ca pagina să nu aștepte după Cloudflare.
+- Importul are doi pași: planul (`GET /settings/cloudflare/import`) arată fiecare schimbare, iar `POST` o face. Spre deosebire de sincronizare, importul **preia** numele alese: `domeniu`, `www` și subdomeniile bifate ajung o singură înregistrare A/AAAA spre acest server.
+- Ce nu se mută rămâne pe serverul vechi. Un CNAME care urma domeniul (`mail`, `ftp`) primește direct adresa veche, iar un MX care ducea la domeniul însuși trece pe `mail.<domeniu>` (sau `mail-vechi.<domeniu>`). E-mailul se mută doar la cerere.
+- „Doar creează site-ul” lasă DNS-ul neschimbat, pentru mutarea fișierelor înainte. Domeniul rămâne în listă până e adus aici.
+- Un IP public din rețeaua locală e refuzat: domeniul nu s-ar mai deschide din Internet.
+- Înregistrările de dinaintea primului import se păstrează (`cf_before:<zonă>`) și se descarcă din listă.
+
+### Reguli de protecție și viteză în Cloudflare
+
+- Alegerea e una singură (`cloudflare_protect`), aplicată pe fiecare domeniu la cerere sau la import (`internal/sites/cfprotect.go`). Regulile panelului au `ref` cu prefixul `hpanel_`; cele ale utilizatorului nu se schimbă și au prioritate.
+- Limitele planului Free: 5 reguli WAF proprii, 1 regulă de limitare (doar după cale, 10 secunde), 10 de cache, 10 redirecționări, 10 de antete, fără regex, 4096 de caractere. Când nu mai e loc, lipsesc ultimele, iar pagina spune care.
+- **Securitate:** fișiere secrete, programe de atac și xmlrpc.php (blocat); verificare la autentificare; boții refuzați de site; țări (opțional); limită la autentificare; Browser Integrity Check. Cererile serverului însuși și `/.well-known/` trec mereu.
+- **Procesare:** HTTPS și TLS 1.2+, antete, cache de 7 zile doar pentru fișierele publice WordPress (`wp-content`, `wp-includes`), fără cache pentru administrare, panel și webmail, HTTP/3, Early Hints, redirecționare www per domeniu.
+- „Scoate” șterge doar regulile panelului și pune la loc setările schimbate de el. „Sub atac” și golirea cache-ului sunt butoane separate.
+- Modul SSL „Flexible” ar face redirecționări fără sfârșit cu un site pe HTTPS, deci trece pe „Full”, dar numai dacă toate numele aflate în spatele proxy-ului duc la acest server.
+- Permisiunile tokenului, pe lângă `Zone:Read` și `DNS:Edit`: Zone WAF, Cache Rules, Single Redirect, Transform Rules, Zone Settings (Edit) și Cache Purge. Dacă lipsește una, restul se aplică, iar pagina o numește.
+
 ## Cron, SFTP și backup (etapa 3)
 
 - **Cron**: panelul scrie `/srv/hpanel/cron/jobs.json`; `hpanel-cron.service` (`hpanel cron-daemon`) rulează ca `hpsites`, în directorul site-ului, cu `umask 002`, timeout 1h și ieșirea în `<site>/logs/cron.log`. `php` din PATH e versiunea implicită a serverului. Nu se folosește crontab-ul de sistem.

@@ -30,7 +30,10 @@ type cfServer struct {
 	n     int
 	clock time.Time
 	down  bool
-	calls map[string]int // by method
+	calls map[string]int              // by method
+	rules map[string][]map[string]any // by zone and phase
+	set   map[string]string           // zone settings
+	deny  string                      // paths the token has no permission for
 }
 
 func (f *cfServer) fail(w http.ResponseWriter, status, code int, msg string) {
@@ -84,6 +87,22 @@ func (f *cfServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if r.URL.Path == "/user/tokens/verify" {
 		ok(map[string]string{"status": "active"}, 1)
+		return
+	}
+	if f.deny != "" && strings.Contains(r.URL.Path, f.deny) {
+		f.fail(w, 403, 10000, "Authentication error")
+		return
+	}
+	if r.URL.Path == "/zones" && !q.Has("name") {
+		out := []any{}
+		for n, id := range f.zones {
+			out = append(out, map[string]any{"id": id, "name": n, "status": "active", "plan": map[string]string{"legacy_id": "free"}})
+		}
+		ok(out, 1)
+		return
+	}
+	if strings.Contains(r.URL.Path, "/rulesets/") || strings.Contains(r.URL.Path, "/settings/") || strings.HasSuffix(r.URL.Path, "/purge_cache") {
+		f.zoneAPI(w, r, ok)
 		return
 	}
 	if r.URL.Path == "/zones" {
@@ -156,6 +175,86 @@ func (f *cfServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// zoneAPI is the part with rulesets, settings and the cache. The ruleset id
+// is "rs-" and the phase.
+func (f *cfServer) zoneAPI(w http.ResponseWriter, r *http.Request, ok func(any, int)) {
+	p := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	var body map[string]any
+	json.NewDecoder(r.Body).Decode(&body)
+	if f.rules == nil {
+		f.rules = map[string][]map[string]any{}
+	}
+	if p[2] == "purge_cache" {
+		f.calls["purge"]++
+		ok(nil, 1)
+		return
+	}
+	if p[2] == "settings" {
+		if r.Method == "PATCH" {
+			f.set[p[3]] = body["value"].(string)
+		}
+		ok(map[string]any{"id": p[3], "value": f.set[p[3]]}, 1)
+		return
+	}
+	limits := map[string]int{"http_request_firewall_custom": 5, "http_ratelimit": 1}
+	check := func(phase string, list []map[string]any) bool {
+		if n := limits[phase]; n > 0 && len(list) > n {
+			f.fail(w, 400, 20217, "exceeded maximum number of rules")
+			return false
+		}
+		for _, x := range list {
+			if len(x["expression"].(string)) > 4096 {
+				f.fail(w, 400, 20127, "expression too long")
+				return false
+			}
+		}
+		return true
+	}
+	if p[3] == "phases" { // zones Z rulesets phases P entrypoint
+		key := p[1] + " " + p[4]
+		if r.Method == "GET" {
+			if f.rules[key] == nil {
+				f.fail(w, 404, 10003, "could not find entrypoint ruleset")
+				return
+			}
+			ok(map[string]any{"id": "rs-" + p[4], "rules": f.rules[key]}, 1)
+			return
+		}
+		list := []map[string]any{}
+		for _, x := range body["rules"].([]any) {
+			f.n++
+			o := x.(map[string]any)
+			o["id"] = "u" + strconv.Itoa(f.n)
+			list = append(list, o)
+		}
+		if check(p[4], list) {
+			f.rules[key] = list
+			ok(map[string]any{"id": "rs-" + p[4], "rules": list}, 1)
+		}
+		return
+	}
+	phase := strings.TrimPrefix(p[3], "rs-")
+	key := p[1] + " " + phase
+	list := []map[string]any{}
+	for _, x := range f.rules[key] {
+		if len(p) < 6 || x["id"] != p[5] {
+			list = append(list, x)
+		} else if r.Method == "PATCH" {
+			body["id"] = p[5]
+			list = append(list, body)
+		}
+	}
+	if r.Method == "POST" {
+		f.n++
+		body["id"] = "u" + strconv.Itoa(f.n)
+		list = append(list, body)
+	}
+	if check(phase, list) {
+		f.rules[key] = list
+		ok(map[string]any{"id": p[3]}, 1)
+	}
+}
+
 // put creates or changes a record as somebody would in the dashboard.
 func (f *cfServer) put(id, typ, name, content string, extra ...any) string {
 	f.mu.Lock()
@@ -201,7 +300,7 @@ type cfEnv struct {
 
 func newCFEnv(t *testing.T) *cfEnv {
 	e := &cfEnv{env: newEnv(t), cf: &cfServer{t: t, zones: map[string]string{"ex.ro": "z1"}, recs: map[string]map[string]any{},
-		calls: map[string]int{}, clock: time.Now()}}
+		calls: map[string]int{}, clock: time.Now(), set: map[string]string{"ssl": "flexible", "min_tls_version": "1.0", "always_use_https": "off", "security_level": "medium"}}}
 	ts := httptest.NewServer(e.cf)
 	t.Cleanup(ts.Close)
 	m := e.srv.Sites

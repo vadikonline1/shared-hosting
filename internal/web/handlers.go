@@ -369,7 +369,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	system, systemOn := s.OS.ReadState()
 	s.render(w, r, "settings", "Setări", map[string]any{
 		"Uninstall": s.Uninstall.Available(), "SystemOn": systemOn, "System": system, "SystemSet": s.OS.Load(), "Hours": hours,
-		"CFToken": masked, "CFSync": s.Sites.CFSyncOn(), "PublicIP": s.Sites.PublicIP(), "AppsEnabled": s.Sites.Apps != nil,
+		"CFToken": masked, "CFSync": s.Sites.CFSyncOn(), "CFProtect": s.Sites.CFProtect(), "CFPerms": sites.CFPermissions, "CFTokenURL": sites.CFTokenURL, "PublicIP": s.Sites.PublicIP(), "AppsEnabled": s.Sites.Apps != nil,
 		"Captcha": s.captcha(), "CaptchaProvider": st("captcha_provider"),
 		"TSSite": st("turnstile_site_key"), "TSSecret": st("turnstile_secret") != "",
 		"RCSite": st("recaptcha_site_key"), "RCSecret": st("recaptcha_secret") != "",

@@ -13,17 +13,52 @@
   {{if .Data.Uninstall}}<a href="#uninstall"><svg class="i i-sm"><use href="/static/icons.svg#trash"/></svg>Ștergere</a>{{end}}
 </nav>
 <div class="stack-lg">
-<section class="card" id="cloudflare" data-tab>
-  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>Cloudflare</h2><p>Token API cu permisiunile <code>Zone:Read</code> și <code>DNS:Edit</code>; se verifică la salvare. Folosit pentru DNS automat și SSL prin DNS-01.</p></div>
+<div id="cloudflare" data-tab class="stack-lg">
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>Cloudflare</h2><p>Token API pentru DNS automat, SSL, importul domeniilor și regulile de protecție. Se verifică la salvare.</p></div>
     {{if .Data.CFToken}}<span class="badge on">conectat</span>{{else}}<span class="badge">neconfigurat</span>{{end}}</div>
   {{if .Data.CFToken}}<p class="small">Token salvat: <code>{{.Data.CFToken}}</code></p>{{end}}
+  <div class="stack">
   <form method="post" action="/settings" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="cloudflare">
     <input name="cf_token" type="password" placeholder="token nou" size="44" autocomplete="off" aria-label="Token Cloudflare">
     <button>Salvează</button>
     {{if .Data.CFToken}}<button class="danger-ghost" name="remove" value="1">Șterge tokenul</button>{{end}}
   </form>
-  {{if .Data.CFToken}}
+  <details class="fold"><summary>Permisiunile tokenului</summary>
+    <div class="stack"><p class="small">Pentru DNS și SSL ajung primele două. Celelalte sunt pentru regulile de protecție și viteză. La „Zone Resources” alege toate domeniile.</p>
+    <ul class="small">{{range .Data.CFPerms}}<li><code>{{.}}</code></li>{{end}}</ul>
+    <p class="small"><a href="{{.Data.CFTokenURL}}" target="_blank" rel="noopener noreferrer">Creează tokenul în Cloudflare</a>: formularul se deschide cu o parte din permisiuni completate, iar pe cele care lipsesc din listă le adaugi cu „Add more”. Pentru un token existent, folosește Edit, ca să rămână același.</p></div></details>
+  </div>
+</section>
+  {{if .Data.CFToken}}<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>Domenii din cont</h2><p>Bifează ce vrei să aduci în panel. Site-ul se creează și înregistrările DNS se schimbă singure pentru acest server.</p></div></div>
+  <div data-load="/settings/cloudflare" data-part="#cf-zones"><p class="mute small"><span data-wait hidden>Se citesc domeniile din Cloudflare…</span> <a href="/settings/cloudflare">Vezi domeniile din Cloudflare</a></p></div>
+</section>
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Reguli de protecție și viteză</h2><p>Panelul le scrie în Cloudflare, în limitele planului Free. Regulile făcute de tine acolo nu se schimbă. Se aplică întregului domeniu, cu toate subdomeniile lui care trec prin proxy.</p></div></div>
+  {{with .Data.CFProtect}}<form method="post" action="/settings/cloudflare/protect/save" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <p class="section-title">Securitate</p>
+    <label class="check"><input type="checkbox" name="attacks" value="1" {{if .Attacks}}checked{{end}}> Blochează cererile după fișiere secrete (.env, .git, .sql, wp-config) și programele de atac</label>
+    <label class="check"><input type="checkbox" name="xmlrpc" value="1" {{if .XMLRPC}}checked{{end}}> Blochează xmlrpc.php (Jetpack merge în continuare; aplicația WordPress de pe telefon poate avea nevoie de el)</label>
+    <label class="check"><input type="checkbox" name="login" value="1" {{if .Login}}checked{{end}}> Verificare anti-robot înainte de autentificarea în WordPress, Joomla și phpMyAdmin</label>
+    <label class="check"><input type="checkbox" name="ratelimit" value="1" {{if .RateLimit}}checked{{end}}> Limitează încercările de autentificare: peste 10 cereri în 10 secunde de la un IP</label>
+    <label class="check"><input type="checkbox" name="bots" value="1" {{if .Bots}}checked{{end}}> <span>Blochează boții răi și crawlerele AI, după alegerea din <a href="/shield#bots">Protecție</a> și a fiecărui site</span></label>
+    <label class="check"><input type="checkbox" name="browser" value="1" {{if .Browser}}checked{{end}}> Oprește cererile cu antete false (Browser Integrity Check)</label>
+    <div class="form-grid">
+      <label class="field">Țări<select name="country_mode"><option value="">fără regulă</option><option value="only" {{if eq .CountryMode "only"}}selected{{end}}>verifică vizitatorii din afara acestor țări</option><option value="from" {{if eq .CountryMode "from"}}selected{{end}}>verifică vizitatorii din aceste țări</option></select></label>
+      <label class="field">Coduri de țară <span class="hint">separate prin virgulă</span><input name="countries" value="{{range $i, $c := .Countries}}{{if $i}}, {{end}}{{$c}}{{end}}" placeholder="RO, MD" class="mono" autocomplete="off"></label>
+    </div>
+    <p class="section-title">Procesare și viteză</p>
+    <label class="check"><input type="checkbox" name="https" value="1" {{if .HTTPS}}checked{{end}}> Totul pe HTTPS, cu TLS 1.2 sau mai nou</label>
+    <label class="check"><input type="checkbox" name="headers" value="1" {{if .Headers}}checked{{end}}> Antete de securitate și fără versiunea PHP în răspuns</label>
+    <label class="check"><input type="checkbox" name="cache" value="1" {{if .Cache}}checked{{end}}> Ține imaginile, CSS, JS și fonturile WordPress în Cloudflare 7 zile; administrarea, panelul și webmailul nu intră în cache</label>
+    <label class="check"><input type="checkbox" name="speed" value="1" {{if .Speed}}checked{{end}}> HTTP/3 și Early Hints</label>
+    <div class="form-actions"><button class="ghost">Salvează</button><button name="apply" value="1">Salvează și aplică pe toate domeniile din panel</button></div>
+  </form>{{end}}
+</section>
+<section class="card">
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#refresh"/></svg>Sincronizare DNS</h2><p>Ce schimbi în panel ajunge imediat în Cloudflare. Ce schimbi în Cloudflare e preluat la verificarea automată, la fiecare 30 de secunde. Dacă aceeași înregistrare s-a schimbat în ambele părți, rămâne varianta mai nouă.</p></div>
     {{if .Data.CFSync}}<span class="badge on">automată</span>{{else}}<span class="badge">doar manual</span>{{end}}</div>
   <form method="post" action="/settings" class="row">
@@ -36,8 +71,8 @@
     <button><svg><use href="/static/icons.svg#refresh"/></svg>Sincronizează tot acum</button>
     <span class="mute small">Leagă și domeniile din contul Cloudflare care nu sunt încă legate. Ce există deja în Cloudflare nu se suprascrie.</span>
   </form>
-  {{end}}
-</section>
+</section>{{end}}
+</div>
 <section class="card" id="network" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>IP public</h2><p>Adresa spre care panelul creează înregistrările DNS.</p></div></div>
   <form method="post" action="/settings" class="row">

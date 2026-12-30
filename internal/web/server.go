@@ -180,7 +180,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks", "access", "view"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks", "access", "view", "cfzones", "cfimport"} {
 		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https, "domains": s.domains}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/channels.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -268,6 +268,11 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /backups/schedule", adminOnly(s.backupSchedule))
 	authed.HandleFunc("GET /settings", adminOnly(s.settingsPage))
 	authed.HandleFunc("POST /settings", adminOnly(s.saveSettings))
+	authed.HandleFunc("GET /settings/cloudflare", adminOnly(s.cfZonesPage))
+	authed.HandleFunc("GET /settings/cloudflare/import", adminOnly(s.cfImportPage))
+	authed.HandleFunc("POST /settings/cloudflare/import", adminOnly(s.cfImport))
+	authed.HandleFunc("GET /settings/cloudflare/before/{zone}", adminOnly(s.cfBefore))
+	authed.HandleFunc("POST /settings/cloudflare/protect/{op}", adminOnly(s.cfProtectOp))
 	authed.HandleFunc("POST /settings/update", adminOnly(s.checkUpdate))
 	authed.HandleFunc("POST /settings/system", adminOnly(s.saveSystem))
 	authed.HandleFunc("POST /settings/system/{op}", adminOnly(s.systemOp))

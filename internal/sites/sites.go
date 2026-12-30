@@ -176,6 +176,7 @@ type Manager struct {
 	dnsMu    sync.Mutex
 	dnsZones int // zones written last time (-1 before the first write)
 
+	cfRulesMu sync.Mutex // one change of Cloudflare's rules at a time
 	cfMu      sync.Mutex // one change of Cloudflare's records at a time
 	cfStMu    sync.Mutex
 	cfStates  map[int64]CFState
