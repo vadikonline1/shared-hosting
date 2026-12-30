@@ -373,7 +373,7 @@ Panel → Atacuri (`internal/shield/attacks.go`), vizibil și pentru proprietar,
 - **Mic:** una sau câteva adrese. E zgomotul obișnuit al Internetului: se blochează singur și apare doar în pagină.
 - **Mare**, dacă în 10 minute cel puțin 5 adrese trec de limite, sau se adună 100 de cereri ostile (și de la adrese care rămân fiecare sub limită, de exemplu parole ghicite de pe multe IP-uri), sau traficul de la toți vizitatorii trece două minute la rând de prag (implicit 3000 de cereri pe minut) și de 10 ori peste cel obișnuit. Un vârf de 5 ori peste prag e anunțat imediat. În primele 10 minute după pornire, cât nu se știe traficul obișnuit, pragul e de 5 ori mai mare.
 - La un atac mare, administratorul (e-mail, Telegram) și proprietarii cu adresă de e-mail primesc un mesaj în câteva secunde și încă unul la oprire. În panel apare o bandă roșie pe toate paginile. Adminul poate alege să fie anunțat orice atac sau niciunul.
-- Administratorul primește cel mult un mesaj la 5 minute, cu toate noutățile. Mesajele nu conțin text ales de atacator; exemplele de cereri sunt doar în panel.
+- Administratorul primește cel mult un mesaj pe minut despre atacuri, cu toate noutățile. Mesajele nu conțin text ales de atacator; exemplele de cereri sunt doar în panel.
 - Un atac mare s-a oprit după 30 de minute de liniște, unul mic după 15. Starea e în SQLite, deci o repornire nu repetă mesajele. Istoricul se păstrează 90 de zile.
 - 404-urile obișnuite și adresele de pe lista albă nu contează ca atac; traficul adreselor de pe lista albă intră totuși în pragul de trafic.
 - **Limite:** floodul de conexiuni oprit în kernel nu se știe pentru ce site era, deci apare doar în Protecție. O creștere reală și bruscă de vizitatori poate semăna cu un DDoS.

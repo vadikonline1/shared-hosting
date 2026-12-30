@@ -44,7 +44,7 @@ const (
 	floodWarmUp = 10 // minutes needed to know what is usual
 
 	maxAttackIPs = 10000
-	newsEvery    = 5 * time.Minute // between messages to the administrator
+	newsEvery    = time.Minute // between messages to the administrator
 	saveEvery    = 30 * time.Second
 )
 
