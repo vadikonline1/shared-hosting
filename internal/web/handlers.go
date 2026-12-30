@@ -269,6 +269,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	s.botData(site, data)
 	s.hostsData(site, data)
 	s.pythonData(site, data)
+	s.keysData(site, data)
 	s.mailData(site, data)
 	s.outmailData(site, data)
 	if b, err := s.Store.ActiveVulnBlock(site.ID); err == nil {
