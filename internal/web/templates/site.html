@@ -81,8 +81,41 @@
         </form>
         {{end}}
       </div>
+      <div class="card" id="search-engines">
+        <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#search"/></svg>Motoare de căutare</h2><p>Dovedește că {{$s.Domain}} e al tău.</p></div></div>
+        {{range .Data.Engines}}<div class="engine">
+          <div class="row"><b class="grow">{{.Name}}</b><button type="button" class="ghost sm" data-open="key-{{.ID}}"><svg><use href="/static/icons.svg#plus"/></svg>Adaugă cheia</button></div>
+          {{range .Keys}}<div class="engine-key">
+            <div class="row"><span class="grow">{{if .CheckedAt.IsZero}}<span class="badge">neverificată</span>{{else if .Problem}}<span class="badge warn">nu se vede</span>{{else}}<span class="badge on">se vede</span>{{end}}
+              <span class="mute small">{{if eq .Kind "txt"}}DNS TXT{{else if eq .Kind "cname"}}DNS CNAME{{else if eq .Kind "meta"}}etichetă în prima pagină{{else}}fișier{{end}}</span></span>
+              <form method="post" action="/sites/{{$s.ID}}/keys/{{.ID}}/check" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Verifică</button></form>
+              <form method="post" action="/sites/{{$s.ID}}/keys/{{.ID}}/delete" class="inline" data-confirm="Ștergi cheia? Motorul de căutare poate retrage confirmarea domeniului."><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge cheia"><svg><use href="/static/icons.svg#trash"/></svg></button></form></div>
+            {{if .Problem}}<p class="small mute">{{.Problem}}</p>{{end}}
+            {{if and (or (eq .Kind "txt") (eq .Kind "cname")) (not $.Data.OwnDNS)}}<p class="small">De adăugat la furnizorul DNS: <span class="tag">{{if eq .Kind "txt"}}TXT{{else}}CNAME{{end}}</span> <code>{{.Name}}</code> <code class="wrap">{{.Value}}</code></p>{{end}}
+          </div>{{end}}
+        </div>{{end}}
+      </div>
     </div>
   </div>
+  {{range .Data.Engines}}
+<dialog id="key-{{.ID}}" aria-labelledby="key-{{.ID}}-title">
+  <form method="post" action="/sites/{{$s.ID}}/keys">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="search" value="{{.ID}}">
+    <div class="dialog-head"><h2 id="key-{{.ID}}-title">{{.Name}}: confirmă {{$s.Domain}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <ol class="small">
+        <li>Deschide <a href="{{.Console}}" target="_blank" rel="noopener noreferrer">{{.Name}}</a> și adaugă {{if eq .ID "google"}}domeniul la „Domain”{{else}}site-ul{{end}}.{{with .Also}} {{.}}.{{end}}</li>
+        <li>{{if eq .ID "google"}}Copiază textul <code>google-site-verification=…</code>; merg și eticheta HTML sau numele fișierului HTML.{{else if eq .ID "yandex"}}Copiază codul din oricare variantă (DNS, etichetă, fișier).{{else if eq .ID "bing"}}Copiază eticheta <code>&lt;meta&gt;</code>; merg și conținutul BingSiteAuth.xml sau CNAME-ul.{{else}}Alege varianta cu etichetă HTML și copiaz-o.{{end}}</li>
+        <li>Lipește mai jos. Panelul o pune la locul ei și verifică dacă se vede.</li>
+        <li>Întoarce-te la {{.Name}} și apasă pe butonul de verificare.</li>
+      </ol>
+      <label class="field">Cheia de la {{.Name}}<textarea name="key" rows="3" class="mono" required spellcheck="false" autocapitalize="none" placeholder="{{.Example}}"></textarea></label>
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Las-o și după confirmare: motoarele o caută din nou din când în când.</span></p>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#check"/></svg>Adaugă cheia</button></div>
+  </form>
+</dialog>
+  {{end}}
 </section>
 
 {{if eq $s.Kind "php"}}
@@ -648,7 +681,7 @@
       <dt>Utilizator</dt><dd>adresa completă, cu parola căsuței</dd>
       {{with .Webmail}}<dt>Webmail</dt><dd><a href="{{.}}" target="_blank" rel="noopener">{{.}}</a></dd>{{end}}
     </dl>
-    {{if .NoDNS}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><code>{{.Host}}</code> nu duce încă la acest server, deci programele nu se pot conecta. Adaugă înregistrarea DNS din tabelul de mai jos, fără proxy Cloudflare.</div></div>
+    {{if .NoDNS}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><code>{{.Host}}</code> nu duce încă la acest server, deci programele nu se pot conecta. {{if $.Data.OwnDNS}}Panelul adaugă singur înregistrarea; dacă avertismentul rămâne după câteva ore, există probabil deja una cu acest nume, spre alt server: verific-o în <a href="#dns">DNS</a>.{{else}}Dacă DNS-ul domeniului e în contul Cloudflare din Setări, panelul o adaugă singur în cel mult o oră. La alt furnizor, adaug-o acolo din tabelul de mai jos.{{end}}</div></div>
     {{else if not .Cert}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Certificatul SSL nu acoperă încă <code>{{.Host}}</code>, așa că programele vor avertiza la conectare. Panelul îl extinde singur după ce DNS-ul duce aici; poți cere acum unul nou din <a href="#overview">Prezentare</a>.</div></div>{{end}}
   </div>
   {{end}}

@@ -218,6 +218,18 @@ CREATE TABLE IF NOT EXISTS dns_released (
   key TEXT NOT NULL,
   PRIMARY KEY (site_id, key)
 );
+CREATE TABLE IF NOT EXISTS site_keys (
+  id INTEGER PRIMARY KEY,
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  engine TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  value TEXT NOT NULL,
+  made INTEGER NOT NULL DEFAULT 0,
+  checked_at INTEGER NOT NULL DEFAULT 0,
+  problem TEXT NOT NULL DEFAULT '',
+  UNIQUE(site_id, engine, kind, name, value)
+);
 CREATE TABLE IF NOT EXISTS backup_targets (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,

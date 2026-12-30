@@ -147,7 +147,9 @@ type Manager struct {
 	// at the certificate authorities until one is saved in Settings.
 	ACMEEmail string
 	// Resolve looks up a host name's addresses; nil = the system resolver.
-	Resolve    func(ctx context.Context, host string) ([]string, error)
+	Resolve func(ctx context.Context, host string) ([]string, error)
+	// ResolveTXT is the same for TXT records.
+	ResolveTXT func(ctx context.Context, name string) ([]string, error)
 	sslMu      sync.Mutex // one certificate at a time
 	stateMu    sync.Mutex // SettingSSLState, hostChecks
 	hostChecks map[string]hostCheck
