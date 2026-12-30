@@ -36,6 +36,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/validate"
+	"github.com/vadikonline1/shared-hosting/internal/vulnscan"
 	"os/user"
 )
 
@@ -152,6 +153,14 @@ type Manager struct {
 	// CertReport is what root found in the server's files; writing to
 	// CertRequest asks for a new search. Empty = off.
 	CertReport, CertRequest string
+
+	// VulnSources are the vulnerability databases; nil = no scanner.
+	VulnSources *vulnscan.Sources
+	// NotifyUser mails one panel user; PanelURL is the panel's address in
+	// those messages.
+	NotifyUser func(to, subject, body string)
+	PanelURL   string
+	vulnMu     sync.Mutex // one scan at a time
 
 	mu       sync.Mutex // serialises config rendering and port allocation
 	dnsMu    sync.Mutex
@@ -743,6 +752,9 @@ func (m *Manager) Suspend(ctx context.Context, id int64, on bool) error {
 	if !on {
 		if _, err := m.Store.ActiveQuarantine(id); err == nil {
 			return errors.New("site-ul e în carantină pentru e-mailurile trimise: administratorul îl poate elibera din Carantină e-mail")
+		}
+		if _, err := m.Store.ActiveVulnBlock(id); err == nil {
+			return errors.New("site-ul e oprit din cauza unei vulnerabilități critice: rezolv-o, apoi confirmă din pagina Vulnerabilități")
 		}
 	}
 	return m.suspend(ctx, id, on)

@@ -227,6 +227,9 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	s.pythonData(site, data)
 	s.mailData(site, data)
 	s.outmailData(site, data)
+	if b, err := s.Store.ActiveVulnBlock(site.ID); err == nil {
+		data["VulnBlock"] = b
+	}
 	data["MalwareOn"] = s.Sites.MalwareOn()
 	data["MalwareOpen"] = s.Store.OpenMalwareCount(site.ID)
 	s.gitData(r, site, data)

@@ -560,6 +560,7 @@ internal/files         file manager prin os.Root (nu poate ieși din directorul 
 internal/notify        e-mail prin Exim local
 internal/mail          fișierele citite de Exim/Dovecot, DKIM, SHA512-CRYPT
 internal/malware       Linux Malware Detect: cereri, rapoarte, partea root (malware-apply / malware-scan)
+internal/vulnscan      vulnerabilități: ce rulează un site și căutarea în bazele publice
 internal/outmail       limitele de trimitere ale site-urilor (outsites) și coada Exim pentru carantină
 internal/osupdate      actualizările de securitate ale sistemului (jumătatea root și fișierele comune)
 internal/web           handlere HTTP + șabloane
@@ -603,6 +604,29 @@ Panel → Health check → „Certificate SSL” (`internal/sites/certwatch.go`,
 - **Pragul de 30 de zile** se sare la certificatele cu durata sub 90 de zile și la ale Cloudflare, iar la cele de 90 de zile vine cu o zi mai târziu: reînnoirea automată se face la o treime din durată, deci altfel fiecare reînnoire normală ar trimite o alertă. Regula e aceeași pentru celelalte praguri (`level`).
 - Un fișier deja expirat când e găsit sau înlocuit de un certificat mai nou pentru aceleași nume e doar arătat.
 - Clienții văd numai certificatele domeniilor lor; căile din server le vede doar adminul.
+
+## Vulnerabilități
+
+Panel → Vulnerabilități (`internal/vulnscan`, `internal/sites/vulns.go`). În fiecare noapte (implicit la 02:00, ora serverului) panelul citește fișierele fiecărui site, află ce rulează și în ce versiune, apoi întreabă bazele publice. Pentru fiecare componentă arată versiunea curentă și cea mai mică versiune fără probleme cunoscute.
+
+| Ce se caută | De unde se află versiunea | Baza |
+|---|---|---|
+| WordPress, pluginuri, teme | `version.php`, antetele pluginurilor și temelor | wpvulnerability.net |
+| Drupal, Joomla, PrestaShop, OpenCart, phpMyAdmin | fișierul de versiune al fiecăruia | OSV |
+| pachete Composer | `vendor/composer/installed.json`, altfel `composer.lock` | OSV |
+| pachete npm (Node.js, Docker din Git) | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` | OSV |
+| pachete Python | `requirements.txt` (versiuni fixate), apoi `venv` | OSV |
+| pachete Rust | `Cargo.lock` | OSV |
+| PHP, Node.js, Python | versiunea aleasă în panel | endoflife.date (doar sfârșitul suportului) |
+
+- Bazele sunt gratuite și fără cont. Spre ele pleacă doar nume și versiuni de componente, niciodată domeniul.
+- **Oprirea automată.** Site-ul se oprește când problema permite oricui din Internet să-l preia: din rețea, fără cont și fără ca cineva să dea click, cu modificarea site-ului (vectorul CVSS). La platforme, pluginuri și teme e nevoie de gravitate critică sau de atacuri reale. La biblioteci numai atacuri reale contează (lista CISA KEV): multe biblioteci au vulnerabilități „critice” în funcții pe care site-ul nu le folosește.
+- **Remedierea.** Cât e oprit, fișierele se pot modifica (file manager, SFTP, terminal, Git), dar site-ul nu se poate publica: nici proprietarul, nici adminul nu îl pot porni din pagina site-ului. „Am remediat, verifică” scanează din nou și îl pornește numai dacă problema a dispărut. O bază care nu răspunde sau un fișier făcut necitibil nu trec drept remediere. Adminul îl poate porni și fără remediere, cu un motiv scris; riscul acceptat e valabil doar pentru vulnerabilitățile de atunci.
+- Carantina de e-mail și oprirea pentru vulnerabilități pot exista împreună: site-ul pornește după ce se termină amândouă, și numai dacă nu fusese oprit de mână înainte.
+- **Notificări:** adminul primește un mesaj pentru toate site-urile (e-mail, Telegram); fiecare client cu adresă de e-mail primește unul pentru site-ul lui. Se anunță problemele noi de gravitate medie sau mai mare, apoi o dată pe săptămână cât rămân unele ridicate sau critice.
+- O scanare ratată mai mult de 3 ore așteaptă noaptea următoare, ca un site să nu fie oprit la prânz după o repornire a panelului.
+- Fișierele site-urilor se deschid prin `os.Root`, doar cele obișnuite: un link spre afara site-ului sau un pipe nu păcălesc și nu blochează scanarea.
+- **Limite:** se compară versiuni, nu se testează site-ul; codul propriu și imaginile Docker gata făcute nu se verifică, iar o componentă cu antetul modificat apare cu versiunea scrisă acolo. Bibliotecile din interiorul pluginurilor WordPress nu se listează separat.
 
 ## Securitatea panelului
 

@@ -417,6 +417,33 @@ CREATE TABLE IF NOT EXISTS site_health (
   was_up INTEGER NOT NULL DEFAULT 0,    -- visitors could load it once
   result TEXT NOT NULL DEFAULT ''       -- JSON of health.Result
 );
+CREATE TABLE IF NOT EXISTS vuln_scans (
+  site_id INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  report TEXT NOT NULL,                 -- JSON of vulnscan.Report
+  notified TEXT NOT NULL DEFAULT '',    -- vulnerabilities already reported, one per line
+  notified_at INTEGER NOT NULL DEFAULT 0
+);
+-- Sites paused because anyone could take them over.
+CREATE TABLE IF NOT EXISTS vuln_blocks (
+  id INTEGER PRIMARY KEY,
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  was_suspended INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  released_at INTEGER NOT NULL DEFAULT 0,
+  released_by TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS vuln_accepted (
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  component TEXT NOT NULL,              -- vulnscan.Component.Key
+  vuln TEXT NOT NULL,
+  by TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  at INTEGER NOT NULL,
+  PRIMARY KEY (site_id, component, vuln)
+);
 CREATE TABLE IF NOT EXISTS cert_notices (
   key TEXT PRIMARY KEY,
   not_after INTEGER NOT NULL DEFAULT 0,

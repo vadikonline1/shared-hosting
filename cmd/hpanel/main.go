@@ -89,6 +89,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/sysinfo"
 	"github.com/vadikonline1/shared-hosting/internal/term"
 	"github.com/vadikonline1/shared-hosting/internal/uninstall"
+	"github.com/vadikonline1/shared-hosting/internal/vulnscan"
 	"github.com/vadikonline1/shared-hosting/internal/web"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -367,6 +368,12 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		Host:     cfg.Hostname,
 	}
 	m.Notify = hub.Notify
+	m.PanelURL = "https://" + cfg.Hostname
+	m.NotifyUser = func(to, subject, body string) {
+		if err := hub.Mailer.SendTo(to, subject, body); err != nil {
+			log.Printf("notificare e-mail: %v", err)
+		}
+	}
 	m.ACMEEmail = cfg.ACME.Email
 	m.WordPress = &cms.WordPress{URL: cfg.CMS.WordPressURL, CacheDir: filepath.Join(cfg.DataDir, "cms-cache")}
 	if u := os.Getenv("HPANEL_WORDPRESS_URL"); u != "" {
@@ -595,6 +602,9 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	go m.HealthLoop(ctx)
 	m.CertReport, m.CertRequest = filepath.Join(stateDir, "certs.json"), filepath.Join(cfg.DataDir, "run", "cert-scan-request")
 	go m.CertLoop(ctx)
+	src := vulnscan.DefaultSources()
+	m.VulnSources = &src
+	go m.VulnLoop(ctx)
 	if spool := filepath.Join(cfg.DataDir, "run", "services"); dirExists(spool) {
 		m.Services = &services.Controller{
 			Spool: spool, ResultPath: filepath.Join(stateDir, "services.json"),

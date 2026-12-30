@@ -1,0 +1,77 @@
+{{define "sev"}}<span class="badge{{if eq . "critical"}} err{{else if eq . "high"}} warn{{else if eq . "medium"}} info{{end}}">{{vulnSeverity .}}</span>{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head">
+  <div><h1>Vulnerabilități</h1><p>Ce rulează în fiecare site, comparat cu bazele publice de vulnerabilități: ce versiune ai și la care trebuie să ajungi.</p></div>
+  {{if and .Admin $d.On}}<div class="actions">
+    <form method="post" action="/vulns/scan" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button><svg><use href="/static/icons.svg#search"/></svg>Verifică tot acum</button></form>
+  </div>{{end}}
+</div>
+
+<div class="stats stats-3">
+  <div class="stat"><span class="stat-icon{{if $d.Blocked}} red{{end}}"><svg class="i"><use href="/static/icons.svg#ban"/></svg></span><div><div class="stat-label">Site-uri oprite</div><div class="stat-value">{{$d.Blocked}}</div><div class="stat-meta">până la remediere</div></div></div>
+  <div class="stat"><span class="stat-icon{{if $d.Serious}} amber{{end}}"><svg class="i"><use href="/static/icons.svg#alert"/></svg></span><div><div class="stat-label">Grave</div><div class="stat-value">{{$d.Serious}}</div><div class="stat-meta">componente cu risc critic sau ridicat</div></div></div>
+  <div class="stat"><span class="stat-icon"><svg class="i"><use href="/static/icons.svg#info"/></svg></span><div><div class="stat-label">Altele</div><div class="stat-value">{{$d.Other}}</div><div class="stat-meta">risc mediu sau scăzut</div></div></div>
+</div>
+
+{{range $d.Sites}}{{$v := .}}
+<section class="card" id="site-{{.Site.ID}}">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg><a href="/sites/{{.Site.ID}}">{{.Site.Domain}}</a>
+      {{if .Block}}<span class="badge err">oprit până la remediere</span>{{else if .At.IsZero}}<span class="badge">neverificat</span>{{else if not .Checkable}}<span class="badge">nu se poate verifica</span>{{else if .Open}}<span class="badge warn">{{len .Open}} de actualizat</span>{{else if .Report.Errors}}<span class="badge">verificare incompletă</span>{{else}}<span class="badge on">fără probleme cunoscute</span>{{end}}</h2>
+    <p>{{template "kind" .Site}}{{if .At.IsZero}} · prima verificare urmează la noapte{{else if .Checkable}} · verificat {{time .At}} · {{.Report.Components}} componente{{end}}</p></div>
+    {{if and $d.On .Checkable}}<form method="post" action="/sites/{{.Site.ID}}/vulns/scan" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Verifică</button></form>{{end}}</div>
+  {{if .Block}}<div class="stack vuln-block">
+    <div class="alert err"><svg class="i"><use href="/static/icons.svg#ban"/></svg><div><b>Site oprit din {{time .Block.CreatedAt}}:</b> {{.Block.Reason}}. Prin această problemă oricine din Internet poate prelua site-ul și, de acolo, poate ataca serverul. Vizitatorii văd pagina „suspendat temporar”.</div></div>
+    {{if .Takeovers}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Fișierele se pot modifica și cât site-ul e oprit: din <a href="/sites/{{.Site.ID}}/files">File manager</a>, SFTP, Terminal sau prin deploy Git. La WordPress, unde administrarea nu se deschide acum: descarcă versiunea nouă din tabel, șterge folderul vechi al pluginului și încarcă arhiva în locul lui.</span></p>
+    {{else}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#check-circle"/></svg><span>La ultima verificare problema nu mai apare. Confirmă ca site-ul să pornească.</span></p>{{end}}
+    <div class="row">
+      <form method="post" action="/sites/{{.Site.ID}}/vulns/confirm" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button><svg><use href="/static/icons.svg#check"/></svg>Am remediat, verifică</button></form>
+      {{if $.Admin}}<details class="more"><summary class="btn danger-ghost">Pornește fără remediere</summary>
+        <div class="pop"><form method="post" action="/sites/{{.Site.ID}}/vulns/release" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <label class="field">De ce accepți riscul<input name="note" required maxlength="300" placeholder="ex. pluginul are deja corecția aplicată manual"></label>
+          <div class="form-actions"><button class="danger sm">Pornește site-ul</button></div></form></div></details>{{end}}
+    </div>
+  </div>{{end}}
+  {{if .Open}}<div class="table-wrap vuln-table"><table>
+    <thead><tr><th>Componentă</th><th>Versiune curentă</th><th>Actualizează la</th><th>Gravitate</th><th>Vulnerabilități</th>{{if $.Admin}}<th></th>{{end}}</tr></thead>
+    <tbody>{{range .Open}}<tr>
+      <td><b>{{.Title}}</b><div class="cell-sub wrap">{{vulnEco .Eco}}{{if not .App}}{{if ne .Path "."}} · <code class="wrap small">{{.Path}}</code>{{end}}{{end}}</div></td>
+      <td class="nowrap"><code>{{.Version}}</code></td>
+      <td>{{if .Target}}<code>{{.Target}}</code>{{if .NoFix}}<div class="cell-sub">rezolvă parțial</div>{{end}}{{else}}<span class="badge">fără versiune reparată</span>{{end}}{{if .Download}}<div class="cell-sub"><a href="{{.Download}}" rel="noopener noreferrer">descarcă ultima versiune</a></div>{{end}}</td>
+      <td>{{template "sev" .Severity}}{{if (index .Vulns 0).Takeover}}<div class="cell-sub">preluare de la distanță</div>{{end}}</td>
+      <td><details class="trace"><summary>{{len .Vulns}} · {{(index .Vulns 0).ID}}</summary><ul class="vulns">{{range .Vulns}}<li>{{template "sev" .Severity}} {{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.ID}}</a>{{else}}{{.ID}}{{end}}{{if .Score}} <span class="mute small">CVSS {{printf "%.1f" .Score}}</span>{{end}}{{if .Exploited}} <span class="badge err">folosită în atacuri</span>{{end}}<div class="small wrap">{{.Title}}{{if .Fixed}} <span class="mute">Reparată în {{.Fixed}}.</span>{{end}}</div></li>{{end}}</ul></details>
+        <div class="cell-sub wrap">{{vulnAdvice .}}</div></td>
+      {{if $.Admin}}<td class="actions">{{if not (and $v.Block (index .Vulns 0).Takeover)}}<form method="post" action="/sites/{{$v.Site.ID}}/vulns/accept" class="inline" data-confirm="Accepți riscul pentru {{.Title}} {{.Version}}? Vulnerabilitățile de acum nu se mai anunță și nu opresc site-ul. Cele noi, da."><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="component" value="{{.Key}}"><button class="ghost sm">Acceptă riscul</button></form>{{end}}</td>{{end}}
+    </tr>{{end}}</tbody></table></div>{{end}}
+  {{if not .Checkable}}<div class="card-foot"><p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if eq .Site.Kind "static"}}Paginile HTML nu rulează cod pe server, deci nu e nimic de verificat.{{else}}Aplicația din spatele proxy-ului nu e pe acest panel.{{end}}</span></p></div>{{end}}
+  {{if or .Accepted .Report.Errors .Report.Unreadable (and (eq .Site.Kind "docker") (eq .Site.AppSource ""))}}<div class="card-foot stack">
+    {{range .Report.Errors}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#alert"/></svg><span>Verificare incompletă: {{.}}</span></p>{{end}}
+    {{with .Report.Unreadable}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#alert"/></svg><span>Nu s-au putut citi: {{range $i, $p := .}}{{if $i}}, {{end}}<code>{{$p}}</code>{{end}}</span></p>{{end}}
+    {{if and (eq .Site.Kind "docker") (eq .Site.AppSource "")}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Conținutul imaginii Docker nu se verifică, doar fișierele site-ului.</span></p>{{end}}
+    {{range .Accepted}}<div class="row"><span class="small">Risc acceptat de {{.By}}: <b>{{.Title}} {{.Version}}</b>, {{len .IDs}} vulnerabilități{{with .Note}} ({{.}}){{end}}</span>{{if $.Admin}}<form method="post" action="/sites/{{$v.Site.ID}}/vulns/unaccept" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="component" value="{{.Key}}"><button class="ghost sm">Anunță din nou</button></form>{{end}}</div>{{end}}
+  </div>{{end}}
+</section>
+{{else}}<section class="card"><div class="empty-state"><span class="stat-icon"><svg class="i"><use href="/static/icons.svg#globe"/></svg></span><h3>Niciun site</h3><p>Site-urile apar aici după ce sunt create.</p></div></section>{{end}}
+
+<div class="grid{{if .Admin}} grid-side{{end}}">
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Istoric opriri</h2></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Oprit</th><th>Site</th><th>Motiv</th><th>Încheiat</th></tr></thead>
+    <tbody>{{range $d.History}}<tr><td class="mute nowrap">{{time .CreatedAt}}</td><td>{{.Domain}}</td><td class="small wrap">{{.Reason}}</td><td class="small wrap">{{if .ReleasedAt.IsZero}}<span class="badge err">oprit</span>{{else}}{{time .ReleasedAt}}, {{.ReleasedBy}}: {{.Note}}{{end}}</td></tr>
+    {{else}}<tr><td colspan="4" class="empty">Niciun site oprit până acum.</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+{{if .Admin}}<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Verificare automată</h2></div>
+  <form method="post" action="/vulns/settings" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="field">În fiecare noapte<select name="hour">{{range $d.Hours}}<option value="{{.}}" {{if eq . $d.Hour}}selected{{end}}>la ora {{printf "%02d:00" .}}</option>{{end}}<option value="-1" {{if eq $d.Hour -1}}selected{{end}}>oprită</option></select></label>
+    <label class="check"><input type="checkbox" name="pause" value="1" {{if $d.Pause}}checked{{end}}> oprește site-ul când oricine îl poate prelua de la distanță</label>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Administratorul și proprietarii site-ului primesc e-mail la o problemă nouă, apoi o dată pe săptămână cât rămân probleme grave. Spre bazele publice pleacă doar numele și versiunile componentelor, nu domeniul.</span></p>
+    <div class="form-actions"><button class="sm">Salvează</button></div>
+  </form>
+</section>{{end}}
+</div>
+{{end}}

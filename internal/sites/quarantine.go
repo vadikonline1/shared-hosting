@@ -233,7 +233,7 @@ func (m *Manager) QuarantineSite(ctx context.Context, siteID int64, reason, deta
 	if err != nil {
 		return 0, err
 	}
-	id, err := m.Store.AddQuarantine(site.ID, reason, details, site.Suspended)
+	id, err := m.Store.AddQuarantine(site.ID, reason, details, m.stoppedByHand(site))
 	if err != nil {
 		return 0, err
 	}
@@ -321,10 +321,8 @@ func (m *Manager) ReleaseQuarantine(ctx context.Context, qid int64, by, note str
 			n++
 		}
 	}
-	if !q.WasSuspended {
-		if err := m.suspend(ctx, site.ID, false); err != nil {
-			return n, fmt.Errorf("pornire site: %w", err)
-		}
+	if err := m.resume(ctx, site.ID, q.WasSuspended); err != nil {
+		return n, fmt.Errorf("pornire site: %w", err)
 	}
 	return n, nil
 }
