@@ -15,6 +15,7 @@ import (
 
 	"github.com/vadikonline1/shared-hosting/internal/cloudflare"
 	"github.com/vadikonline1/shared-hosting/internal/dnszone"
+	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -143,6 +144,10 @@ func autoKey(typ, name, content string) string {
 	return "auto:" + autoKind(typ, content) + " " + name
 }
 
+// mailHostKey is the record of mail.<domain>, never behind Cloudflare's
+// proxy: that only passes web traffic.
+func mailHostKey(site *store.Site) string { return "auto:addr " + mail.Host(site.Domain) }
+
 // AutoName is a released record's key as people read it.
 func AutoName(key string) string {
 	kind, name, _ := strings.Cut(strings.TrimPrefix(key, "auto:"), " ")
@@ -246,11 +251,11 @@ func (m *Manager) cfAutos(t cfTarget) (map[string]cfRec, error) {
 		recs = append(recs, dnszone.Record{Name: n, Type: addrType(ip), Content: ip.String()})
 	}
 	if t.origin == t.site.Domain && m.Store.MailEnabled(t.site.ID) {
-		mail, err := m.MailRecords(t.site)
+		list, err := m.MailRecords(t.site)
 		if err != nil {
 			return nil, err
 		}
-		for _, r := range mail {
+		for _, r := range list {
 			recs = append(recs, dnszone.Record{Name: r.Name, Type: r.Type, Content: r.Content, Priority: r.Priority})
 		}
 	}
@@ -629,7 +634,7 @@ func (s *cfSync) run(ctx context.Context, all []cloudflare.Record) error {
 		default:
 			want := a
 			want.TTL = dnszone.AutoTTL
-			want.Proxied = s.t.site.CFProxied && isAddr(a.Type)
+			want.Proxied = s.t.site.CFProxied && isAddr(a.Type) && key != mailHostKey(s.t.site)
 			err = s.create(ctx, key, a, want)
 		}
 		if err != nil {
@@ -967,7 +972,7 @@ func (m *Manager) setProxied(ctx context.Context, c DNSProvider, site *store.Sit
 	}
 	for key, l := range links {
 		r := parseCFRec(l.There)
-		if !strings.HasPrefix(key, "auto:addr ") || r.Proxied == on {
+		if !strings.HasPrefix(key, "auto:addr ") || r.Proxied == on || on && key == mailHostKey(site) {
 			continue
 		}
 		r.Proxied, r.TTL = on, dnszone.AutoTTL

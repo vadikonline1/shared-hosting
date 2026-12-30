@@ -270,6 +270,12 @@ func CSRFValid(expected, got string) bool {
 	return expected != "" && subtle.ConstantTimeCompare([]byte(expected), []byte(got)) == 1
 }
 
+// AllowMailInfo limits the mails with mailbox settings: at most 30 per hour
+// from one site, so that nobody's address can be flooded with them.
+func (a *Auth) AllowMailInfo(siteID int64) bool {
+	return a.allowLink(fmt.Sprintf("mailinfo:%d", siteID), 30, time.Hour)
+}
+
 // RequestLink makes a single-use login link token for the user with this
 // e-mail. Unknown addresses return no token and no error, so the answer
 // does not reveal who has an account. At most 3 links per user every 15

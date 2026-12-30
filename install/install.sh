@@ -988,7 +988,10 @@ fi
 systemctl daemon-reload
 systemctl enable --now hpanel-ols-reload.path
 systemctl enable --now hpanel-services.path
-[[ $WITH_MAIL == 1 ]] && systemctl enable --now hpanel-mail-reload.path
+if [[ $WITH_MAIL == 1 ]]; then
+  systemctl enable --now hpanel-mail-reload.path
+  systemctl start hpanel-mail-reload.service || true   # certificates of the mail domains
+fi
 [[ -n $DNS_DIR ]] && systemctl enable --now hpanel-dns-apply.path
 if [[ -n $PGA_SOCK ]]; then
   install -m 0644 "$REPO_DIR"/install/systemd/hpanel-pgadmin.socket "$REPO_DIR"/install/systemd/hpanel-pgadmin.service \

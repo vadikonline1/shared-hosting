@@ -14,6 +14,17 @@ type Mailbox struct {
 	Local   string
 	Hash    string
 	QuotaMB int
+
+	SendOnly bool
+	Forward  string // comma separated addresses that incoming mail goes to
+	KeepCopy bool   // it stays in the mailbox too
+	Cc, Bcc  string // comma separated, get a copy of what the mailbox sends
+}
+
+const mailboxCols = `id, site_id, local, password_hash, quota_mb, send_only, forward, keep_copy, cc, bcc`
+
+func (b *Mailbox) fields() []any {
+	return []any{&b.ID, &b.SiteID, &b.Local, &b.Hash, &b.QuotaMB, &b.SendOnly, &b.Forward, &b.KeepCopy, &b.Cc, &b.Bcc}
 }
 
 type MailAlias struct {
@@ -82,7 +93,8 @@ func (s *Store) CreateMailbox(b *Mailbox) error {
 	if s.nameTaken(b.SiteID, b.Local) {
 		return ErrExists
 	}
-	res, err := s.db.Exec(`INSERT INTO mailboxes(site_id, local, password_hash, quota_mb) VALUES(?,?,?,?)`, b.SiteID, b.Local, b.Hash, b.QuotaMB)
+	res, err := s.db.Exec(`INSERT INTO mailboxes(site_id, local, password_hash, quota_mb, send_only, forward, keep_copy, cc, bcc) VALUES(?,?,?,?,?,?,?,?,?)`,
+		b.SiteID, b.Local, b.Hash, b.QuotaMB, b.SendOnly, b.Forward, b.KeepCopy, b.Cc, b.Bcc)
 	if err != nil {
 		return err
 	}
@@ -92,9 +104,9 @@ func (s *Store) CreateMailbox(b *Mailbox) error {
 
 // Mailboxes lists one site's mailboxes, or all when siteID is 0.
 func (s *Store) Mailboxes(siteID int64) ([]Mailbox, error) {
-	q, args := `SELECT id, site_id, local, password_hash, quota_mb FROM mailboxes ORDER BY site_id, local`, []any{}
+	q, args := `SELECT `+mailboxCols+` FROM mailboxes ORDER BY site_id, local`, []any{}
 	if siteID != 0 {
-		q, args = `SELECT id, site_id, local, password_hash, quota_mb FROM mailboxes WHERE site_id=? ORDER BY local`, []any{siteID}
+		q, args = `SELECT `+mailboxCols+` FROM mailboxes WHERE site_id=? ORDER BY local`, []any{siteID}
 	}
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
@@ -104,7 +116,7 @@ func (s *Store) Mailboxes(siteID int64) ([]Mailbox, error) {
 	var out []Mailbox
 	for rows.Next() {
 		var b Mailbox
-		if err := rows.Scan(&b.ID, &b.SiteID, &b.Local, &b.Hash, &b.QuotaMB); err != nil {
+		if err := rows.Scan(b.fields()...); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -114,8 +126,8 @@ func (s *Store) Mailboxes(siteID int64) ([]Mailbox, error) {
 
 func (s *Store) Mailbox(siteID, id int64) (*Mailbox, error) {
 	var b Mailbox
-	err := s.db.QueryRow(`SELECT id, site_id, local, password_hash, quota_mb FROM mailboxes WHERE id=? AND site_id=?`, id, siteID).
-		Scan(&b.ID, &b.SiteID, &b.Local, &b.Hash, &b.QuotaMB)
+	err := s.db.QueryRow(`SELECT `+mailboxCols+` FROM mailboxes WHERE id=? AND site_id=?`, id, siteID).
+		Scan(b.fields()...)
 	if err != nil {
 		return nil, ErrNotFound
 	}
@@ -123,7 +135,8 @@ func (s *Store) Mailbox(siteID, id int64) (*Mailbox, error) {
 }
 
 func (s *Store) UpdateMailbox(b *Mailbox) error {
-	return affected(s.db.Exec(`UPDATE mailboxes SET password_hash=?, quota_mb=? WHERE id=? AND site_id=?`, b.Hash, b.QuotaMB, b.ID, b.SiteID))
+	return affected(s.db.Exec(`UPDATE mailboxes SET password_hash=?, quota_mb=?, send_only=?, forward=?, keep_copy=?, cc=?, bcc=? WHERE id=? AND site_id=?`,
+		b.Hash, b.QuotaMB, b.SendOnly, b.Forward, b.KeepCopy, b.Cc, b.Bcc, b.ID, b.SiteID))
 }
 
 func (s *Store) DeleteMailbox(siteID, id int64) error {
@@ -162,6 +175,10 @@ func (s *Store) MailAliases(siteID int64) ([]MailAlias, error) {
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) UpdateMailAlias(a *MailAlias) error {
+	return affected(s.db.Exec(`UPDATE mail_aliases SET dest=? WHERE id=? AND site_id=?`, a.Dest, a.ID, a.SiteID))
 }
 
 func (s *Store) DeleteMailAlias(siteID, id int64) error {

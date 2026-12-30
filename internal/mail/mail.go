@@ -8,11 +8,17 @@
 //
 //	domains        one hosted mail domain per line           (Exim)
 //	mailboxes      "user@domain:" per mailbox                 (Exim)
-//	aliases        "user@domain: dest1, dest2"                (Exim)
+//	aliases        "user@domain: dest1, dest2"; also the       (Exim)
+//	               forwarding of mailboxes
+//	sendonly       "user@domain:" per mailbox that only sends (Exim)
+//	copies_cc      "user@domain: a@b, c@d", copies of what    (Exim)
+//	copies_bcc     a mailbox sends, visible or hidden
 //	dkim_domains   "domain: domain" for domains with a key    (Exim)
 //	dkim/<d>.key   DKIM private key                           (Exim)
 //	passwd         Dovecot passwd-file with $6$ hashes        (Dovecot)
 //	tls/           certificate and key for IMAP/SMTP          (both)
+//	tls_names      "mail.domain: domain" when tls/<domain>.pem (both)
+//	               and .key are for clients asking for that name
 package mail
 
 import (
@@ -44,6 +50,11 @@ type Mailbox struct {
 	Address string // user@domain, lower case
 	Hash    string // $6$...
 	QuotaMB int    // 0 = unlimited
+
+	SendOnly bool     // mail to it is refused
+	Forward  []string // incoming mail goes there
+	KeepCopy bool     // and stays in the mailbox too
+	Cc, Bcc  []string // get a copy of everything it sends
 }
 
 type Alias struct {
@@ -119,7 +130,19 @@ func (d *Dir) Write(domains []string, boxes []Mailbox, aliases []Alias) error {
 	if d.dovecot24() {
 		quotaField = "userdb_quota_storage_size=%dM"
 	}
-	var mb, pw bytes.Buffer
+	list := func(b *bytes.Buffer, address string, dest []string) error {
+		if len(dest) == 0 {
+			return nil
+		}
+		for _, t := range dest {
+			if err := ValidAddress(t); err != nil {
+				return err
+			}
+		}
+		b.WriteString(address + ": " + strings.Join(dest, ", ") + "\n")
+		return nil
+	}
+	var mb, pw, al, so, cc, bcc bytes.Buffer
 	for _, b := range boxes {
 		if err := ValidAddress(b.Address); err != nil {
 			return err
@@ -127,7 +150,24 @@ func (d *Dir) Write(domains []string, boxes []Mailbox, aliases []Alias) error {
 		if !strings.HasPrefix(b.Hash, "$6$") || line(b.Hash) != nil {
 			return fmt.Errorf("hash invalid pentru %s", b.Address)
 		}
-		mb.WriteString(b.Address + ":\n")
+		if b.SendOnly {
+			so.WriteString(b.Address + ":\n")
+		} else {
+			mb.WriteString(b.Address + ":\n")
+			if fw := b.Forward; len(fw) > 0 {
+				if b.KeepCopy {
+					// Exim doesn't redirect an address to itself again: it
+					// goes on to the mailbox.
+					fw = append([]string{b.Address}, fw...)
+				}
+				if err := list(&al, b.Address, fw); err != nil {
+					return err
+				}
+			}
+		}
+		if err := errors.Join(list(&cc, b.Address, b.Cc), list(&bcc, b.Address, b.Bcc)); err != nil {
+			return err
+		}
 		// user:password:uid:gid:gecos:home:shell:extra
 		extra := ""
 		if b.QuotaMB > 0 {
@@ -135,26 +175,19 @@ func (d *Dir) Write(domains []string, boxes []Mailbox, aliases []Alias) error {
 		}
 		fmt.Fprintf(&pw, "%s:%s::::::%s\n", b.Address, b.Hash, extra)
 	}
-	var al bytes.Buffer
 	for _, a := range aliases {
 		if err := ValidAddress(a.Address); err != nil {
 			return err
 		}
-		if len(a.Dest) == 0 {
-			continue
+		if err := list(&al, a.Address, a.Dest); err != nil {
+			return err
 		}
-		for _, t := range a.Dest {
-			if err := ValidAddress(t); err != nil {
-				return err
-			}
-		}
-		al.WriteString(a.Address + ": " + strings.Join(a.Dest, ", ") + "\n")
 	}
 	// passwd first: a mailbox must be able to log in before Exim routes to it.
 	for _, f := range []struct {
 		name string
 		b    []byte
-	}{{"passwd", pw.Bytes()}, {"aliases", al.Bytes()}, {"mailboxes", mb.Bytes()}, {"dkim_domains", dk.Bytes()}, {"domains", dom.Bytes()}} {
+	}{{"passwd", pw.Bytes()}, {"copies_cc", cc.Bytes()}, {"copies_bcc", bcc.Bytes()}, {"sendonly", so.Bytes()}, {"aliases", al.Bytes()}, {"mailboxes", mb.Bytes()}, {"dkim_domains", dk.Bytes()}, {"domains", dom.Bytes()}} {
 		if err := writeFile(filepath.Join(d.Path, f.name), f.b); err != nil {
 			return err
 		}

@@ -62,6 +62,8 @@ func (m *Manager) takenBy(names ...string) (string, error) {
 		mine := ols.Hosts(ols.Site{Domain: s.Domain})
 		if s.PanelAlias {
 			mine = append(append(mine, ols.PanelHosts(ols.Site{Domain: s.Domain})...), ols.WebmailHost(s.Domain))
+		} else if m.ownWebmail(s) {
+			mine = append(mine, ols.WebmailHost(s.Domain))
 		}
 		for _, h := range all[s.ID] {
 			mine = append(mine, hostNames(s, all[s.ID], h.Host)...)

@@ -586,6 +586,15 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
+	if err := addColumns(db, "mailboxes", map[string]string{
+		"send_only": "INTEGER NOT NULL DEFAULT 0",
+		"forward":   "TEXT NOT NULL DEFAULT ''",
+		"keep_copy": "INTEGER NOT NULL DEFAULT 1",
+		"cc":        "TEXT NOT NULL DEFAULT ''",
+		"bcc":       "TEXT NOT NULL DEFAULT ''",
+	}); err != nil {
+		return err
+	}
 	if err := addColumns(db, "ip_bans", map[string]string{
 		"fw":      "INTEGER NOT NULL DEFAULT 0",
 		"rule":    "TEXT NOT NULL DEFAULT 'login'",

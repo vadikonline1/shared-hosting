@@ -51,19 +51,12 @@ func (m *Manager) dnsNames(site *store.Site) []string {
 	o := ols.Site{Domain: site.Domain, Wildcard: site.Wildcard}
 	names := ols.Hosts(o)
 	if site.PanelAlias {
-		names = append(names, m.aliasHosts(o)...)
+		names = append(names, ols.PanelHosts(o)...)
+	}
+	if m.ownWebmail(site) {
+		names = append(names, ols.WebmailHost(site.Domain))
 	}
 	return names
-}
-
-// aliasHosts are the service hostnames of a site with panel aliases on:
-// panel., admin. and, with webmail installed, webmail.
-func (m *Manager) aliasHosts(o ols.Site) []string {
-	h := ols.PanelHosts(o)
-	if m.OLS != nil && m.OLS.WebmailOn() {
-		h = append(h, ols.WebmailHost(o.Domain))
-	}
-	return h
 }
 
 // SyncDNS connects a site to Cloudflare: its host names are pointed at this

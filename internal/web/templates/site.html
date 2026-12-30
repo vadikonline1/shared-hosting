@@ -598,15 +598,20 @@
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>E-mailuri trimise de site</h2>
       <p>Limite pentru ce trimite codul site-ului (formulare, PHP <code>mail()</code>, cron, SMTP local). Peste limită sau cu spam, site-ul intră în carantină.</p></div>
-      <a class="btn ghost sm" href="/sites/{{$s.ID}}/maillog"><svg><use href="/static/icons.svg#mail"/></svg>Jurnal e-mail</a></div>
+      <div class="row"><a class="btn ghost sm" href="/sites/{{$s.ID}}/maillog"><svg><use href="/static/icons.svg#mail"/></svg>Jurnal e-mail</a>
+      {{if $.Admin}}<button type="button" class="ghost sm" data-open="out-limits"><svg><use href="/static/icons.svg#pencil"/></svg>Modifică limitele</button>{{end}}</div></div>
     <dl class="kv">
       <dt>Pe oră / pe zi</dt><dd>{{if .Limits.PerHour}}{{.Limits.PerHour}}{{else}}nelimitat{{end}} / {{if .Limits.PerDay}}{{.Limits.PerDay}}{{else}}nelimitat{{end}} destinatari</dd>
       <dt>Într-un mesaj</dt><dd>{{if .Limits.MaxRcpt}}cel mult {{.Limits.MaxRcpt}} destinatari{{else}}nelimitat{{end}}</dd>
       <dt>Tranzacționale</dt><dd>{{if .Senders}}<code class="wrap">{{.Senders}}</code> · {{if .Limits.TransDay}}{{.Limits.TransDay}}/zi{{else}}nelimitat{{end}}{{else}}<span class="mute">nicio adresă permisă</span>{{end}}</dd>
     </dl>
-    {{if $.Admin}}<details class="fold"><summary>Modifică limitele acestui site</summary>
-      <form method="post" action="/sites/{{$s.ID}}/outmail" class="stack">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  </div>
+  {{if $.Admin}}
+<dialog id="out-limits" aria-labelledby="out-limits-title">
+  <form method="post" action="/sites/{{$s.ID}}/outmail">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="out-limits-title">Limite de trimitere pentru {{$s.Domain}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
         <div class="form-grid">
           <label class="field">Pe oră<input name="hour" type="number" min="0" value="{{if ge .Policy.PerHour 0}}{{.Policy.PerHour}}{{end}}" placeholder="implicit {{.Defaults.PerHour}}"></label>
           <label class="field">Pe zi<input name="day" type="number" min="0" value="{{if ge .Policy.PerDay 0}}{{.Policy.PerDay}}{{end}}" placeholder="implicit {{.Defaults.PerDay}}"></label>
@@ -615,10 +620,11 @@
           <label class="field span-all">Expeditori tranzacționali <span class="hint">adrese complete, separate prin virgulă</span><input name="trans" value="{{.Senders}}" placeholder="facturi@{{$s.Domain}}, rezervari@{{$s.Domain}}"></label>
         </div>
         <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Gol = valoarea serverului, 0 = nelimitat. Mesajele de la expeditorii tranzacționali (adresa din <code>From</code>) trec peste limitele obișnuite doar dacă rspamd le consideră curate; spamul nu e scutit niciodată.</span></p>
-        <div class="form-actions"><button class="sm">Salvează</button></div>
-      </form>
-    </details>{{end}}
-  </div>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button></div>
+  </form>
+</dialog>
+  {{end}}
   {{end}}
   {{if not .Data.MailOn}}
   <div class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>E-mail</h2></div><div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Serverul de e-mail nu e instalat pe acest server.</div></div></div>
@@ -631,64 +637,140 @@
     </div>
   </div>
   {{else}}
-  <div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Programe de e-mail: IMAP <code>{{.Data.MailHost}}</code> port 993 (SSL), POP3 port 995 (SSL), SMTP <code>{{.Data.MailHost}}</code> port 587 (STARTTLS) sau 465 (SSL). Utilizator: adresa completă.</div></div>
-  {{with .Data.WebmailURL}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#mail"/></svg><div>Webmail: <a href="{{.}}" target="_blank" rel="noopener">{{.}}</a>. Autentificare cu adresa completă și parola căsuței.</div></div>{{end}}
+  {{with .Data.MailClient}}
   <div class="card">
-    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>Căsuțe</h2></div>
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#smartphone"/></svg>Conectare la căsuțe</h2><p>Pentru Outlook, Thunderbird, Apple Mail sau telefon. Se trimit și pe e-mail, din „Creează căsuță” și „Parolă”.</p></div>
+      {{with .Webmail}}<a class="btn ghost sm" href="{{.}}" target="_blank" rel="noopener"><svg><use href="/static/icons.svg#external"/></svg>Webmail</a>{{end}}</div>
+    <dl class="kv">
+      <dt>Primire IMAP</dt><dd><code>{{.Host}}</code> port 993 (SSL/TLS)</dd>
+      <dt>Primire POP3</dt><dd><code>{{.Host}}</code> port 995 (SSL/TLS)</dd>
+      <dt>Trimitere SMTP</dt><dd><code>{{.Host}}</code> port 465 (SSL/TLS) sau 587 (STARTTLS)</dd>
+      <dt>Utilizator</dt><dd>adresa completă, cu parola căsuței</dd>
+      {{with .Webmail}}<dt>Webmail</dt><dd><a href="{{.}}" target="_blank" rel="noopener">{{.}}</a></dd>{{end}}
+    </dl>
+    {{if .NoDNS}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><code>{{.Host}}</code> nu duce încă la acest server, deci programele nu se pot conecta. Adaugă înregistrarea DNS din tabelul de mai jos, fără proxy Cloudflare.</div></div>
+    {{else if not .Cert}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Certificatul SSL nu acoperă încă <code>{{.Host}}</code>, așa că programele vor avertiza la conectare. Panelul îl extinde singur după ce DNS-ul duce aici; poți cere acum unul nou din <a href="#overview">Prezentare</a>.</div></div>{{end}}
+  </div>
+  {{end}}
+
+  <div class="card">
+    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>Căsuțe</h2><button type="button" class="sm" data-open="new-mbox"><svg><use href="/static/icons.svg#plus"/></svg>Creează căsuță</button></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Adresă</th><th>Spațiu folosit</th><th>Cotă</th><th></th></tr></thead>
       <tbody>
       {{range .Data.Mailboxes}}
-      <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#user"/></svg>{{.Local}}@{{$s.Domain}}</span></td><td>{{size .Usage}}</td><td>{{if .QuotaMB}}{{.QuotaMB}} MB{{else}}<span class="mute">nelimitat</span>{{end}}</td>
+      <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#user"/></svg>{{.Local}}@{{$s.Domain}}{{if .SendOnly}} <span class="tag">doar trimite</span>{{end}}</span>
+          {{with .Forward}}<div class="mute small">Redirecționează la {{addrs .}}{{if not $.Data.X}}{{end}}</div>{{end}}{{if and .Forward (not .KeepCopy)}}<div class="mute small">Nu păstrează copie în căsuță</div>{{end}}
+          {{with .Cc}}<div class="mute small">CC la {{addrs .}}</div>{{end}}{{with .Bcc}}<div class="mute small">BCC la {{addrs .}}</div>{{end}}</td>
+        <td>{{size .Usage}}</td><td>{{if .QuotaMB}}{{.QuotaMB}} MB{{else}}<span class="mute">nelimitat</span>{{end}}</td>
         <td class="actions">
-          <details class="more"><summary class="btn ghost sm"><svg><use href="/static/icons.svg#pencil"/></svg>Modifică</summary>
-            <div class="pop"><form method="post" action="/sites/{{$s.ID}}/mail/mailbox/{{.ID}}/update" class="stack">
-              <input type="hidden" name="csrf" value="{{$.CSRF}}">
-              <label class="field">Parolă nouă<input name="password" type="password" placeholder="gol = neschimbată" autocomplete="new-password"></label>
-              <label class="field">Cotă (MB, 0 = nelimitat)<input name="quota_mb" type="number" min="0" value="{{.QuotaMB}}"></label>
-              <div class="form-actions"><button>Salvează</button></div>
-            </form></div>
-          </details>
-          <form method="post" action="/sites/{{$s.ID}}/mail/mailbox/{{.ID}}/delete" class="inline" data-confirm="Ștergi căsuța și toate mesajele ei?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></button></form>
+          <button type="button" class="ghost sm" data-open="mbox-{{.ID}}"><svg><use href="/static/icons.svg#pencil"/></svg>Modifică</button>
+          <button type="button" class="ghost sm" data-open="mpass-{{.ID}}"><svg><use href="/static/icons.svg#key"/></svg>Parolă</button>
+          <form method="post" action="/sites/{{$s.ID}}/mail/mailbox/{{.ID}}/delete" class="inline" data-confirm="Ștergi căsuța {{.Local}}@{{$s.Domain}} și toate mesajele ei?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge {{.Local}}@{{$s.Domain}}"><svg><use href="/static/icons.svg#trash"/></svg></button></form>
         </td></tr>
       {{else}}<tr><td colspan="4" class="empty">Nicio căsuță.</td></tr>{{end}}
       </tbody>
     </table></div>
-    <div class="card-foot">
-      <form method="post" action="/sites/{{$s.ID}}/mail/mailbox" class="row">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <div class="input-group"><input name="local" placeholder="nume" required aria-label="Nume căsuță" size="14"><span>@{{$s.Domain}}</span></div>
-        <input name="password" type="password" placeholder="parolă (min. 10)" autocomplete="new-password" required aria-label="Parolă">
-        <input name="quota_mb" type="number" min="0" placeholder="cotă MB" aria-label="Cotă MB (0 = nelimitat)" size="8">
-        <button><svg><use href="/static/icons.svg#plus"/></svg>Creează căsuță</button>
-      </form>
-    </div>
   </div>
+<dialog id="new-mbox" aria-labelledby="new-mbox-title">
+  <form method="post" action="/sites/{{$s.ID}}/mail/mailbox">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="new-mbox-title">Căsuță nouă</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <div class="field"><label for="mb-local">Adresă</label>
+        <div class="input-group"><input id="mb-local" name="local" placeholder="nume" required autocomplete="off" autocapitalize="none" spellcheck="false"><span>@{{$s.Domain}}</span></div></div>
+      <div class="field"><label for="mb-pass">Parolă</label>
+        <div class="input-group"><input id="mb-pass" name="password" class="mono" value="{{genpass}}" minlength="10" required autocomplete="off" autocapitalize="none" spellcheck="false" data-genpass>
+          <button type="button" class="ghost" data-newpass="mb-pass" title="Generează alta"><svg><use href="/static/icons.svg#refresh"/></svg><span class="sr-only">Generează altă parolă</span></button>
+          <button type="button" class="ghost" data-copyfrom="mb-pass" title="Copiază"><svg><use href="/static/icons.svg#copy"/></svg><span class="sr-only">Copiază parola</span></button></div>
+        <span class="hint">Generată automat; poți scrie alta, de cel puțin 10 caractere. După ce închizi fereastra nu mai poate fi văzută.</span></div>
+      <label class="field">Trimite datele de conectare la <span class="hint">opțional</span><input name="send_to" type="email" placeholder="persoana@gmail.com" autocomplete="off"{{if not $.Data.MailSend}} disabled{{end}}>
+        <span class="hint">{{if $.Data.MailSend}}Pleacă un e-mail cu utilizatorul, parola și setările pentru programele de e-mail. Alege o adresă pe care persoana o citește deja.{{else}}Trimiterea de e-mail nu e configurată pe server.{{end}}</span></label>
+      {{template "mboxopts" .Data.NewMailbox}}
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#plus"/></svg>Creează căsuța</button></div>
+  </form>
+</dialog>
+{{range .Data.Mailboxes}}
+<dialog id="mbox-{{.ID}}" aria-labelledby="mbox-{{.ID}}-title">
+  <form method="post" action="/sites/{{$s.ID}}/mail/mailbox/{{.ID}}/update">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="mbox-{{.ID}}-title">{{.Local}}@{{$s.Domain}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      {{template "mboxopts" .}}
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button></div>
+  </form>
+</dialog>
+<dialog id="mpass-{{.ID}}" aria-labelledby="mpass-{{.ID}}-title">
+  <form method="post" action="/sites/{{$s.ID}}/mail/mailbox/{{.ID}}/password">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="mpass-{{.ID}}-title">Parolă și date de conectare</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <p class="mute">Căsuța <b>{{.Local}}@{{$s.Domain}}</b></p>
+      <div class="stack" role="radiogroup" aria-label="Ce faci">
+        <label class="check"><input type="radio" name="kind" value="password" checked> Parolă nouă; cea veche nu mai merge</label>
+        <label class="check"><input type="radio" name="kind" value="info"> Trimite doar instrucțiunile de conectare, fără parolă</label>
+      </div>
+      <div data-kinds="password">
+      <div class="field"><label for="mp-{{.ID}}">Parolă</label>
+        <div class="input-group"><input id="mp-{{.ID}}" name="password" class="mono" value="{{genpass}}" minlength="10" required autocomplete="off" autocapitalize="none" spellcheck="false" data-genpass>
+          <button type="button" class="ghost" data-newpass="mp-{{.ID}}" title="Generează alta"><svg><use href="/static/icons.svg#refresh"/></svg><span class="sr-only">Generează altă parolă</span></button>
+          <button type="button" class="ghost" data-copyfrom="mp-{{.ID}}" title="Copiază"><svg><use href="/static/icons.svg#copy"/></svg><span class="sr-only">Copiază parola</span></button></div>
+        <span class="hint">Generată automat; poți scrie alta, de cel puțin 10 caractere. După ce închizi fereastra nu mai poate fi văzută.</span></div>
+      </div>
+      <label class="field">Trimite datele de conectare la<input name="send_to" type="email" placeholder="persoana@gmail.com" autocomplete="off"{{if not $.Data.MailSend}} disabled{{end}}>
+        <span class="hint">{{if $.Data.MailSend}}Pleacă un e-mail cu utilizatorul, parola (dacă e nouă) și setările pentru programele de e-mail. Alege o adresă pe care persoana o citește deja.{{else}}Trimiterea de e-mail nu e configurată pe server.{{end}}</span></label>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#check"/></svg>Aplică</button></div>
+  </form>
+</dialog>
+{{end}}
 
   <div class="card">
-    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#link"/></svg>Aliasuri și redirecționări</h2></div>
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#link"/></svg>Aliasuri</h2><p>Adrese fără căsuță: mesajele merg direct la alte adrese.</p></div><button type="button" class="sm" data-open="new-alias"><svg><use href="/static/icons.svg#plus"/></svg>Creează alias</button></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Adresă</th><th>Trimite la</th><th></th></tr></thead>
       <tbody>
       {{range .Data.Aliases}}
-      <tr><td><code>{{.Local}}@{{$s.Domain}}</code></td><td>{{.Dest}}</td>
-        <td class="actions"><form method="post" action="/sites/{{$s.ID}}/mail/alias/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></button></form></td></tr>
+      <tr><td><code>{{.Local}}@{{$s.Domain}}</code></td><td>{{addrs .Dest}}</td>
+        <td class="actions"><button type="button" class="ghost sm" data-open="alias-{{.ID}}"><svg><use href="/static/icons.svg#pencil"/></svg>Modifică</button>
+          <form method="post" action="/sites/{{$s.ID}}/mail/alias/{{.ID}}/delete" class="inline" data-confirm="Ștergi aliasul {{.Local}}@{{$s.Domain}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge {{.Local}}@{{$s.Domain}}"><svg><use href="/static/icons.svg#trash"/></svg></button></form></td></tr>
       {{else}}<tr><td colspan="3" class="empty">Niciun alias.</td></tr>{{end}}
       </tbody>
     </table></div>
-    <div class="card-foot">
-      <form method="post" action="/sites/{{$s.ID}}/mail/alias" class="row">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <div class="input-group"><input name="local" placeholder="info" required aria-label="Nume alias" size="12"><span>@{{$s.Domain}}</span></div>
-        <input name="dest" placeholder="destinații, separate prin virgulă" required aria-label="Destinații" size="34">
-        <button><svg><use href="/static/icons.svg#plus"/></svg>Creează alias</button>
-      </form>
-    </div>
   </div>
+<dialog id="new-alias" aria-labelledby="new-alias-title">
+  <form method="post" action="/sites/{{$s.ID}}/mail/alias">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="new-alias-title">Alias nou</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <div class="field"><label for="al-local">Adresă</label>
+        <div class="input-group"><input id="al-local" name="local" placeholder="info" required autocomplete="off" autocapitalize="none" spellcheck="false"><span>@{{$s.Domain}}</span></div></div>
+      <label class="field">Trimite la<textarea name="dest" rows="3" placeholder="ana@{{$s.Domain}}, cineva@gmail.com" required spellcheck="false" autocapitalize="none"></textarea>
+        <span class="hint">Între 1 și 20 de adrese, separate prin virgulă sau pe rânduri separate.</span></label>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#plus"/></svg>Creează aliasul</button></div>
+  </form>
+</dialog>
+{{range .Data.Aliases}}
+<dialog id="alias-{{.ID}}" aria-labelledby="alias-{{.ID}}-title">
+  <form method="post" action="/sites/{{$s.ID}}/mail/alias/{{.ID}}/update">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="alias-{{.ID}}-title">{{.Local}}@{{$s.Domain}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <label class="field">Trimite la<textarea name="dest" rows="3" placeholder="ana@{{$s.Domain}}, cineva@gmail.com" required spellcheck="false" autocapitalize="none">{{addrs .Dest}}</textarea>
+        <span class="hint">Între 1 și 20 de adrese, separate prin virgulă sau pe rânduri separate.</span></label>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button></div>
+  </form>
+</dialog>
+{{end}}
 
   <div class="card">
-    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>DNS pentru e-mail</h2><p>MX, SPF, DKIM și DMARC.</p></div>
-      {{if and $s.CFZone $.Admin}}<form method="post" action="/sites/{{$s.ID}}/mail/dns"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#upload"/></svg>Publică în Cloudflare</button></form>{{end}}</div>
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>DNS pentru e-mail</h2><p>Adresa serverului de e-mail, MX, SPF, DKIM și DMARC.</p></div>
+      <div class="row"><button type="button" class="ghost sm" data-open="spf-edit"><svg><use href="/static/icons.svg#pencil"/></svg>Servicii externe (SPF)</button>
+      {{if and $s.CFZone $.Admin}}<form method="post" action="/sites/{{$s.ID}}/mail/dns" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#upload"/></svg>Publică în Cloudflare</button></form>{{end}}</div></div>
     {{if .Data.MailRecordsErr}}<p class="error">{{.Data.MailRecordsErr}}</p>{{end}}
     <div class="table-wrap"><table>
       <thead><tr><th>Tip</th><th>Nume</th><th>Valoare</th></tr></thead>
@@ -696,17 +778,9 @@
       {{range .Data.MailRecords}}<tr><td><span class="tag">{{.Type}}</span></td><td><code>{{.Name}}</code></td><td><code class="wrap">{{if .Priority}}{{.Priority}} {{end}}{{.Content}}</code></td></tr>{{end}}
       </tbody>
     </table></div>
-    <form method="post" action="/sites/{{$s.ID}}/mail/spf" class="stack spf">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <p class="section-title">Alte servicii care trimit e-mail în numele {{$s.Domain}} (SPF)</p>
-      <p class="mute small">Bifează doar serviciile pe care le folosești. Fiecare include adaugă interogări DNS, iar SPF permite cel mult {{.Data.SPFMax}}; acum sunt aproximativ {{.Data.SPFLookups}}. Peste limită, serverele de e-mail consideră SPF-ul greșit și mesajele ajung în spam.</p>
-      <div class="row wrap">{{range .Data.SPFChoices}}<label class="check"><input type="checkbox" name="prov" value="{{.Include}}"{{if .On}} checked{{end}}> {{.Name}} <code>include:{{.Include}}</code></label>{{end}}</div>
-      <label>Alte include-uri (opțional, separate prin spațiu)<input name="custom" value="{{.Data.SPFCustom}}" placeholder="mailgun.org" size="40"></label>
-      <div><button class="sm"><svg><use href="/static/icons.svg#check"/></svg>Salvează SPF</button></div>
-    </form>
     <details class="fold spf-help"><summary>De ce ajung e-mailurile în spam și ce verifică serverele</summary>
       <ul class="small">
-        <li><b>SPF</b> spune ce servere au voie să trimită pentru domeniu. Panelul include serverul acesta (mx, a, IP); adaugă mai sus serviciile externe (Google, Microsoft, Mailchimp, SendGrid) doar dacă le folosești.</li>
+        <li><b>SPF</b> spune ce servere au voie să trimită pentru domeniu. Panelul include serverul acesta (mx, a, IP); adaugă serviciile externe din butonul de mai sus (Google, Microsoft, Mailchimp, SendGrid) doar dacă le folosești.</li>
         <li><b>DKIM</b> semnează fiecare mesaj; cheia publică e înregistrarea <code>…._domainkey</code> de mai sus. Fără ea, Gmail și Outlook marchează des mesajele ca spam.</li>
         <li><b>DMARC</b> spune ce să facă destinatarul când SPF și DKIM nu se potrivesc (aici <code>p=quarantine</code>: spam). Rapoartele se pot primi adăugând <code>rua=mailto:…</code>.</li>
         <li><b>PTR (reverse DNS)</b> se setează la furnizorul serverului (VPS), nu în DNS-ul domeniului: IP-ul trebuie să indice <code>{{.Data.MailHost}}</code>, iar <code>{{.Data.MailHost}}</code> să indice același IP.</li>
@@ -719,6 +793,18 @@
       {{if .Admin}}<form method="post" action="/sites/{{$s.ID}}/mail/disable" data-confirm="Dezactivezi e-mailul pentru {{$s.Domain}}?"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost sm">Dezactivează e-mail</button></form>{{end}}
     </div>
   </div>
+<dialog id="spf-edit" aria-labelledby="spf-edit-title">
+  <form method="post" action="/sites/{{$s.ID}}/mail/spf">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="spf-edit-title">Servicii care trimit în numele {{$s.Domain}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <p class="mute small">Bifează doar serviciile pe care le folosești (SPF). Fiecare adaugă interogări DNS, iar SPF permite cel mult {{.Data.SPFMax}}; acum sunt aproximativ {{.Data.SPFLookups}}. Peste limită, serverele de e-mail consideră SPF-ul greșit și mesajele ajung în spam.</p>
+      <div class="stack">{{range .Data.SPFChoices}}<label class="check"><input type="checkbox" name="prov" value="{{.Include}}"{{if .On}} checked{{end}}> <span>{{.Name}} <code>include:{{.Include}}</code></span></label>{{end}}</div>
+      <label class="field">Alte include-uri <span class="hint">opțional, separate prin spațiu</span><input name="custom" value="{{.Data.SPFCustom}}" placeholder="mailgun.org"></label>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#check"/></svg>Salvează SPF</button></div>
+  </form>
+</dialog>
   {{end}}
 </section>
 
@@ -735,4 +821,19 @@
   </div>
 </section>
 {{end}}
+{{end}}
+
+{{define "mboxopts"}}
+      <div class="stack" role="radiogroup" aria-label="Tipul căsuței">
+        <label class="check"><input type="radio" name="kind" value="full"{{if not .SendOnly}} checked{{end}}> Trimite și primește</label>
+        <label class="check"><input type="radio" name="kind" value="sendonly"{{if .SendOnly}} checked{{end}}> Doar trimite; mesajele către ea sunt refuzate</label>
+      </div>
+      <label class="field">Cotă în MB <span class="hint">0 = nelimitat</span><input name="quota_mb" type="number" min="0" value="{{.QuotaMB}}"></label>
+      <div class="stack" data-kinds="full">
+        <label class="field">Redirecționează mesajele primite la <span class="hint">opțional</span><input name="forward" value="{{addrs .Forward}}" placeholder="cineva@gmail.com, altcineva@exemplu.ro" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label class="check"><input type="checkbox" name="drop" value="1"{{if not .KeepCopy}} checked{{end}}> Nu păstra copie în căsuță când redirecționează</label>
+      </div>
+      <label class="field">CC automat la mesajele trimise <span class="hint">opțional, destinatarii văd adresele</span><input name="cc" value="{{addrs .Cc}}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label class="field">BCC automat la mesajele trimise <span class="hint">opțional, copie ascunsă</span><input name="bcc" value="{{addrs .Bcc}}" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <span class="hint">Cel mult 10 adrese în fiecare listă, separate prin virgulă.</span></label>
 {{end}}

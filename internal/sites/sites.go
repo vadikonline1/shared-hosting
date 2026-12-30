@@ -147,11 +147,12 @@ type Manager struct {
 	// at the certificate authorities until one is saved in Settings.
 	ACMEEmail string
 	// Resolve looks up a host name's addresses; nil = the system resolver.
-	Resolve func(ctx context.Context, host string) ([]string, error)
-	sslMu   sync.Mutex // one certificate at a time
-	stateMu sync.Mutex // SettingSSLState
-	kickNew sync.Once
-	kicks   chan struct{} // wakes SSLLoop
+	Resolve    func(ctx context.Context, host string) ([]string, error)
+	sslMu      sync.Mutex // one certificate at a time
+	stateMu    sync.Mutex // SettingSSLState, hostChecks
+	hostChecks map[string]hostCheck
+	kickNew    sync.Once
+	kicks      chan struct{} // wakes SSLLoop
 
 	// Health loads the sites' pages (nil = the real checks).
 	Health   *health.Prober
@@ -196,7 +197,7 @@ func (m *Manager) upstream(s *store.Site) string {
 }
 
 func (m *Manager) toOLS(s store.Site) ols.Site {
-	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard,
+	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, Webmail: m.ownWebmail(&s), SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard,
 		Suspended: s.Stopped(), Restart: s.RestartGen + s.DomainGen, User: m.siteUser(&s), Secrets: !s.SecretsManual,
 		BotRules: bots.Rules(m.BotSet(&s)), DocRoot: s.DocRoot(), DenyPaths: m.denyPaths(&s, s.DocRoot())}
 	if !o.SSL {
