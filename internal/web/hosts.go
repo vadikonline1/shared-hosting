@@ -16,6 +16,13 @@ import (
 func (s *Server) hostsData(site *store.Site, data map[string]any) {
 	data["Hosts"] = s.Sites.Hosts(site)
 	data["Parents"] = s.Sites.Parents(site)
+	empty, ids := s.Sites.EmptyHosts(site), map[int64]bool{}
+	for _, h := range empty {
+		ids[h.ID] = true
+	}
+	data["EmptyHosts"], data["CanEmpty"] = empty, ids
+	dbs, _ := s.Store.Databases(site.ID)
+	data["DBHosts"] = s.Sites.DatabaseHosts(site, dbs)
 }
 
 // sitesTableData adds what the site list shows under each site.
