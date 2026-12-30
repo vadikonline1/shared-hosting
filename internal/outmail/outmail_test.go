@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRender(t *testing.T) {
@@ -102,9 +103,22 @@ func TestQueue(t *testing.T) {
 		t.Fatalf("%v %q %q", err, hdr, body)
 	}
 	calls = nil
-	if err := q.Remove(context.Background(), h.ID); err != nil || calls[0] != "-Mrm "+h.ID {
-		t.Fatal(err, calls)
+	if err := q.Remove(context.Background(), h.ID); err == nil {
+		t.Fatal("removed without root")
 	}
+	asked := ""
+	q.Ask = func(action string, ids []string) error { asked = action + " " + strings.Join(ids, " "); return nil }
+	q.Wait = time.Millisecond
+	// Still held: an error, never a silent "done".
+	if err := q.Remove(context.Background(), h.ID); err == nil || asked != "remove "+h.ID {
+		t.Fatal(err, asked)
+	}
+	run := q.Run
+	q.Run = func(context.Context, ...string) ([]byte, error) { return nil, nil }
+	if err := q.Deliver(context.Background(), h.ID, h.ID); err != nil || asked != "deliver "+h.ID+" "+h.ID {
+		t.Fatal(err, asked)
+	}
+	q.Run = run
 	if err := q.Remove(context.Background(), "-bh 1.2.3.4"); err == nil {
 		t.Fatal("bad id accepted")
 	}

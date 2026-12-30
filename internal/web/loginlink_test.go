@@ -2,6 +2,8 @@ package web
 
 import (
 	"bufio"
+	"io"
+	"mime/quotedprintable"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -44,7 +46,10 @@ func fakeSMTP(t *testing.T) (string, chan string) {
 					if inData {
 						if line == ".\r\n" {
 							inData = false
-							out <- data.String()
+							// As a mail program shows it.
+							head, body, _ := strings.Cut(data.String(), "\r\n\r\n")
+							text, _ := io.ReadAll(quotedprintable.NewReader(strings.NewReader(body)))
+							out <- head + "\r\n\r\n" + string(text)
 							w("250 ok")
 							continue
 						}

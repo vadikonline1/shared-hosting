@@ -209,6 +209,7 @@ remove_all() {
     mariadb -e "DROP DATABASE IF EXISTS hpwebmail; DROP USER IF EXISTS 'hpwebmail'@'localhost'; DROP USER IF EXISTS 'hpanel'@'localhost'" || warn "contul panelului din MariaDB a rămas"
   else
     systemctl disable --now mariadb 2>/dev/null
+    rm -f /etc/my.cnf.d/hpanel.cnf
     remove_pkgs MariaDB 'mariadb-*' mariadb 'mysql-common' 'galera*' && { wipe /var/lib/mysql /var/lib/mysql-files /var/lib/mysql-keyring /var/log/mysql /var/log/mariadb
     had "pkg mysql-common" || wipe /etc/mysql
     drop_user mysql; drop_user _galera; }
@@ -278,7 +279,7 @@ remove_all() {
   else
     # The rules and the bridge that the daemon leaves behind when it stops.
     for u in iptables ip6tables; do
-      if command -v $u-save >/dev/null && $u-save 2>/dev/null | grep -q DOCKER; then $u-save | grep -vE 'DOCKER|docker0' | $u-restore; fi
+      if command -v $u-save >/dev/null && [[ "$($u-save 2>/dev/null)" == *DOCKER* ]]; then $u-save | grep -vE 'DOCKER|docker0' | $u-restore; fi
     done
     ip link delete docker0 2>/dev/null
     remove_pkgs Docker docker-ce docker-ce-cli docker-ce-rootless-extras containerd.io docker-compose-plugin docker-buildx-plugin docker-model-plugin \
@@ -317,7 +318,7 @@ remove_all() {
   if [[ $FAMILY == debian ]]; then
     # Only the libraries that nothing needs since a moment ago; common tools and
     # what was here before stay, with what they need: marked as wanted meanwhile.
-    local u lone keep=()
+    local u lone others keep=()
     while read -r u; do
       if [[ $u =~ ^(locales|apparmor|logrotate|lsof|rsync|iptables|cron|sysstat|less|nano|vim.*)$ || $u =~ $CRITICAL ]] || had "pkg $u" || grep -qxF "$u" <<<"$before"; then keep+=("$u"); fi
     done < <(unneeded)
@@ -325,7 +326,7 @@ remove_all() {
     mapfile -t lone < <(unneeded)
     if [[ ${#lone[@]} -gt 0 ]]; then
       echo "biblioteci rămase fără folos: ${#lone[@]}"
-      if apt-get -s remove "${lone[@]}" | awk '$1 == "Purg" || $1 == "Remv" {print $2}' | sort -u | comm -13 <(printf '%s\n' "${lone[@]}" | sort -u) - | grep -q .; then
+      if ! others="$(apt-get -s remove "${lone[@]}" | awk '$1 == "Purg" || $1 == "Remv" {print $2}' | sort -u | comm -13 <(printf '%s\n' "${lone[@]}" | sort -u) -)" || [[ -n "$others" ]]; then
         warn "bibliotecile rămân: de ele depind alte programe"
       else
         apt-get remove -y -q "${lone[@]}" >/dev/null || warn "unele biblioteci au rămas"
@@ -343,6 +344,8 @@ remove_all() {
     semanage fcontext -d '/var/lib/hpanel-mail/tls(/.*)?' 2>/dev/null
     semanage fcontext -d '/var/vmail(/.*)?' 2>/dev/null
   fi
+  loginctl disable-linger hpapps 2>/dev/null
+  systemctl stop "user@$(id -u hpapps 2>/dev/null).service" 2>/dev/null
   for u in hpwebmail hppma hppgadmin hppython hprust hpapps vmail hpanel hpmail hpsites; do drop_user "$u"; done
   sed -i '/^hpapps:/d' /etc/subuid /etc/subgid 2>/dev/null
   wipe /opt/hpanel "$ETC" /var/lib/hpanel /var/lib/hpanel-state /var/lib/hpanel-mail /var/lib/hpapps /var/lib/hpwebmail /var/lib/hppma \
@@ -360,7 +363,7 @@ remove_all() {
   local left=()
   for u in /opt/hpanel /etc/hpanel /var/lib/hpanel* /var/lib/hpapps /srv/hpanel /srv/hpanel-php /var/cache/hpanel-pages /home/hpsites /etc/systemd/system/hpanel*; do [[ -e $u ]] && left+=("$u"); done
   mapfile -t -O "${#left[@]}" left < <(getent passwd | awk -F: '$1 ~ /^(hpanel|hpsites|hpapps|hpwebmail|hppma|hppgadmin|hppython|hprust|hp_.*)$/ {print "utilizatorul " $1}')
-  nft list tables 2>/dev/null | grep -q hpanel && left+=("tabel nftables hpanel")
+  [[ "$(nft list tables 2>/dev/null)" == *hpanel* ]] && left+=("tabel nftables hpanel")
   if [[ ${#left[@]} -gt 0 ]]; then printf 'a rămas: %s\n' "${left[@]}"; warn "ștergerea nu e completă"; fi
   [[ $KEEP == 1 ]] && echo "Backupurile locale și parolele lor: /var/backups/hpanel (PAROLE.txt)"
   rm -f /run/hpanel-apt.conf /run/hpanel-update.lock /run/hpanel-uninstall.sh

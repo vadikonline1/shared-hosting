@@ -22,7 +22,8 @@ import (
 // watched. Reading their state needs no privileges.
 var DefaultServices = []string{
 	"lsws", "mariadb", "postgresql", "named", "exim4", "exim", "dovecot", "rspamd", "redis-server", "redis", "valkey",
-	"hpapps-docker", "hpanel-cron", "hpanel-python", "hpanel-ols-reload.path", "hpanel-firewall-apply.path", "hpanel-shield", "hpanel-os-update.timer",
+	"hpapps-docker", "hpanel-cron", "hpanel-python", "hpanel-ols-reload.path", "hpanel-firewall-apply.path",
+	"hpanel-siteusers.path", "hpanel-services.path", "hpanel-mail-reload.path", "hpanel-dns-apply.path", "hpanel-malware.path", "hpanel-shield", "hpanel-os-update.timer",
 	"clamav-daemon", "clamd@scan",
 }
 
@@ -43,9 +44,15 @@ type Monitor struct {
 	// SummaryHour sends a daily summary at this local hour; <0 = off.
 	SummaryHour int
 	// DailyOn, when set, is asked before each daily summary (Settings).
-	DailyOn  func() bool
-	Interval time.Duration
-	Now      func() time.Time
+	DailyOn func() bool
+	// Sites is the part of the summary about the sites (nil or "" = none).
+	Sites func(now time.Time) string
+	// DailySeen/DailyMark keep the day of the last summary, so that a restart
+	// in that hour (an update) does not send it again.
+	DailySeen func() string
+	DailyMark func(string)
+	Interval  time.Duration
+	Now       func() time.Time
 
 	down      map[string]int // consecutive checks a service was not active
 	alerted   map[string]bool
@@ -202,10 +209,13 @@ func (m *Monitor) daily(info sysinfo.Info, ctx context.Context) {
 	}
 	now := m.now()
 	day := now.Format("2006-01-02")
-	if now.Hour() != m.SummaryHour || m.lastDaily == day {
+	if now.Hour() != m.SummaryHour || m.lastDaily == day || (m.DailySeen != nil && m.DailySeen() == day) {
 		return
 	}
 	m.lastDaily = day
+	if m.DailyMark != nil {
+		m.DailyMark(day)
+	}
 	var b strings.Builder
 	if info.CPUs > 0 {
 		fmt.Fprintf(&b, "Uptime: %s\nLoad: %.2f (%d CPU)\n", info.Uptime.Round(time.Minute), info.Load1, info.CPUs)
@@ -229,6 +239,11 @@ func (m *Monitor) daily(info sysinfo.Info, ctx context.Context) {
 			fmt.Fprintf(&b, "Servicii: toate %d active\n", len(states))
 		} else {
 			fmt.Fprintf(&b, "Servicii oprite: %s\n", strings.Join(bad, ", "))
+		}
+	}
+	if m.Sites != nil {
+		if t := m.Sites(now); t != "" {
+			b.WriteString("\n" + t)
 		}
 	}
 	m.Notify("📊 Raport zilnic", b.String())

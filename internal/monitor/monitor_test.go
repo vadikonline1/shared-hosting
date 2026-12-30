@@ -13,7 +13,7 @@ func TestMonitor(t *testing.T) {
 	var got []string
 	info := sysinfo.Info{CPUs: 2, Load1: 0.5, MemTotal: 100, MemUsed: 50, DiskTotal: 100, DiskUsed: 50, DiskPath: "/"}
 	svc := map[string]string{"lsws": "active", "mariadb": "active"}
-	seen := ""
+	seen, daily := "", ""
 	upd := map[string]string{}
 	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.Local)
 	m := &Monitor{
@@ -22,6 +22,8 @@ func TestMonitor(t *testing.T) {
 		Update:   func() map[string]string { return upd },
 		Notify:   func(s, b string) { got = append(got, s+": "+b) },
 		Seen:     func() string { return seen }, MarkSeen: func(s string) { seen = s },
+		Sites:     func(time.Time) string { return "Site-uri: 3" },
+		DailySeen: func() string { return daily }, DailyMark: func(d string) { daily = d },
 		SummaryHour: 9, Now: func() time.Time { return now },
 	}
 	ctx := context.Background()
@@ -88,6 +90,16 @@ func TestMonitor(t *testing.T) {
 	m.Check(ctx)
 	if c := strings.Count(strings.Join(got, "|"), "Raport zilnic"); c != 1 {
 		t.Fatalf("daily summaries: %d", c)
+	}
+	if !strings.Contains(got[len(got)-1], "Site-uri: 3") {
+		t.Fatalf("no sites part: %v", got[len(got)-1])
+	}
+	// Restarted in the same hour (an update): not sent again.
+	again := *m
+	again.lastDaily = ""
+	again.Check(ctx)
+	if c := strings.Count(strings.Join(got, "|"), "Raport zilnic"); c != 1 {
+		t.Fatalf("daily summaries after a restart: %d", c)
 	}
 }
 

@@ -1,7 +1,7 @@
 [Unit]
 Description=Graceful OpenLiteSpeed restart requested by hpanel
-StartLimitIntervalSec=60
-StartLimitBurst=20
+# No limit: at one, systemd stops watching the file for good.
+StartLimitIntervalSec=0
 
 # A restart takes about 3 seconds, and systemd does not see a request made
 # meanwhile: check the file's time again before ending.

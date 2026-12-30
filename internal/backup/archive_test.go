@@ -50,7 +50,7 @@ func TestArchive(t *testing.T) {
 	out := filepath.Join(site, "backup")
 	for i, ts := range []string{"20261201-030000", "20261202-030000", "20261203-030000"} {
 		tm, _ := time.ParseInLocation("20060102-150405", ts, time.Local)
-		if err := WriteArchive(filepath.Join(out, ArchiveName("x.ro", tm)), site, []string{"tmp", "logs", "backup", "restore-*"}, dumps); err != nil {
+		if _, err := WriteArchive(filepath.Join(out, ArchiveName("x.ro", tm)), site, []string{"tmp", "logs", "backup", "restore-*"}, dumps); err != nil {
 			t.Fatal(i, err)
 		}
 	}
@@ -106,7 +106,7 @@ func TestArchiveKeepsSecretLinks(t *testing.T) {
 	os.WriteFile(filepath.Join(site, "private_html/din_public/a/.env"), []byte("K=1"), 0o600)
 	os.Symlink(files.LinkTarget("a/.env"), filepath.Join(site, "public_html/a/.env"))
 	os.Symlink("/etc/passwd", filepath.Join(site, "public_html/pw"))
-	if err := WriteArchive(filepath.Join(site, "x.tar.gz"), site, []string{"restore", "*.gz", ".partial-*"}, ""); err != nil {
+	if _, err := WriteArchive(filepath.Join(site, "x.tar.gz"), site, []string{"restore", "*.gz", ".partial-*"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	fm, err := files.Open(site)
@@ -124,7 +124,7 @@ func TestArchiveKeepsSecretLinks(t *testing.T) {
 		t.Fatal("foreign link restored")
 	}
 	// Backup of public_html alone (before a Git deploy).
-	if err := WriteArchive(filepath.Join(site, "y.tar.gz"), filepath.Join(site, "public_html"), nil, ""); err != nil {
+	if _, err := WriteArchive(filepath.Join(site, "y.tar.gz"), filepath.Join(site, "public_html"), nil, ""); err != nil {
 		t.Fatal(err)
 	}
 }

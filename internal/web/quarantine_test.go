@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,6 +19,8 @@ type fakeQueue struct {
 	mu    sync.Mutex
 	msgs  map[string]string // id -> X-HPanel-Site / Hold header lines
 	calls []string
+
+	broken bool
 }
 
 func (f *fakeQueue) run(_ context.Context, args ...string) ([]byte, error) {
@@ -36,12 +39,22 @@ func (f *fakeQueue) run(_ context.Context, args ...string) ([]byte, error) {
 			"024F From: contact@shop.ro\n025T To: victim@example.com\n030  Subject: Câștigă un iPhone\n" + f.msgs[args[1]]), nil
 	case "-Mvb":
 		return []byte(args[1] + "-D\nClick aici: http://spam.example\n"), nil
-	case "-Mrm", "-Mt":
-		if args[0] == "-Mrm" {
-			delete(f.msgs, args[1])
-		}
 	}
 	return nil, nil
+}
+
+// ask is root's side.
+func (f *fakeQueue) ask(action string, ids []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.broken {
+		return errors.New("root nu răspunde")
+	}
+	for _, id := range ids {
+		f.calls = append(f.calls, action+" "+id)
+		delete(f.msgs, id)
+	}
+	return nil
 }
 
 func (f *fakeQueue) called(prefix string) bool {
@@ -59,7 +72,7 @@ func TestQuarantine(t *testing.T) {
 	e := newEnv(t)
 	e.login()
 	fq := &fakeQueue{msgs: map[string]string{}}
-	e.srv.Sites.OutQueue = &outmail.Queue{Run: fq.run}
+	e.srv.Sites.OutQueue = &outmail.Queue{Run: fq.run, Ask: fq.ask}
 	var notes []string
 	var nmu sync.Mutex
 	done := make(chan bool, 4)
@@ -142,12 +155,23 @@ func TestQuarantine(t *testing.T) {
 		t.Fatalf("bad id: %d", code)
 	}
 
+	// The mail cannot be changed: the site must stay in quarantine, or the
+	// held mail would put it back a few seconds later.
+	fq.broken = true
+	if _, body = e.post("/quarantine/1/release", url.Values{"mail": {"delete"}}); !strings.Contains(body, "root nu răspunde") {
+		t.Fatal(body)
+	}
+	if _, err := e.srv.Store.ActiveQuarantine(site.ID); err != nil {
+		t.Fatal("released with its mail still held")
+	}
+	fq.broken = false
+
 	// Release: held mail deleted, site started, counters start again.
 	_, body = e.post("/quarantine/1/release", url.Values{"mail": {"delete"}, "note": {"formular reparat"}})
 	if !strings.Contains(body, "Site-ul a fost eliberat: 1 e-mailuri reținute au fost șterse") {
 		t.Fatal(body)
 	}
-	if !fq.called("-Mrm 1xdoOx-000000001T5-1Ltt") || fq.called("-Mrm 1xdoOx-000000001T9-1Qmx") {
+	if !fq.called("remove 1xdoOx-000000001T5-1Ltt") || fq.called("remove 1xdoOx-000000001T9-1Qmx") {
 		t.Fatal(fq.calls)
 	}
 	if s, _ := e.srv.Store.Site(site.ID); s.Suspended {

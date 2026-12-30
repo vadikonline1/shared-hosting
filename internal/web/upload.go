@@ -20,6 +20,9 @@ func (s *Server) upload(r *http.Request, site *store.Site, fm *files.FM, dir str
 	if !files.UploadAllowed(dir) {
 		return "", files.ErrUploadDir
 	}
+	if r.MultipartForm == nil || len(r.MultipartForm.File["file"]) == 0 {
+		return "", errors.New("alege cel puțin un fișier")
+	}
 	extract := r.FormValue("extract") == "1"
 	inWeb := dir == "public_html" || strings.HasPrefix(dir, "public_html/")
 	var placed, unpacked int

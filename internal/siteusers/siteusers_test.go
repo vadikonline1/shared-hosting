@@ -117,6 +117,38 @@ func TestApplyReal(t *testing.T) {
 		t.Fatalf("other home: %v", err)
 	}
 
+	// Files the site made private open for the panel only, never keys.
+	a.PanelUser = "nobody"
+	uid, _ := strconv.Atoi(u.Uid)
+	for _, x := range []string{".ssh", "priv"} {
+		os.Mkdir(filepath.Join(home, x), 0o700)
+		os.WriteFile(filepath.Join(home, x, "f"), []byte("x"), 0o400)
+		os.Symlink(filepath.Join(d, "secret"), filepath.Join(home, x, "link"))
+		for _, y := range []string{"", "f", "link"} {
+			os.Lchown(filepath.Join(home, x, y), uid, uid)
+		}
+		os.Chmod(filepath.Join(home, x), 0o700)
+		os.Chmod(filepath.Join(home, x, "f"), 0o400)
+	}
+	c.Submit(Request{Op: "access", Domain: domain, Slug: slug})
+	a.Apply()
+	if rs := readResults(a.Result); rs[len(rs)-1].Error != "" || rs[len(rs)-1].Op != "access" {
+		t.Fatalf("%+v", rs[len(rs)-1])
+	}
+	for f, want := range map[string]bool{"priv": true, "priv/f": true, ".ssh": false, ".ssh/f": false} {
+		out, _ := exec.Command("getfacl", "-pc", filepath.Join(home, f)).Output()
+		s := string(out)
+		if got := strings.Contains(s, "\nuser:nobody:rw") && !strings.Contains(s, "#effective"); got != want {
+			t.Errorf("%s: panel access %v\n%s", f, got, s)
+		}
+		if strings.Contains(s, "user:"+UserName(slug)+":rwx\nuser:nobody") {
+			t.Errorf("%s opened for others:\n%s", f, s)
+		}
+	}
+	if fi, _ := os.Stat(filepath.Join(d, "secret")); fi.Mode().Perm() != 0o600 {
+		t.Fatal("symlink target changed")
+	}
+
 	c.Submit(Request{Op: "delete", Domain: domain, Slug: slug})
 	if err := a.Apply(); err != nil {
 		t.Fatal(err)
@@ -129,5 +161,20 @@ func TestApplyReal(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(d, "secret")); err != nil {
 		t.Fatal("symlink target deleted")
+	}
+}
+
+// A request nobody answered must not be done later, behind the panel's back.
+func TestCreateTimeoutWithdraws(t *testing.T) {
+	d := t.TempDir()
+	c := &Client{Spool: filepath.Join(d, "spool"), Result: filepath.Join(d, "r.json"), Root: filepath.Join(d, "home"), Wait: time.Millisecond}
+	if err := os.Mkdir(c.Spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Create("a.ro", "a_ro"); err == nil {
+		t.Fatal("no error without root's half")
+	}
+	if l, _ := os.ReadDir(c.Spool); len(l) != 0 {
+		t.Fatalf("request left: %v", l)
 	}
 }

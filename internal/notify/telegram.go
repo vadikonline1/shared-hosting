@@ -85,9 +85,12 @@ func (t *Telegram) Send(ctx context.Context, text string) error {
 	if !t.On() {
 		return nil
 	}
-	if len(text) > 4000 {
-		text = text[:4000] + "…"
+	// Cut between characters: Telegram refuses text that is not valid UTF-8,
+	// and a long alert would be lost.
+	if r := []rune(text); len(r) > 4000 {
+		text = string(r[:4000]) + "…"
 	}
+	text = strings.ToValidUTF8(text, "?")
 	base := t.BaseURL
 	if base == "" {
 		base = "https://api.telegram.org"

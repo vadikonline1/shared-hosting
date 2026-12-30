@@ -46,14 +46,14 @@ func ValidUser(name string) bool { return userRe.MatchString(name) }
 
 // Request asks root to create or delete a site user.
 type Request struct {
-	Op     string `json:"op"` // create, delete
+	Op     string `json:"op"` // create, delete, access
 	Domain string `json:"domain"`
 	Slug   string `json:"slug"`
 }
 
 // Validate checks a request (both sides).
 func (r Request) Validate() error {
-	if r.Op != "create" && r.Op != "delete" {
+	if r.Op != "create" && r.Op != "delete" && r.Op != "access" {
 		return fmt.Errorf("operație necunoscută: %q", r.Op)
 	}
 	if len(r.Domain) > 253 || !domainRe.MatchString(r.Domain) {
@@ -79,26 +79,33 @@ type Client struct {
 
 // Submit writes a request into the spool.
 func (c *Client) Submit(r Request) error {
+	_, err := c.submit(r)
+	return err
+}
+
+func (c *Client) submit(r Request) (file string, err error) {
 	if err := r.Validate(); err != nil {
-		return err
+		return "", err
 	}
 	b, _ := json.Marshal(r)
 	name := strconv.FormatInt(time.Now().UnixNano(), 10) + ".json"
 	tmp := filepath.Join(filepath.Dir(c.Spool), ".siteusers-"+name)
 	if err := os.WriteFile(tmp, b, 0o640); err != nil {
-		return err
+		return "", err
 	}
-	return os.Rename(tmp, filepath.Join(c.Spool, name))
+	file = filepath.Join(c.Spool, name)
+	return file, os.Rename(tmp, file)
 }
 
 // Create asks for the site's user and directory and waits until the
 // directory exists.
 func (c *Client) Create(domain, slug string) error {
 	since := time.Now().Add(-time.Second)
-	if err := c.Submit(Request{Op: "create", Domain: domain, Slug: slug}); err != nil {
+	file, err := c.submit(Request{Op: "create", Domain: domain, Slug: slug})
+	if err != nil {
 		return err
 	}
-	return c.waitFor(domain, since, func(err error) bool { return err == nil })
+	return c.waitFor(domain, since, file, func(err error) bool { return err == nil })
 }
 
 // Delete asks root to remove the site's directory and user, and waits.
@@ -107,10 +114,27 @@ func (c *Client) Delete(domain, slug string) error {
 	if err := c.Submit(Request{Op: "delete", Domain: domain, Slug: slug}); err != nil {
 		return err
 	}
-	return c.waitFor(domain, since, os.IsNotExist)
+	return c.waitFor(domain, since, "", os.IsNotExist)
 }
 
-func (c *Client) waitFor(domain string, since time.Time, done func(error) bool) error {
+// Access lets the panel read what the site made private (mode 0600 or 0700,
+// as many programs do), and waits. Without it such files are not in backups.
+func (c *Client) Access(domain, slug string) error {
+	since := time.Now()
+	file, err := c.submit(Request{Op: "access", Domain: domain, Slug: slug})
+	if err != nil {
+		return err
+	}
+	return c.waitFor(domain, since, file, func(error) bool {
+		res, ok := c.lastResult(domain, since)
+		return ok && res.Op == "access" && res.Error == ""
+	})
+}
+
+// waitFor waits for root's answer. The request file, when given, is taken
+// back if nobody answers: done later, it would leave the directory of a site
+// that the panel does not have, and the site could not be created again.
+func (c *Client) waitFor(domain string, since time.Time, file string, done func(error) bool) error {
 	wait := c.Wait
 	if wait == 0 {
 		wait = 60 * time.Second
@@ -126,6 +150,11 @@ func (c *Client) waitFor(domain string, since time.Time, done func(error) bool) 
 			return errors.New(res.Error)
 		}
 		if time.Now().After(deadline) {
+			if file != "" && os.Remove(file) != nil {
+				// Being run right now: its answer is on the way.
+				file, deadline = "", time.Now().Add(10*time.Second)
+				continue
+			}
 			return fmt.Errorf("serverul nu a pregătit %s la timp (hpanel-siteusers)", dir)
 		}
 		time.Sleep(300 * time.Millisecond)

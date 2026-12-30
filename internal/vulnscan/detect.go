@@ -138,7 +138,7 @@ func (d *detector) dir(p string) error {
 		return nil
 	}
 	base := path.Base(p)
-	if !strings.Contains(p, "/") && slices.Contains([]string{"backup", "logs", "tmp", "venv"}, base) {
+	if !strings.Contains(p, "/") && slices.Contains([]string{"backup", "logs", "tmp", "venv", ".gunicorn", ".ssh", ".gnupg"}, base) {
 		return fs.SkipDir
 	}
 	if slices.Contains([]string{".git", "uploads", "cache", ".cache", ".cargo", ".npm", "target", "__pycache__", "site-packages"}, base) || strings.Count(p, "/") >= maxDepth {

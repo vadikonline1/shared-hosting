@@ -3,6 +3,8 @@
 [Unit]
 Description=Apply hpanel firewall rules from the panel
 After=hpanel-firewall.service
+# No limit: at one, systemd stops watching the file for good.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

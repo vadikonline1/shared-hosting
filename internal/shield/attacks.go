@@ -88,7 +88,9 @@ type attackNews struct{ subject, body string }
 func (e *Engine) watchLocked(slug string) *siteWatch {
 	w := e.watches[slug]
 	if w == nil {
-		w = &siteWatch{over: map[string]time.Time{}, ips: map[netip.Addr]struct{}{}}
+		// Quiet since the start is traffic too: without it the first ten
+		// minutes of a flood on a quiet site would count as learning.
+		w = &siteWatch{over: map[string]time.Time{}, ips: map[netip.Addr]struct{}{}, minute: e.started.Unix() / 60}
 		e.watches[slug] = w
 	}
 	return w

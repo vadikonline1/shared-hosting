@@ -31,6 +31,9 @@ var (
 	ErrUseEmail    = errors.New("contul tău intră prin link pe e-mail: apasă „Intră cu link pe e-mail”")
 )
 
+// Cost is the bcrypt cost of new password hashes (tests lower it).
+var Cost = 12
+
 // LinkTTL is how long an e-mail login link works.
 const LinkTTL = 15 * time.Minute
 
@@ -54,7 +57,7 @@ type Auth struct {
 func New(st *store.Store) *Auth {
 	// A real hash of a random password, compared against when the username
 	// does not exist, so both paths cost the same bcrypt time.
-	dummy, _ := bcrypt.GenerateFromPassword([]byte(RandomToken(16)), 12)
+	dummy, _ := bcrypt.GenerateFromPassword([]byte(RandomToken(16)), Cost)
 	return &Auth{st: st, failures: map[string][]time.Time{}, links: map[string][]time.Time{}, pending: map[string]*pending{}, dummy: dummy, Now: time.Now}
 }
 
@@ -62,7 +65,7 @@ func HashPassword(pw string) (string, error) {
 	if len(pw) < 10 {
 		return "", errors.New("parola trebuie să aibă cel puțin 10 caractere")
 	}
-	b, err := bcrypt.GenerateFromPassword([]byte(pw), 12)
+	b, err := bcrypt.GenerateFromPassword([]byte(pw), Cost)
 	return string(b), err
 }
 

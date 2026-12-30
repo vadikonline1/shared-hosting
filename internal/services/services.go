@@ -18,7 +18,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+
+	"github.com/vadikonline1/shared-hosting/internal/outmail"
 )
 
 // Service is one unit the panel may control.
@@ -67,10 +70,37 @@ type Request struct {
 	Unit   string `json:"unit"`
 	Action string `json:"action"` // start, stop, restart
 	Auto   bool   `json:"auto,omitempty"`
+	// Msgs are held messages of Exim's queue (Unit EximQueue, Action
+	// "deliver" or "remove"): changing the queue needs root too, because the
+	// panel runs without the right to gain privileges (exim is setuid).
+	Msgs []string `json:"msgs,omitempty"`
 }
+
+// EximQueue is not a service: requests with it change the mail queue.
+const EximQueue = "exim-queue"
+
+// MaxMsgs of one request, so that it stays under the size readRequest takes.
+const MaxMsgs = 100
 
 // Validate checks a request against the allowlist.
 func (r Request) Validate() error {
+	if r.Unit == EximQueue {
+		if r.Action != "deliver" && r.Action != "remove" {
+			return fmt.Errorf("acțiune necunoscută: %q", r.Action)
+		}
+		if len(r.Msgs) == 0 || len(r.Msgs) > MaxMsgs {
+			return errors.New("număr de mesaje invalid")
+		}
+		for _, id := range r.Msgs {
+			if !outmail.ValidID(id) {
+				return fmt.Errorf("id de mesaj invalid: %q", id)
+			}
+		}
+		return nil
+	}
+	if len(r.Msgs) > 0 {
+		return errors.New("cerere invalidă")
+	}
 	s, ok := Lookup(r.Unit)
 	if !ok {
 		return fmt.Errorf("serviciu necunoscut: %q", r.Unit)
@@ -150,7 +180,20 @@ func Apply(spool, resultPath, systemctl string) error {
 		if err == nil {
 			err = r.Validate()
 		}
-		if err == nil {
+		if err == nil && r.Auto && r.Action == "stop" {
+			// The installer starts and restarts the same services: a stop in
+			// between makes it fail. The panel asks again in a few minutes.
+			unlock, busy := installing()
+			if busy {
+				continue
+			}
+			defer unlock()
+		}
+		if err == nil && r.Unit == EximQueue {
+			if err = eximQueue(r); err == nil {
+				continue // the panel sees it in the queue
+			}
+		} else if err == nil {
 			out, cerr := exec.Command(systemctl, r.Args()...).CombinedOutput()
 			if cerr != nil {
 				err = fmt.Errorf("%v: %s", cerr, strings.TrimSpace(string(out)))
@@ -166,6 +209,54 @@ func Apply(spool, resultPath, systemctl string) error {
 	}
 	b, _ := json.Marshal(results)
 	return os.WriteFile(resultPath, b, 0o644)
+}
+
+// installLock is held by install.sh and update.sh while they run.
+var installLock = "/run/hpanel-update.lock"
+
+// installing reports whether an install or update runs now. If not, none
+// starts until unlock is called.
+func installing() (unlock func(), busy bool) {
+	f, err := os.Open(installLock)
+	if err != nil {
+		return func() {}, false
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, true
+	}
+	return func() { f.Close() }, false
+}
+
+// eximQueue runs exim on held messages. Tests replace runCmd.
+func eximQueue(r Request) error {
+	bin := ""
+	for _, b := range []string{"/usr/sbin/exim4", "/usr/sbin/exim"} {
+		if _, err := os.Stat(b); err == nil {
+			bin = b
+			break
+		}
+	}
+	if r.Action == "remove" {
+		return runCmd(bin, append([]string{"-Mrm"}, r.Msgs...)...)
+	}
+	if err := runCmd(bin, append([]string{"-Mt"}, r.Msgs...)...); err != nil {
+		return err
+	}
+	// The delivery itself can take minutes: not in this unit, which other
+	// requests wait for. If it fails, Exim's queue runner tries again.
+	return runCmd("systemd-run", append([]string{"--quiet", "--collect", "--", bin, "-M"}, r.Msgs...)...)
+}
+
+var runCmd = func(name string, args ...string) error {
+	if name == "" {
+		return errors.New("Exim nu e instalat")
+	}
+	out, err := exec.Command(name, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s %s: %v: %s", filepath.Base(name), args[0], err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func readRequest(p string) (Request, error) {

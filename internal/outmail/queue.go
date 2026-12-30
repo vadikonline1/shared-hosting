@@ -39,6 +39,11 @@ type Queue struct {
 	Bin string // path of exim ("" = no mail server)
 	// Run replaces exec for tests: it returns the output of exim args.
 	Run func(ctx context.Context, args ...string) ([]byte, error)
+	// Ask has root deliver ("deliver") or delete ("remove") held messages:
+	// the panel itself may only read the queue.
+	Ask func(action string, ids []string) error
+	// Wait bounds how long to wait for root (default 30 s).
+	Wait time.Duration
 }
 
 func (q *Queue) On() bool { return q != nil && (q.Bin != "" || q.Run != nil) }
@@ -220,28 +225,61 @@ func headerPart(out []byte) []byte {
 	return out
 }
 
-// Deliver thaws a message and tries to deliver it now.
-func (q *Queue) Deliver(ctx context.Context, id string) error {
-	if !ValidID(id) {
-		return errors.New("id invalid")
-	}
-	if _, err := q.run(ctx, "-Mt", id); err != nil {
-		return err
-	}
-	// A delivery attempt now; on failure the queue runner retries.
-	go func() {
-		c, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		_, _ = q.run(c, "-M", id)
-	}()
-	return nil
+// Deliver thaws messages and starts their delivery; Exim's queue runner
+// tries again those that fail.
+func (q *Queue) Deliver(ctx context.Context, ids ...string) error {
+	return q.change(ctx, "deliver", ids)
 }
 
-// Remove deletes a message from the queue.
-func (q *Queue) Remove(ctx context.Context, id string) error {
-	if !ValidID(id) {
-		return errors.New("id invalid")
+// Remove deletes messages from the queue.
+func (q *Queue) Remove(ctx context.Context, ids ...string) error {
+	return q.change(ctx, "remove", ids)
+}
+
+// change asks root and waits until none of the messages is held any more.
+func (q *Queue) change(ctx context.Context, action string, ids []string) error {
+	left := map[string]bool{}
+	for _, id := range ids {
+		if !ValidID(id) {
+			return errors.New("id invalid")
+		}
+		left[id] = true
 	}
-	_, err := q.run(ctx, "-Mrm", id)
-	return err
+	if len(ids) == 0 {
+		return nil
+	}
+	if q.Ask == nil {
+		return errors.New("coada de e-mail nu poate fi schimbată din panou")
+	}
+	if err := q.Ask(action, ids); err != nil {
+		return err
+	}
+	wait := q.Wait
+	if wait == 0 {
+		wait = 30 * time.Second
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		out, err := q.run(ctx, "-bp")
+		if err != nil {
+			return err
+		}
+		n := 0
+		for _, h := range ParseQueue(out) {
+			if h.Frozen && left[h.ID] {
+				n++
+			}
+		}
+		if n == 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("serverul de e-mail nu a terminat la timp: %d din %d mesaje sunt încă reținute (vezi Servicii)", n, len(ids))
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
 }

@@ -58,7 +58,8 @@ if [[ ! -f /etc/rspamd/local.d/worker-controller.inc ]]; then
 fi
 rspamadm configtest >/dev/null
 systemctl enable rspamd
-systemctl restart rspamd
+# The panel of an older version may stop the unused service at this moment.
+systemctl restart rspamd || { sleep 3; systemctl restart rspamd; }
 for _ in $(seq 1 20); do
   curl -sf --max-time 2 http://127.0.0.1:11334/ping >/dev/null 2>&1 && { echo ok; exit 0; }
   sleep 1

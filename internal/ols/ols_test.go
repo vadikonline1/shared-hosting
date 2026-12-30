@@ -221,7 +221,7 @@ func TestRenderSuspended(t *testing.T) {
 		t.Fatal(err)
 	}
 	vh := read(t, filepath.Join(r.ConfDir, "vhosts", "site_a_ro.conf"))
-	for _, want := range []string{"docRoot                   " + r.SuspendedDir, "RewriteRule ^ /index.html [L]", "autoLoadHtaccess        0"} {
+	for _, want := range []string{"docRoot                   " + r.SuspendedDir, "RewriteRule ^ - [R=503,L]", "errorpage 503", "autoLoadHtaccess        0"} {
 		if !strings.Contains(vh, want) {
 			t.Errorf("suspended vhost lacks %q", want)
 		}

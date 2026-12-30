@@ -61,6 +61,9 @@ set_conf quarantine_hits 1         # move malware out of the site...
 set_conf quarantine_clean 0        # ...without trying to "clean" it
 set_conf quarantine_suspend_user 0 # the panel decides what to stop
 set_conf default_monitor_mode ""   # no inotify daemon: little RAM and CPU
+# Its own service is that daemon: enabled, it only fails at every boot.
+systemctl disable --now maldet.service 2>/dev/null || true
+systemctl reset-failed maldet.service 2>/dev/null || true
 
 # Signatures now (also linked into ClamAV's database when present).
 "$INS/maldet" -u >/dev/null 2>&1 || echo "LMD: semnăturile se descarcă la următoarea actualizare (la 6 ore)" >&2

@@ -1,7 +1,7 @@
 [Unit]
 Description=Reload Dovecot and Exim after hpanel changed the mail certificate
-StartLimitIntervalSec=60
-StartLimitBurst=20
+# No limit: at one, systemd stops watching the file for good.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

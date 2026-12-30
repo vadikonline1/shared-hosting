@@ -39,6 +39,18 @@ func (c *Controller) Do(unit, action string) error {
 	return Submit(c.Spool, Request{Unit: unit, Action: action})
 }
 
+// MailQueue asks root to deliver or remove held messages (outmail.Queue.Ask).
+func (c *Controller) MailQueue(action string, ids []string) error {
+	for len(ids) > 0 {
+		n := min(len(ids), MaxMsgs)
+		if err := Submit(c.Spool, Request{Unit: EximQueue, Action: action, Msgs: ids[:n]}); err != nil {
+			return err
+		}
+		ids = ids[n:]
+	}
+	return nil
+}
+
 // Results are the latest actions done by root, newest first.
 func (c *Controller) Results() []Result { return Results(c.ResultPath) }
 
