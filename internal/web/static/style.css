@@ -515,3 +515,20 @@ input.num{width:7.5rem}
 .attack pre.log,.attacks pre.log{border-radius:var(--r);max-height:220px}
 .attacks td{vertical-align:top}
 .attacks .trace{margin-top:6px}
+
+/* notification channels (Contul meu) */
+.channels{margin-top:var(--sp-5)}
+.channels > .channel{margin:0;border-bottom:1px solid var(--border)}
+.channel code{overflow-wrap:anywhere}
+.channel > summary{display:flex;align-items:center;gap:var(--sp-3);padding:12px var(--sp-5);cursor:pointer;list-style:none;min-height:56px}
+.channel > summary > .badge{flex:none}
+.channel > summary::-webkit-details-marker{display:none}
+.channel > summary:hover{background:var(--surface-2)}
+.channel > summary > svg{color:var(--muted);flex:none}
+.channel-name{display:flex;flex-direction:column;flex:1;min-width:0;overflow-wrap:anywhere}
+.channel[open] > summary .chevron{transform:rotate(180deg)}
+.channel-body{padding:var(--sp-3) var(--sp-5) var(--sp-5)}
+.channel-code{max-width:180px}
+.channels > .channel-server{margin:0;padding:var(--sp-4) var(--sp-5) 0;justify-content:space-between}
+.channel-server > span{flex:1;min-width:200px;overflow-wrap:anywhere}
+.channels > .note{margin:var(--sp-4) var(--sp-5) var(--sp-5)}

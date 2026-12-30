@@ -50,16 +50,16 @@
 </section>
 
 {{if .Admin}}<section class="card" id="settings">
-  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Notificări</h2><p>Primesc mesaj administratorul (e-mail{{if $d.Telegram}} și Telegram{{end}}) și proprietarii site-ului care au adresă de e-mail în cont.</p></div></div>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Notificări</h2><p>Primesc mesaj administratorul și proprietarii site-ului, pe canalele alese de fiecare în <a href="/account#notify">Contul meu</a>.</p></div></div>
   <form method="post" action="/attacks/settings" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="form-grid">
       <label class="field">Anunță<select name="alert"><option value="big" {{if eq $d.Set.SiteAlert "big"}}selected{{end}}>doar atacurile mari</option><option value="all" {{if eq $d.Set.SiteAlert "all"}}selected{{end}}>orice atac, chiar și de la o singură adresă</option><option value="off" {{if eq $d.Set.SiteAlert "off"}}selected{{end}}>niciunul</option></select></label>
       <label class="field">Prag de trafic neobișnuit<input name="flood" type="number" min="{{$d.MinFlood}}" max="{{$d.MaxFlood}}" value="{{$d.Set.SiteFlood}}" required><span class="hint">cereri pe minut la un site, de la toți vizitatorii împreună</span></label>
     </div>
-    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Un atac e mare când în 10 minute 5 adrese trec de limite sau se adună 100 de cereri ostile, ori când traficul trece de prag și e de 10 ori peste cel obișnuit. Atacurile mici sunt oprite automat și apar doar în această pagină{{if not $d.Telegram}}. Pentru mesaje pe telefon, <a href="/settings#notify">configurează Telegram</a>{{end}}.</span></p>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Un atac e mare când în 10 minute 5 adrese trec de limite sau se adună 100 de cereri ostile, ori când traficul trece de prag și e de 10 ori peste cel obișnuit. Atacurile mici sunt oprite automat și apar doar în această pagină.</span></p>
     <div class="form-actions"><button>Salvează</button></div>
   </form>
 </section>
-{{else if not $d.MyEmail}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Contul tău nu are adresă de e-mail, deci nu primești mesaje când începe un atac. Cere-i administratorului să o adauge.</span></p>{{end}}
+{{else if not $d.Told}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Nu ai niciun canal de notificare pornit, deci nu primești mesaje când începe un atac. <a href="/account#notify">Alege unde le primești</a>.</span></p>{{end}}
 {{end}}

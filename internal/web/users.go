@@ -17,11 +17,13 @@ import (
 
 // --- own account: password and 2FA ---
 
+func (s *Server) accountData(u *store.User, form *channelForm) map[string]any {
+	return map[string]any{"U": u, "RecoveryLeft": auth.RecoveryLeft(u.Recovery), "Notify": s.channelsView(u, form)}
+}
+
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request) {
 	u := user(r)
-	s.render(w, r, "account", "Contul meu", map[string]any{
-		"U": u, "RecoveryLeft": auth.RecoveryLeft(u.Recovery),
-	}, "", "")
+	s.render(w, r, "account", "Contul meu", s.accountData(u, nil), "", "")
 }
 
 // totpQR shows the secret being set up, as a QR code for the app.
@@ -75,9 +77,9 @@ func (s *Server) accountOp(w http.ResponseWriter, r *http.Request) {
 		}
 		// Shown once, on this response only.
 		u, _ = s.Store.User(u.ID)
-		s.render(w, r, "account", "Contul meu", map[string]any{
-			"U": u, "RecoveryLeft": len(codes), "RecoveryCodes": codes,
-		}, "Autentificarea în doi pași e activă. Păstrează codurile de rezervă într-un loc sigur.", "")
+		data := s.accountData(u, nil)
+		data["RecoveryCodes"] = codes
+		s.render(w, r, "account", "Contul meu", data, "Autentificarea în doi pași e activă. Păstrează codurile de rezervă într-un loc sigur.", "")
 		return
 	case "totp-disable":
 		if !s.Auth.CheckPassword(u, r.FormValue("current")) {

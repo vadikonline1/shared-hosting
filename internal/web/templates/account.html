@@ -42,4 +42,5 @@
   {{end}}
 </section>
 </div>
+{{with .Data.Notify}}{{template "channels" dict "V" . "CSRF" $.CSRF "Admin" $.Admin}}{{end}}
 {{end}}

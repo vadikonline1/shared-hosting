@@ -151,7 +151,7 @@
 </section>{{end}}
 <section class="card" id="notify" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Notificări</h2>
-    <p>Mesaje în timp real când un serviciu se oprește sau repornește, discul sau memoria se umplu, serverul e supraîncărcat, un IP e blocat permanent, un backup sau o actualizare eșuează. Se trimit doar schimbările de stare, la e-mailul administratorului și pe Telegram.</p></div>
+    <p>Mesaje în timp real când un serviciu se oprește sau repornește, discul sau memoria se umplu, serverul e supraîncărcat, un IP e blocat permanent, un backup sau o actualizare eșuează. Se trimit doar schimbările de stare, la e-mailul administratorului și pe Telegram-ul serverului de mai jos. Fiecare utilizator își alege propriile canale (Telegram, e-mail, Slack, Discord) în <a href="/account#notify">Contul meu</a>.</p></div>
     {{if .Data.TGOn}}<span class="badge on">Telegram activ</span>{{else}}<span class="badge">doar e-mail</span>{{end}}</div>
   <form method="post" action="/settings" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="telegram">

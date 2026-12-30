@@ -1,0 +1,70 @@
+{{/* Where the user receives notifications (Contul meu). */}}
+
+{{define "channels"}}{{$csrf := .CSRF}}{{$v := .V}}
+<section class="card channels" id="notify">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#bell"/></svg>Notificări</h2>
+    <p>{{if .Admin}}Alegi unde primești alertele serverului și ale site-urilor{{else}}Alegi unde primești alertele despre site-urile tale{{end}}. Poți folosi mai multe canale deodată.</p></div>
+    {{if $v.Active}}<span class="badge on">{{$v.Active}} {{if eq $v.Active 1}}canal activ{{else}}canale active{{end}}</span>{{else}}<span class="badge warn">niciun canal propriu</span>{{end}}</div>
+  {{range $v.List}}
+  <details class="channel" id="notify-{{.Kind}}" {{if .Open}}open{{end}}>
+    <summary>
+      <svg class="i"><use href="/static/icons.svg#{{.Icon}}"/></svg>
+      <span class="channel-name"><strong>{{.Name}}</strong><span class="cell-sub">{{if .Connected}}{{.Label}}{{if .Account}} (adresa contului){{end}}{{else}}neconectat{{end}}</span></span>
+      {{if .Pending}}<span class="badge info">așteaptă codul</span>{{end}}
+      {{if and .On .LastError}}<span class="badge err">nu merge</span>{{else if .On}}<span class="badge on">activ</span>{{else if .Connected}}<span class="badge">oprit</span>{{end}}
+      <svg class="i chevron"><use href="/static/icons.svg#chevron-down"/></svg>
+    </summary>
+    <div class="channel-body stack">
+      {{if and .Connected .LastError}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Ultimul mesaj nu a ajuns: {{.LastError}}</div></div>{{end}}
+      {{if .Pending}}
+      <form method="post" action="/account/notify/{{.Kind}}/confirm" class="stack">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <label class="field">Codul din mesajul de test<input name="code" class="mono channel-code" placeholder="123456" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required><span class="hint">Trimis la: {{.Pending}}. E valabil 10 minute.</span></label>
+        <div class="form-actions"><button>Conectează</button><button class="ghost" formaction="/account/notify/{{.Kind}}/cancel" formnovalidate>Renunță</button></div>
+      </form>
+      {{else}}
+      <form method="post" action="/account/notify/{{.Kind}}/test" class="stack">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        {{if eq .Kind "telegram"}}
+        <div class="form-grid">
+          <label class="field">Token bot<input name="token" class="mono" autocomplete="off" value="{{.Form.Token}}" placeholder="{{if .HasToken}}lasă gol ca să-l păstrezi{{else}}123456789:AA...{{end}}" {{if not .HasToken}}required{{end}}><span class="hint">de la @BotFather, cu comanda /newbot</span></label>
+          <label class="field">Chat ID<input name="chat" class="mono" autocomplete="off" value="{{.Form.Chat}}" placeholder="123456789"><span class="hint">utilizator, grup (-100…) sau @canal</span></label>
+          <label class="field">Topic<input name="topic" class="mono" autocomplete="off" value="{{.Form.Topic}}" placeholder="45 sau https://t.me/c/1234567890/45"><span class="hint">opțional: ID sau linkul topicului</span></label>
+        </div>
+        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Deschide botul în Telegram și apasă Start (sau adaugă-l în grup), scrie-i un mesaj, apoi deschide <code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code> și copiază <code>chat.id</code>.</span></p>
+        {{else if eq .Kind "email"}}
+        <label class="field">Adresa de e-mail<input name="to" type="email" autocomplete="email" value="{{.Form.To}}" placeholder="nume@exemplu.ro" required></label>
+        {{else if eq .Kind "slack"}}
+        <label class="field">Webhook URL<input name="url" class="mono" autocomplete="off" value="{{.Form.URL}}" placeholder="https://hooks.slack.com/services/T.../B.../..." required></label>
+        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Pe <a href="https://api.slack.com/apps" target="_blank" rel="noopener noreferrer">api.slack.com/apps</a> creează o aplicație, pornește „Incoming Webhooks”, apasă „Add New Webhook”, alege canalul și copiază adresa.</span></p>
+        {{else}}
+        <div class="form-grid">
+          <label class="field">Webhook URL<input name="url" class="mono" autocomplete="off" value="{{.Form.URL}}" placeholder="https://discord.com/api/webhooks/..." required></label>
+          <label class="field">Thread ID<input name="topic" class="mono" autocomplete="off" inputmode="numeric" value="{{.Form.Topic}}" placeholder="opțional"><span class="hint">doar pentru un thread sau un canal forum</span></label>
+        </div>
+        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>În Discord: setările canalului → Integrări → Webhooks → Webhook nou, apoi „Copiază URL-ul webhook-ului”.</span></p>
+        {{end}}
+        <div class="form-actions"><button><svg><use href="/static/icons.svg#zap"/></svg>Trimite test</button></div>
+      </form>
+      {{end}}
+      {{if .Connected}}
+      <form method="post" action="/account/notify/{{.Kind}}/{{if .On}}off{{else}}on{{end}}" class="row channel-state">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <button class="ghost">{{if .On}}Oprește notificările{{else}}Pornește notificările{{end}}</button>
+        {{if not .Account}}<button class="danger" formaction="/account/notify/{{.Kind}}/remove">Deconectează</button>{{end}}
+        {{if not .LastOK.IsZero}}<span class="small mute">Ultimul mesaj livrat: {{time .LastOK}}</span>{{end}}
+      </form>
+      {{end}}
+    </div>
+  </details>
+  {{end}}
+  {{if $v.ServerMail}}
+  <form method="post" action="/account/notify/server/{{if $v.ServerMailOn}}off{{else}}on{{end}}" class="row channel-server">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <span class="small">Adresa dată la instalare, <strong>{{$v.ServerMail}}</strong>, {{if $v.ServerMailOn}}primește și ea alertele serverului.{{else}}e oprită. Primește doar mesajele care nu ajung la niciun administrator.{{end}}</span>
+    {{if $v.ServerMailOn}}{{if $v.ServerCanOff}}<button class="ghost">Oprește</button>{{end}}{{else}}<button class="ghost">Pornește</button>{{end}}
+  </form>
+  {{end}}
+  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Un canal se conectează doar cu codul din mesajul de test. Dacă un canal nu mai merge, apare aici, iar dacă nu merge niciunul, mesajul se trimite pe e-mail.</span></p>
+</section>
+{{end}}

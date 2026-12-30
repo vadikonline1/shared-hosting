@@ -102,7 +102,7 @@ func (s *Server) attacksPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data["Now"], data["Past"], data["Week"], data["Blocked"] = now, past, week, blocked
 	tg := TelegramFrom(s.Store)
-	data["Telegram"], data["MyEmail"] = tg.On(), u.Email
+	data["Telegram"], data["Told"] = tg.On(), s.hasChannel(u)
 	s.render(w, r, "attacks", "Atacuri", data, "", "")
 }
 
