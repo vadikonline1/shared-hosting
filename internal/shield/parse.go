@@ -263,10 +263,11 @@ func (r Request) Events() []Event {
 	if r.Method == "POST" {
 		switch {
 		// WordPress answers a wrong password with the form again (200) and
-		// a correct one with a redirect. Roundcube answers 401 or 200.
+		// a correct one with a redirect. The webmail answers
+		// 203 to a wrong one (install/webmail/include.php).
 		case strings.HasSuffix(lpath, "/wp-login.php") && (r.Status == 200 || r.Status == 403):
 			out = add(out, "web_login")
-		case strings.HasPrefix(r.VHost, "webmail") && strings.Contains(r.URI, "_task=login") && r.Status != 302:
+		case strings.HasPrefix(r.VHost, "webmail") && r.Status == 203:
 			out = add(out, "web_login")
 		case strings.HasSuffix(lpath, "/xmlrpc.php"):
 			out = add(out, "web_xmlrpc")

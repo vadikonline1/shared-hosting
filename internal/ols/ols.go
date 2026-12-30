@@ -126,7 +126,7 @@ type Renderer struct {
 	DefaultKey            string
 	ReloadTrigger         string
 
-	// Webmail (Roundcube). Empty WebmailRoot = not installed. Its PHP runs
+	// Webmail (SnappyMail). Empty WebmailRoot = not installed. Its PHP runs
 	// as WebmailUser through a server-level extprocessor, so site PHP
 	// (hpsites) cannot read its config or data.
 	WebmailRoot string
@@ -173,7 +173,7 @@ func (s ShieldRules) Allow() string {
 // last, so it cannot pass for another field.
 const ShieldLogFormat = `%a|%>s|%v|%r|%{User-Agent}i|%{CF-Connecting-IP}i`
 
-// WebmailOn reports whether Roundcube is installed.
+// WebmailOn reports whether the webmail is installed.
 func (r *Renderer) WebmailOn() bool { return r.WebmailRoot != "" && r.WebmailUser != "" }
 
 // PMAOn reports whether phpMyAdmin is installed.
@@ -859,8 +859,8 @@ vhssl {
 }
 {{end}}`))
 
-var webmailTpl = template.Must(template.New("webmail").Funcs(funcs).Parse(`# hpanel: webmail (Roundcube, PHP as {{.R.WebmailUser}})
-docRoot                   $VH_ROOT/roundcube/public_html
+var webmailTpl = template.Must(template.New("webmail").Funcs(funcs).Parse(`# hpanel: webmail (SnappyMail, PHP as {{.R.WebmailUser}})
+docRoot                   $VH_ROOT/snappymail
 enableGzip                1
 ` + shieldLog + `
 index {
@@ -872,13 +872,29 @@ scripthandler {
   add                     lsapi:hpanel_webmail_php php
 }
 
+# The version is in the path, so browsers may keep these files.
+context /snappymail/ {
+  location                $DOC_ROOT/snappymail/
+  allowBrowse             1
+  enableExpires           1
+  expiresDefault          A31536000
+  extraHeaders            <<<END_extraHeaders
+Service-Worker-Allowed: /
+X-Content-Type-Options: nosniff
+  END_extraHeaders
+  addDefaultCharset       off
+}
+
 phpIniOverride {
+php_admin_value open_basedir "{{.R.WebmailRoot}}/:{{.R.WebmailData}}/"
 php_admin_value upload_tmp_dir "{{.R.WebmailData}}/temp"
 php_admin_value sys_temp_dir "{{.R.WebmailData}}/temp"
 php_admin_value session.save_path "{{.R.WebmailData}}/temp"
 php_admin_value upload_max_filesize "25M"
 php_admin_value post_max_size "30M"
 php_admin_value memory_limit "256M"
+php_admin_value disable_functions "exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec,mail"
+php_admin_flag display_errors off
 php_admin_flag expose_php off
 }
 ` + acmeContext + `
@@ -888,6 +904,13 @@ rewrite {
 RewriteCond %{HTTPS} !on
 RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
 RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+# Only the entry page and the static files: the rest is its code.
+RewriteCond %{REQUEST_URI} !^/(index\.php)?$
+RewriteCond %{REQUEST_URI} !^/snappymail/v/[0-9.]+/(static|themes)/[^.%][^%]*$
+RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+RewriteRule ^ - [R=404,L]
+RewriteCond %{REQUEST_URI} /\.\.
+RewriteRule ^ - [R=404,L]
   END_rules
 }
 

@@ -308,13 +308,28 @@ Pagina **Jurnal e-mail** (admin) arată tot ce se expediază de pe server; din p
 
 ## Webmail
 
-Roundcube (cea mai nouă versiune de pe GitHub, verificată la fiecare rulare a installerului) e instalat de `install/webmail/setup-webmail.sh`. Se poate dezactiva cu `--no-webmail` și lipsește cu `--no-mail`.
+SnappyMail (ultima versiune publicată, verificată la fiecare rulare a installerului) e instalat de `install/webmail/setup-webmail.sh`. Se poate dezactiva cu `--no-webmail` și lipsește cu `--no-mail`.
 
-- Codul e în `/opt/hpanel/webmail/roundcubemail-<versiune>` (al lui root, doar citire), cu symlink-ul `roundcube`. Installer-ul web al Roundcube e șters.
-- PHP-ul Roundcube rulează ca utilizatorul `hpwebmail`, nu ca `hpsites`. Panelul scrie un extprocessor LSAPI la nivel de server (`hpanel_webmail_php`, cu `extUser`/`extGroup hpwebmail`), folosit de vhost-ul `webmail`.
-- Configurația (`config/config.inc.php`, cu `des_key` și parola bazei de date) e root:hpwebmail 0640. Datele temporare și logurile sunt în `/var/lib/hpwebmail` (0700). PHP-ul site-urilor nu le poate citi.
-- Baza de date e în MariaDB: baza și utilizatorul `hpwebmail`, doar pe socket-ul local. Numele bazelor site-urilor au mereu `_`, deci nu se pot suprapune. Cheia și parola rămân în `/etc/hpanel/webmail.key` și `webmail-db.pass` (root 0600) între actualizări.
-- Roundcube vorbește cu Dovecot pe `ssl://127.0.0.1:993` și cu Exim pe `ssl://127.0.0.1:465`, cu adresa și parola căsuței. Expeditorul trebuie să fie căsuța autentificată, ca la orice client.
+**De ce SnappyMail.** Măsurat pe același server, cu același PHP 8.6 și aceeași căsuță de 5000 de mesaje (Chromium, mediana a 3 rulări; date comprimate):
+
+| | Roundcube 1.7.7 | SnappyMail 3.3.3 | Cypht 2.15 | Afterlogic 9.8.8 |
+|---|---|---|---|---|
+| Pagina de login, date descărcate | 371 KB | 180 KB | 430 KB | 1558 KB |
+| De la login la lista de mesaje | 0,43 s, 334 KB | 0,23 s, 169 KB | nemăsurat | nemăsurat |
+| Cereri HTTP până la listă | 38 | 16 | | |
+| Deschiderea unui mesaj | 0,25 s, 16 cereri | 0,39 s, 1 cerere | | |
+| Cereri PHP pe vizită | 32 (și fișierele statice trec prin PHP) | 19 | | |
+| Memorie maximă cerută de un script PHP | 2,2 MB | 0,9 MB | | |
+
+La deschiderea unui mesaj, 0,3 s din timpul SnappyMail sunt o pauză voită din interfața lui (așteaptă să vadă dacă utilizatorul trece la alt mesaj); serverul răspunde în 0,05 s. Cypht și Afterlogic au fost comparate doar la pagina de login: configurarea de test nu a ajuns la lista de mesaje. Un webmail propriu nu merită riscul: partea grea e curățarea HTML-ului din mesaje străine, unde o greșeală dă acces la căsuță.
+
+- Codul e în `/opt/hpanel/webmail/snappymail-<versiune>` (al lui root, doar citire), cu symlink-ul `snappymail`. Arhiva e instalată doar dacă semnătura ei GPG e făcută cu cheia proiectului, păstrată în `install/webmail/snappymail-releases.asc`. O versiune nouă trebuie să pornească cu PHP-ul serverului înainte să o înlocuiască pe cea veche, iar installerul nu trece singur la una mai veche.
+- PHP-ul rulează ca utilizatorul `hpwebmail`, nu ca `hpsites`, cu `open_basedir` și fără `exec` și funcțiile similare. Panelul scrie un extprocessor LSAPI la nivel de server (`hpanel_webmail_php`, cu `extUser`/`extGroup hpwebmail`), folosit de vhost-ul `webmail`. Din web se ajunge doar la pagina de intrare și la fișierele statice.
+- Datele sunt în `/var/lib/hpwebmail/data`. Configurația și domeniile sunt ale lui root, iar PHP doar le citește; pagina de administrare, actualizarea din interfață, plugin-urile și GnuPG pe server sunt oprite (prin ele au trecut cele mai grave probleme de securitate din 2026). Imaginile externe le încarcă browserul, după acordul cititorului: serverul nu descarcă adrese alese de expeditor.
+- Agendele sunt în MariaDB: baza și utilizatorul `hpwebmail`, doar pe socket-ul local. Numele bazelor site-urilor au mereu `_`, deci nu se pot suprapune. Cheia și parola rămân în `/etc/hpanel/webmail.key` și `webmail-db.pass` (root 0600) între actualizări. Numele, semnăturile și setările sunt fișiere, pe căsuță, în `storage/`.
+- SnappyMail vorbește cu Dovecot pe `ssl://127.0.0.1:993` și cu Exim pe `ssl://127.0.0.1:465`, cu adresa și parola căsuței. Expeditorul trebuie să fie căsuța autentificată, ca la orice client. Se poate intra doar cu căsuțe de pe acest server.
+- O parolă greșită primește codul 203 în loc de 200 (`install/webmail/include.php`), ca Protecția să poată număra încercările din jurnalul web.
+- **Trecerea de la Roundcube** se face singură la actualizare: contactele, grupurile (ca și categorii), numele și semnăturile sunt copiate o singură dată (`migrate-roundcube.php`). Mesajele sunt în Dovecot, deci nu se schimbă. Nu se copiază preferințele de afișare și adresele adunate automat. Tabelele Roundcube rămân în bază, iar codul lui e șters la următoarea rulare a installerului.
 - Adrese: `webmail.<hostname panel>` (certificat propriu, emis împreună cu cel al panelului, dar separat, ca un DNS lipsă să nu blocheze certificatul panelului) și `webmail.<domeniu>` pentru site-urile cu alias de panel (intră în certificatul și în DNS-ul site-ului, ca `panel.<domeniu>`).
 
 ## Notificări
