@@ -1,4 +1,7 @@
-package wpimport
+// Package sqldump runs SQL dumps through the database drivers. The mariadb
+// and psql programs also obey "\! command" lines, which would run on the
+// server as the panel.
+package sqldump
 
 import (
 	"bufio"
@@ -14,10 +17,6 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 )
-
-// A dump is run statement by statement through the database driver, not
-// with the mariadb program: that one also obeys "\! command" lines, which
-// would run on the server as the panel.
 
 const maxStatement = 256 << 20
 
@@ -237,14 +236,16 @@ func DumpDatabase(r io.Reader) string {
 	return string(m[1]) + string(m[2])
 }
 
-// Import runs a dump on db and returns how many statements it ran.
-func Import(ctx context.Context, db *sql.DB, r io.Reader) (int, error) {
+// Import runs a MariaDB or MySQL dump on db, after the setup statements in
+// the same session, and returns how many statements it ran. The rights of
+// db's account are the limit of what a dump can do.
+func Import(ctx context.Context, db *sql.DB, r io.Reader, setup ...string) (int, error) {
 	conn, err := db.Conn(ctx) // the dump sets session variables
 	if err != nil {
 		return 0, err
 	}
 	defer conn.Close()
-	for _, q := range []string{"SET NAMES utf8mb4", "SET SESSION sql_mode='NO_AUTO_VALUE_ON_ZERO'", "SET SESSION foreign_key_checks=0"} {
+	for _, q := range append([]string{"SET NAMES utf8mb4"}, setup...) {
 		if _, err := conn.ExecContext(ctx, q); err != nil {
 			return 0, err
 		}

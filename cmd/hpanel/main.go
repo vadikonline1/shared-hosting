@@ -393,7 +393,7 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 	if restic, err := exec.LookPath("restic"); err == nil {
 		m.Backups = &sites.Backups{
 			Runner: &backup.Runner{Bin: restic, CacheDir: filepath.Join(cfg.DataDir, "restic-cache")},
-			Dumper: &dbm.Dumper{DSN: cfg.DB.DSN},
+			Dumper: &dbm.Dumper{DSN: cfg.DB.DSN, Tool: db},
 			TmpDir: filepath.Join(cfg.DataDir, "backup-tmp"),
 			Notify: hub.Notify,
 		}
@@ -423,7 +423,7 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		if pg, err := dbm.OpenPostgres(cfg.Postgres.DSN); err == nil {
 			m.PG = pg
 			if m.Backups != nil {
-				m.Backups.PGDumper = &dbm.PGDumper{DSN: cfg.Postgres.DSN}
+				m.Backups.PGDumper = &dbm.PGDumper{DSN: cfg.Postgres.DSN, Tool: pg}
 			}
 		} else {
 			log.Printf("postgres: %v", err)

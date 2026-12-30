@@ -3,6 +3,8 @@ package dbm
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -10,11 +12,17 @@ import (
 	"os/exec"
 
 	"github.com/go-sql-driver/mysql"
+
+	"github.com/vadikonline1/shared-hosting/internal/sqldump"
 )
 
-// Dumper runs mariadb-dump / mariadb with the panel's MariaDB account. The
-// password travels in MYSQL_PWD (child environment), not on the command line.
-type Dumper struct{ DSN string }
+// Dumper runs mariadb-dump with the panel's MariaDB account. The password
+// travels in MYSQL_PWD (child environment), not on the command line.
+type Dumper struct {
+	DSN string
+	// Tool makes the account that imports use: it reaches one database only.
+	Tool Tooler
+}
 
 func (d *Dumper) args() ([]string, []string, error) {
 	cfg, err := mysql.ParseDSN(d.DSN)
@@ -69,19 +77,26 @@ func (d *Dumper) Dump(ctx context.Context, name, path string) error {
 	return f.Sync()
 }
 
-// Import loads SQL from r into a database.
+// Import loads SQL from r into a database, with the database's tool account
+// and through the driver: the file comes from the site and is not trusted.
 func (d *Dumper) Import(ctx context.Context, name string, r io.Reader) error {
-	if _, err := quote(name); err != nil {
+	pass := toolPassword()
+	if err := d.Tool.EnsureTool(ctx, name, name, pass); err != nil {
 		return err
 	}
-	args, env, err := d.args()
+	db, err := OpenAs(d.DSN, name, ToolUser(name), pass)
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, bin("mariadb", "mysql"), append(args, name)...)
-	cmd.Env, cmd.Stdin = env, r
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("import %s: %v %s", name, err, out)
+	defer db.Close()
+	if _, err := sqldump.Import(ctx, db, r); err != nil {
+		return fmt.Errorf("import %s: %w", name, err)
 	}
 	return nil
+}
+
+func toolPassword() string {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
