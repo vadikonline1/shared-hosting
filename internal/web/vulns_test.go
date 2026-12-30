@@ -26,7 +26,7 @@ func TestVulnerabilities(t *testing.T) {
 			admin = append(admin, s+"\n"+b)
 		}
 	}
-	m.NotifyUser = func(to, s, b string) { owner = append(owner, to+" "+s+"\n"+b) }
+	m.NotifyUser = func(u store.User, s, b string) { owner = append(owner, u.Email+" "+s+"\n"+b) }
 	down := false
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

@@ -640,12 +640,12 @@ func (m *Manager) tellOwners(n vulnNews) {
 	m.tellSite(n.Site.ID, sub, intro+"\n\nComponentă: versiunea curentă → versiunea necesară\n\n"+n.text(30), "/vulns", false)
 }
 
-// TellOwners mails the owners of a site, with a link to a page of the panel.
+// TellOwners notifies the owners of a site, with a link to a page of the panel.
 func (m *Manager) TellOwners(id int64, subject, body, page string) {
 	m.tellSite(id, subject, body, page, false)
 }
 
-// tellSite mails a site's owners, and the admin too if asked.
+// tellSite notifies a site's owners, and the admin too if asked.
 func (m *Manager) tellSite(id int64, subject, body, page string, admin bool) {
 	if admin && m.Notify != nil {
 		m.Notify(subject, body)
@@ -659,8 +659,6 @@ func (m *Manager) tellSite(id int64, subject, body, page string, admin bool) {
 		return
 	}
 	for _, u := range owners {
-		if u.Email != "" {
-			m.NotifyUser(u.Email, subject, body+"\n\n"+m.PanelURL+page)
-		}
+		m.NotifyUser(u, subject, body+"\n\n"+m.PanelURL+page)
 	}
 }

@@ -257,6 +257,19 @@ CREATE TABLE IF NOT EXISTS user_sites (
   site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
   PRIMARY KEY (user_id, site_id)
 );
+CREATE TABLE IF NOT EXISTS user_channels (
+  user_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,                   -- email, telegram, slack, discord
+  config TEXT NOT NULL DEFAULT '',      -- connected destination (JSON)
+  enabled INTEGER NOT NULL DEFAULT 1,
+  pending TEXT NOT NULL DEFAULT '',     -- waits for the code of its test message
+  code TEXT NOT NULL DEFAULT '',        -- hash
+  code_exp INTEGER NOT NULL DEFAULT 0,
+  tries INTEGER NOT NULL DEFAULT 0,
+  last_ok INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (user_id, kind)
+);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY,
   at INTEGER NOT NULL,

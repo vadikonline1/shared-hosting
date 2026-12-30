@@ -157,9 +157,9 @@ type Manager struct {
 
 	// VulnSources are the vulnerability databases; nil = no scanner.
 	VulnSources *vulnscan.Sources
-	// NotifyUser mails one panel user; PanelURL is the panel's address in
+	// NotifyUser tells one panel user, on the channels they chose; PanelURL is the panel's address in
 	// those messages.
-	NotifyUser func(to, subject, body string)
+	NotifyUser func(u store.User, subject, body string)
 	PanelURL   string
 	vulnMu     sync.Mutex // one scan at a time
 

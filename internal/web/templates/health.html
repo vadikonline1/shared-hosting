@@ -75,7 +75,7 @@
   <form method="post" action="/health/settings" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="field">Cât de des<select name="every">{{range $d.Intervals}}<option value="{{.}}" {{if eq . $d.Every}}selected{{end}}>la {{.}} min</option>{{end}}<option value="0" {{if eq $d.Every 0}}selected{{end}}>oprită</option></select></label>
-    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Primești notificare după două verificări eșuate la rând (un minut între ele) și încă una când site-ul revine, pe e-mail{{if $d.Telegram}} și Telegram{{else}}; <a href="/settings#notify">configurează Telegram</a>{{end}}.</span></p>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Primești notificare după două verificări eșuate la rând (un minut între ele) și încă una când site-ul revine, pe <a href="/account#notify">canalele alese în Contul meu</a>.</span></p>
     <div class="form-actions"><button class="sm">Salvează</button></div>
   </form>
 </section>{{end}}

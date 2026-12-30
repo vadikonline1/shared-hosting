@@ -95,7 +95,7 @@
         <td class="mute hide-sm">{{.Count}}</td></tr>{{end}}</tbody>
     </table></div>
     <label class="check"><input type="checkbox" name="hide_files" value="1" {{if .Set.HideFiles}}checked{{end}}> Refuză pe toate site-urile fișierele care nu trebuie să fie publice (.env, .git, .sql, .bak)</label>
-    <label class="check"><input type="checkbox" name="notify" value="1" {{if .Set.Notify}}checked{{end}}> Trimite-mi pe e-mail și Telegram IP-urile blocate, adunate la 15 minute</label>
+    <label class="check"><input type="checkbox" name="notify" value="1" {{if .Set.Notify}}checked{{end}}> Trimite administratorilor o notificare cu IP-urile blocate, adunate la 15 minute</label>
     <div class="form-actions"><button>Salvează regulile</button></div>
   </form>
 </section>
