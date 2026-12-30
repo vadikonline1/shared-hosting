@@ -59,6 +59,7 @@ type Engine struct {
 	web      string    // WebRules in use, to notice changes
 	webAt    time.Time // zero: apply the next change at once
 	refresh  chan bool
+	robots   map[store.BotHit]store.BotCount // seen since the last minute
 }
 
 type countKey struct {
@@ -706,6 +707,7 @@ func (e *Engine) Run(ctx context.Context) {
 			safely(e.ingest)
 			safely(e.syncWeb)
 		case <-slow.C:
+			safely(e.saveBots)
 			safely(func() {
 				now := e.now()
 				e.mu.Lock()
@@ -762,6 +764,7 @@ func (e *Engine) webLine(l string) {
 	for _, ev := range r.Events() {
 		e.Observe(ev)
 	}
+	e.countBot(r)
 	if r.Status == 200 && r.Method == "GET" && r.Site() != "" && leakPathRe.MatchString(r.Path) {
 		select {
 		case e.leaks <- r:

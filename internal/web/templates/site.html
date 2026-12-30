@@ -123,6 +123,27 @@
 </section>
 {{end}}
 
+<section id="bots" data-tab class="stack-lg">
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cpu"/></svg>Boți și inteligență artificială</h2>
+      <p>Roboții aleși primesc eroarea 403 în loc de paginile site-ului. Google, Bing și celelalte motoare de căutare nu sunt blocate niciodată aici.</p></div></div>
+    <form method="post" action="/sites/{{$s.ID}}/bots" class="stack bot-form">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label class="check"><input type="radio" name="mode" value="server" {{if not .Data.BotOwn}}checked{{end}}> Ca pe server: {{.Data.BotServer}}</label>
+      <label class="check"><input type="radio" name="mode" value="own" {{if .Data.BotOwn}}checked{{end}}> Aleg pentru acest site</label>
+      {{template "botKinds" .Data.BotKinds}}
+      <div class="form-actions"><button>Salvează</button></div>
+    </form>
+  </div>
+  {{if .Data.BotCounted}}{{template "botSeen" .Data.BotSums}}{{end}}
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#file-text"/></svg>Google Gemini și Apple Intelligence</h2>
+      <p>Google și Apple citesc paginile pentru AI cu aceiași roboți ca pentru căutare, deci nu pot fi blocați separat. Respectă însă fișierul <code>robots.txt</code>: adaugă rândurile de mai jos și conținutul nu mai e folosit pentru antrenare. Poziția în căutare nu se schimbă.</p></div>
+      <button type="button" class="ghost sm" data-copy="{{.Data.BotRobots}}"><svg><use href="/static/icons.svg#copy"/></svg><span>Copiază rândurile</span></button></div>
+    <pre class="code">{{.Data.BotRobots}}</pre>
+  </div>
+</section>
+
 <section id="domains" data-tab>
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Domenii și subdomenii</h2>

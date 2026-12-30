@@ -72,6 +72,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Validarea configurației OLS generate înainte de scriere și reload. Se verifică structura, blocurile permise și referințele (vhost-uri, handlere, certificate). O configurație invalidă nu se scrie, iar un site cu certificat lipsă rămâne pe HTTP.
 - [x] Extensii PHP pornite și oprite per site, extensii implicite pe server și php.ini per site (site → PHP, Setări → PHP)
 - [x] Vulnerabilități: scanare în fiecare noapte, versiunea curentă și cea necesară, notificări pentru admin și proprietar, oprirea site-urilor care pot fi preluate până la remedierea confirmată
+- [x] Boți răi și crawlere AI refuzate după nume, cu alegere pe server și pe fiecare site, și lista roboților văzuți
 - [x] Cache de pagini per site, cu golire automată la modificări și măsurarea vitezei (site → Viteză); pornit implicit la WordPress nou
 - [x] PHP fără memorie ocupată de site-urile nevizitate
 - [x] Comparație OpenLiteSpeed cu NGINX + PHP-FPM: rămâne OpenLiteSpeed (măsurători în ARCHITECTURE.md)

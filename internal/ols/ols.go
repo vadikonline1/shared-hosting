@@ -74,6 +74,9 @@ type Site struct {
 	// NoWWW: www.<domain> is not served (subdomains).
 	NoWWW bool
 
+	// BotRules are rewrite rules that refuse robots (package bots).
+	BotRules string
+
 	// Cache is the page cache of a PHP site.
 	Cache Cache
 }
@@ -84,7 +87,7 @@ type Cache struct {
 	// shared by all sites). OLS creates it. Pages are kept only when an
 	// answer asks for it.
 	Store string
-	// Rules are rewrite rules that come first; Prepend is the PHP file that
+	// Rules are rewrite rules that come before the site's; Prepend is the PHP file that
 	// runs before the application. Both "" = the panel keeps no pages.
 	Rules, Prepend string
 }
@@ -836,8 +839,9 @@ context {{.CachePurge}} {
 rewrite {
   enable                  1
   autoLoadHtaccess        1
-{{- if or .S.SSL .Hide .S.DenyDirs .S.Cache.Rules (and .S.Secrets (not .S.Upstream))}}
-  rules                   <<<END_rules{{if .S.Cache.Rules}}
+{{- if or .S.SSL .Hide .S.DenyDirs .S.BotRules .S.Cache.Rules (and .S.Secrets (not .S.Upstream))}}
+  rules                   <<<END_rules{{if .S.BotRules}}
+{{.S.BotRules}}{{end}}{{if .S.Cache.Rules}}
 {{.S.Cache.Rules}}{{end}}` + hideFiles + `
 {{- if .S.SSL}}
 RewriteCond %{HTTPS} !on

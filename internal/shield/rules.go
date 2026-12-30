@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vadikonline1/shared-hosting/internal/bots"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -249,7 +250,7 @@ var (
 		`%00`, `\x00`,
 	}, "|") + `)`)
 
-	toolRe = regexp.MustCompile(`(?i)(sqlmap|nikto|nuclei|wpscan|zgrab|masscan|nmap scripting|dirbuster|gobuster|feroxbuster|ffuf|wfuzz|acunetix|nessus|openvas|netsparker|arachni|havij|jorgee|l9explore|l9tcpid|w3af|joomscan|commix|hydra|morfeus|zmeu|libredtail|xfa1|visionheight|expanse, a palo|censysinspect|internetmeasurement|leakix|odin;|modat|genomecrawler)`)
+	toolRe = regexp.MustCompile("(?i)" + bots.Expr(bots.Tools))
 
 	aiRe = regexp.MustCompile(`(?i)(GPTBot|ClaudeBot|anthropic-ai|CCBot|Bytespider|Amazonbot|meta-externalagent|PerplexityBot|cohere-ai|Diffbot|ImagesiftBot|omgili|Timpibot|Applebot-Extended|Google-Extended|DataForSeoBot)`)
 

@@ -366,6 +366,19 @@ Are două jumătăți:
 - Limită: cu `--shared-sites-user` PHP-ul site-urilor rulează ca utilizatorul workerilor OLS, deci un site compromis ar putea scrie în jurnalul comun. Cu utilizatori per site (implicit) nu poate.
 - Limită: un atac volumetric (DDoS) care umple banda serverului nu poate fi oprit pe server. Pentru acela trebuie proxy Cloudflare sau protecția furnizorului.
 
+## Boți și inteligență artificială
+
+Panel → Protecție → Boți și AI (alegerea serverului) și site → Boți și AI (alegerea site-ului, și pentru clienți). Codul e în `internal/bots`.
+
+- Roboții sunt recunoscuți după User-Agent și primesc 403 de la OpenLiteSpeed, prin reguli de rewrite puse înaintea cache-ului de pagini, a redirecționării spre HTTPS și a aplicației. Regula e aceeași pentru toate tipurile de site și pentru domeniile lor suplimentare.
+- Grupuri: boți răi și crawlere AI (refuzate implicit), căutare și asistenți AI, boți SEO (permise implicit: primii aduc vizitatori, ceilalți pot fi folosiți chiar de proprietar).
+- Alegerea serverului e în setarea `bots`; coloana `sites.bots` e goală cât timp site-ul o urmează, `-` înseamnă că nu refuză pe nimeni.
+- Nu sunt refuzate niciodată: motoarele de căutare, previzualizările de linkuri (Facebook, WhatsApp, Telegram), clienții HTTP generali (`curl`, biblioteci: îi folosesc aplicațiile și plățile), `robots.txt`, fișierele de verificare ACME și cererile unui WordPress către el însuși (`WordPress/…`, numele conține adresa site-ului).
+- Google-Extended și Applebot-Extended există doar în `robots.txt`: Google și Apple citesc paginile pentru AI cu roboții de căutare. Panelul arată rândurile de adăugat, fișierul rămâne al site-ului.
+- Protecția numără din jurnalul web roboții recunoscuți, pe zi și pe site (`bot_hits`, 30 de zile). Un robot refuzat după nume nu e socotit scanare, ca IP-ul lui să nu fie blocat pe site-urile care îl vor. Adresele inexistente (404) se numără în continuare. Regula „Crawlere AI” din Protecție, oprită implicit, blochează IP-ul pe tot serverul.
+- Fără firewall gestionat de panel (`--firewall none`) nu există pagina Protecție: se aplică alegerea implicită, fiecare site o poate schimba, iar roboții nu sunt numărați.
+- Limită: un robot care se dă drept browser nu e recunoscut după nume. Îl opresc regulile de scanare și de prea multe cereri din Protecție.
+
 ## Actualizările de securitate ale sistemului
 
 Panel → Setări → Sistem (`internal/osupdate`). Sunt pornite implicit, noaptea la ora 04:00; ora se alege din panel. Panelul nu instalează nimic: scrie doar setările și o cerere în `run/`, iar root le validează din nou.

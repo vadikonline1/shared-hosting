@@ -52,8 +52,9 @@ func TestPageCachePerSite(t *testing.T) {
 		}
 	}
 	// The site's own rules and redirects come after the cache's.
-	if strings.Index(c, "E=HP_CACHE:1") > strings.Index(c, "autoLoadHtaccess")+200 {
-		t.Error("cache rules are not first")
+	// Refused robots come before both, or they would be served from the cache.
+	if i := strings.Index(c, "E=HP_CACHE:1"); i > strings.Index(c, `(\.env(`) || i < strings.Index(c, "GPTBot") {
+		t.Error("cache rules are not in their place")
 	}
 	if b, _ := os.ReadFile(php); !strings.Contains(string(b), "const TTL = 600;") {
 		t.Fatal("PHP part missing")

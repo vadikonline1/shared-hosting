@@ -200,6 +200,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /settings/php/{op}", adminOnly(s.phpDefaults))
 	authed.HandleFunc("POST /sites/{id}/cache", s.pageCacheSave)
 	authed.HandleFunc("POST /sites/{id}/cache/{op}", s.pageCacheOp)
+	authed.HandleFunc("POST /sites/{id}/bots", s.siteBotsSave)
 	authed.HandleFunc("POST /settings/cache", adminOnly(s.pageCacheDefaults))
 	authed.HandleFunc("POST /sites/{id}/wildcard", adminOnly(s.siteWildcard))
 	authed.HandleFunc("POST /sites/{id}/suspend", s.siteSuspend)

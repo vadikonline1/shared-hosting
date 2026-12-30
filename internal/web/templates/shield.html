@@ -25,6 +25,7 @@
   <a href="#bans"><svg class="i i-sm"><use href="/static/icons.svg#ban"/></svg>Blocate <span class="count">{{.Total}}</span></a>
   <a href="#allow"><svg class="i i-sm"><use href="/static/icons.svg#check-circle"/></svg>Lista albă</a>
   <a href="#rules"><svg class="i i-sm"><use href="/static/icons.svg#settings"/></svg>Reguli</a>
+  <a href="#bots"><svg class="i i-sm"><use href="/static/icons.svg#cpu"/></svg>Boți și AI</a>
   <a href="#lists"><svg class="i i-sm"><use href="/static/icons.svg#layers"/></svg>Liste publice</a>
   <a href="#log"><svg class="i i-sm"><use href="/static/icons.svg#history"/></svg>Jurnal</a>
 </nav>
@@ -98,6 +99,19 @@
     <div class="form-actions"><button>Salvează regulile</button></div>
   </form>
 </section>
+
+<div id="bots" data-tab class="stack-lg">
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cpu"/></svg>Boți și inteligență artificială</h2>
+    <p>Ce roboți sunt refuzați (eroare 403) pe toate site-urile. Fiecare site poate alege altfel, în pagina lui → Boți și AI. Google, Bing și celelalte motoare de căutare nu sunt blocate niciodată aici.</p></div></div>
+  <form method="post" action="/shield/bots" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    {{template "botKinds" .BotKinds}}
+    <div class="form-actions"><button>Salvează</button></div>
+  </form>
+</section>
+{{template "botSeen" .BotSums}}
+</div>
 
 <section class="card" id="lists" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#layers"/></svg>Liste publice</h2>
