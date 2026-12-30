@@ -1041,7 +1041,7 @@ else
   echo "dezactivată"
 fi
 
-# ------------------------------------------- certificates in the server's files
+# ------------------------------------------- certificates in the sites' files
 [[ -f "$DATA_DIR/run/cert-scan-request" ]] || install -o "$PANEL_USER" -g "$PANEL_USER" -m 0640 /dev/null "$DATA_DIR/run/cert-scan-request"
 install -m 0644 "$REPO_DIR"/install/systemd/hpanel-cert-scan.service "$REPO_DIR"/install/systemd/hpanel-cert-scan.timer \
   "$REPO_DIR"/install/systemd/hpanel-cert-scan.path /etc/systemd/system/

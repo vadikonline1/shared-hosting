@@ -25,7 +25,7 @@ const day = 24 * time.Hour
 const (
 	CertPanel = "panel" // issued and renewed by the panel
 	CertEdge  = "edge"  // what visitors get, when it is not the panel's
-	CertFile  = "file"  // found in the server's files
+	CertFile  = "file"  // found in the sites' files
 )
 
 // WatchedCert is a certificate whose end is watched.
@@ -48,11 +48,18 @@ type WatchedCert struct {
 
 // Days left, rounded up: "3" during the last 72 hours; 0 = expired.
 func (c WatchedCert) Days() int {
-	left := time.Until(c.NotAfter)
+	return daysLeft(c.NotAfter, time.Now())
+}
+
+// daysLeft works in seconds: a Duration ends at 292 years, and "never" is
+// written as the year 9999.
+func daysLeft(end, now time.Time) int {
+	const d = int64(day / time.Second)
+	left := end.Unix() - now.Unix()
 	if left <= 0 {
 		return 0
 	}
-	return int((left + day - 1) / day)
+	return int((left + d - 1) / d)
 }
 
 // Expired reports whether the certificate is no longer valid.
@@ -285,7 +292,7 @@ func certNotice(l []WatchedCert, now time.Time) (subject, body string) {
 	if len(l) == 0 {
 		return "", ""
 	}
-	left := func(c WatchedCert) int { return max(0, int((c.NotAfter.Sub(now)+day-1)/day)) }
+	left := func(c WatchedCert) int { return daysLeft(c.NotAfter, now) }
 	slices.SortStableFunc(l, func(a, b WatchedCert) int { return cmp.Compare(left(a), left(b)) })
 	mark := "⚠️"
 	if left(l[0]) <= 3 {
