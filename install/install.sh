@@ -348,8 +348,8 @@ open_setup_port() {
   if systemctl is-active --quiet firewalld; then
     # Runtime only: a restart of firewalld closes it too.
     firewall-cmd -q --query-port="$SETUP_PORT/tcp" || { firewall-cmd -q --add-port="$SETUP_PORT/tcp"; SETUP_FW=firewalld; }
-  elif command -v ufw >/dev/null && LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active' \
-      && ! LC_ALL=C ufw status | grep -qE "^$SETUP_PORT(/tcp)? +ALLOW"; then
+  elif command -v ufw >/dev/null && grep -q '^Status: active' <<<"$(LC_ALL=C ufw status 2>/dev/null)" \
+      && ! grep -qE "^$SETUP_PORT(/tcp)? +ALLOW" <<<"$(LC_ALL=C ufw status)"; then
     ufw allow "$SETUP_PORT/tcp" >/dev/null; SETUP_FW=ufw
   fi
 }
@@ -542,6 +542,12 @@ if [[ ! -f "$DB_PASS_FILE" ]]; then
 else
   DB_PASS="$(cat "$DB_PASS_FILE")"
 fi
+# Rocky's package listens on every address (Ubuntu's only locally); the
+# firewall closes the port, but nothing needs it open. Not changed on a
+# server that had MariaDB before, or on updates.
+if [[ $FAMILY == rhel && $INSTALLED == 0 && ! -e /etc/my.cnf.d/hpanel.cnf ]] && ! grep -qi '^pkg mariadb-server' "$ETC/preinstalled" 2>/dev/null; then
+  printf '# hpanel: only programs on this server\n[mysqld]\nbind-address=127.0.0.1\n' >/etc/my.cnf.d/hpanel.cnf
+fi
 systemctl enable --now mariadb
 DB_SOCK="$(mariadb -N -e 'SELECT @@socket')"
 mariadb -e "CREATE USER IF NOT EXISTS 'hpanel'@'localhost' IDENTIFIED BY '$DB_PASS';
@@ -599,7 +605,9 @@ if [[ $WITH_MAIL == 1 ]]; then
     setfacl -R -m "u:$PANEL_USER:rX" -m "d:u:$PANEL_USER:rX" "$(dirname "$EXIM_LOG")" || warn "jurnalul Exim nu poate fi citit de protecție"
   fi
   systemctl enable dovecot "$EXIM_SVC"
-  systemctl restart dovecot "$EXIM_SVC"
+  # The panel of an older version may stop the unused Dovecot right now
+  # ("Job canceled"): once more then.
+  systemctl restart dovecot "$EXIM_SVC" || { sleep 3; systemctl restart dovecot "$EXIM_SVC"; }
   MAIL_PORTS="25,465,587,993,995"
   WEBMAIL=0
   if [[ $WITH_WEBMAIL == 1 ]]; then
@@ -704,12 +712,37 @@ if [[ $WITH_DOCKER == 1 ]]; then
   systemctl disable --now docker.service docker.socket 2>/dev/null || true
 
   id "$APPS_USER" >/dev/null 2>&1 || useradd --system --gid "$APPS_USER" --home-dir "$APPS_HOME" --create-home --shell "$NOLOGIN" "$APPS_USER"
+  # A directory that was there before the user (left by an older install) is
+  # not taken over by useradd, and Docker could not start.
+  chown "$APPS_USER:$APPS_USER" "$APPS_HOME"
+  [[ -d "$APPS_HOME/docker" && ! -L "$APPS_HOME/docker" && $(stat -c %u "$APPS_HOME/docker") == 0 ]] && chown "$APPS_USER:$APPS_USER" "$APPS_HOME/docker"
   chmod 0700 "$APPS_HOME"
   # App containers bind-mount site dirs (group hpsites); the panel talks to
   # the rootless daemon socket (group hpapps).
   usermod -aG "$SITES_USER" "$APPS_USER"
   grep -q "^$APPS_USER:" /etc/subuid || echo "$APPS_USER:300000:65536" >> /etc/subuid
   grep -q "^$APPS_USER:" /etc/subgid || echo "$APPS_USER:300000:65536" >> /etc/subgid
+
+  # With cgroup v2 rootless Docker asks systemd for each container's cgroup,
+  # through the session bus of its user. hpapps never logs in, so without
+  # lingering there is no such session and no container starts ("open
+  # /sys/fs/cgroup/user.slice/user-N.slice/cgroup.controllers").
+  loginctl enable-linger "$APPS_USER" || warn "loginctl enable-linger $APPS_USER a eșuat: aplicațiile Docker/Node.js nu vor porni"
+  APPS_UID="$(id -u "$APPS_USER")"
+  DOCKER_DROPIN=/etc/systemd/system/hpapps-docker.service.d/hpanel-session.conf
+  install -d -m 0755 "$(dirname "$DOCKER_DROPIN")"
+  cat > "$DOCKER_DROPIN.new" <<DROPIN
+# Written by install.sh: the session of $APPS_USER, for the containers' cgroups.
+[Unit]
+Wants=user@$APPS_UID.service
+After=user@$APPS_UID.service
+
+[Service]
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$APPS_UID/bus
+DROPIN
+  DOCKER_RESTART=0
+  cmp -s "$DOCKER_DROPIN.new" "$DOCKER_DROPIN" || DOCKER_RESTART=1
+  mv "$DOCKER_DROPIN.new" "$DOCKER_DROPIN"
 
   # Ubuntu 24.04+ restricts unprivileged user namespaces through AppArmor.
   if [[ -d /etc/apparmor.d ]] && [[ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" == 1 ]]; then
@@ -944,7 +977,10 @@ fi
 # disabled: an update leaves it so. The panel starts it when a site needs it.
 DOCKER_OFF=0
 [[ $WITH_DOCKER == 1 && "$(systemctl is-enabled hpapps-docker.service 2>/dev/null || true)" == disabled ]] && DOCKER_OFF=1
-[[ $WITH_DOCKER == 1 ]] && install -m 0644 "$REPO_DIR"/install/systemd/hpapps-docker.service /etc/systemd/system/
+if [[ $WITH_DOCKER == 1 ]]; then
+  cmp -s "$REPO_DIR"/install/systemd/hpapps-docker.service /etc/systemd/system/hpapps-docker.service || DOCKER_RESTART=1
+  install -m 0644 "$REPO_DIR"/install/systemd/hpapps-docker.service /etc/systemd/system/
+fi
 systemctl daemon-reload
 systemctl enable --now hpanel-ols-reload.path
 systemctl enable --now hpanel-services.path
@@ -973,7 +1009,11 @@ fi
 if [[ $WITH_DOCKER == 1 && $DOCKER_OFF == 1 ]]; then
   log "Docker rootless e oprit din panel: rămâne oprit"
 elif [[ $WITH_DOCKER == 1 ]]; then
-  systemctl enable --now hpapps-docker.service
+  systemctl daemon-reload
+  # A daemon with older settings may be unable to start containers or refuse
+  # the panel: restart it once (its containers come back by themselves).
+  if [[ $DOCKER_RESTART == 1 ]]; then systemctl stop hpapps-docker.service 2>/dev/null || true; fi
+  systemctl enable --now hpapps-docker.service || true
   for _ in $(seq 1 30); do [[ -S $DOCKER_SOCK ]] && break; sleep 1; done
   [[ -S $DOCKER_SOCK ]] || warn "Docker rootless nu a pornit: journalctl -u hpapps-docker"
 fi

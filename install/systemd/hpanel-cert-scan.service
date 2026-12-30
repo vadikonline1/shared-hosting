@@ -4,6 +4,8 @@
 # its report. No network.
 [Unit]
 Description=hpanel: find certificates in the sites' files
+# No limit: at one, systemd stops watching the file for good.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

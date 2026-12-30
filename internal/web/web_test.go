@@ -107,9 +107,17 @@ func (f *fakeApps) Create(_ context.Context, s docker.Spec) (string, error) {
 	f.specs[s.Name] = s
 	return s.Name, nil
 }
-func (f *fakeApps) Start(_ context.Context, n string) error   { f.running[n] = true; return nil }
-func (f *fakeApps) Stop(_ context.Context, n string) error    { f.running[n] = false; return nil }
-func (f *fakeApps) Restart(_ context.Context, n string) error { f.running[n] = true; return nil }
+func (f *fakeApps) Start(_ context.Context, n string) error {
+	if _, ok := f.specs[n]; !ok {
+		return docker.ErrNoSuchContainer
+	}
+	f.running[n] = true
+	return nil
+}
+func (f *fakeApps) Stop(_ context.Context, n string) error { f.running[n] = false; return nil }
+func (f *fakeApps) Restart(ctx context.Context, n string) error {
+	return f.Start(ctx, n)
+}
 func (f *fakeApps) Remove(_ context.Context, n string) error {
 	delete(f.specs, n)
 	delete(f.running, n)
@@ -492,6 +500,13 @@ func TestNodeAppProxyAndCloudflare(t *testing.T) {
 	}
 
 	// Stop, logs, invalid env.
+	e.post("/sites/1/app/stop", url.Values{})
+	// Docker lost the container: start makes it again.
+	delete(e.apps.specs, "hpapp-app_ro")
+	e.post("/sites/1/app/start", url.Values{})
+	if _, ok := e.apps.specs["hpapp-app_ro"]; !ok || !e.apps.running["hpapp-app_ro"] {
+		t.Fatal("start did not recreate the missing container")
+	}
 	e.post("/sites/1/app/stop", url.Values{})
 	if e.apps.running["hpapp-app_ro"] {
 		t.Fatal("stop ignored")

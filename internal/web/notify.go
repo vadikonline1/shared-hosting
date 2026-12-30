@@ -14,7 +14,7 @@ const (
 	SettingTGToken     = "telegram_token"
 	SettingTGChat      = "telegram_chat"
 	SettingTGTopic     = "telegram_topic" // topic of a forum group, optional
-	SettingNotifyDaily = "notify_daily" // "off" disables the daily report
+	SettingNotifyDaily = "notify_daily"   // "off" disables the daily report
 )
 
 func mask(v string) string {

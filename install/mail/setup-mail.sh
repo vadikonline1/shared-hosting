@@ -14,7 +14,7 @@ VMAIL_DIR="${VMAIL_DIR:-/var/vmail}"
 DKIM_SELECTOR="${DKIM_SELECTOR:-hpanel}"
 ANTISPAM_LINE="# antispam dezactivat"
 if [[ "${ANTISPAM:-0}" == 1 ]]; then
-  if exim -bV 2>/dev/null | grep -q Content_Scanning; then ANTISPAM_LINE="HP_ANTISPAM = yes"
+  if [[ "$(exim -bV 2>/dev/null)" == *Content_Scanning* ]]; then ANTISPAM_LINE="HP_ANTISPAM = yes"
   else echo "ATENȚIE: Exim fără Content_Scanning: antispam dezactivat" >&2; fi
 fi
 NOLOGIN="$(command -v nologin || echo /sbin/nologin)"

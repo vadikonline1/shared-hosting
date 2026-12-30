@@ -24,9 +24,12 @@ DB_NAME=hpwebmail
 PHP_CLI="$(dirname "$PHP_BIN")/php"
 [[ -x "$PHP_CLI" ]] || { echo "lipsește $PHP_CLI" >&2; exit 1; }
 
+# Read once into a variable: with pipefail, "php -m | grep -q" fails now and
+# then, when grep stops at the match while php is still writing.
 missing=()
+modules="$("$PHP_CLI" -m 2>/dev/null || true)"
 for m in pdo_mysql mbstring intl dom openssl session filter; do
-  "$PHP_CLI" -m 2>/dev/null | grep -qix "$m" || missing+=("$m")
+  grep -qix "$m" <<<"$modules" || missing+=("$m")
 done
 if (( ${#missing[@]} )); then
   echo "PHP-ului ($PHP_CLI) îi lipsesc extensiile: ${missing[*]}" >&2

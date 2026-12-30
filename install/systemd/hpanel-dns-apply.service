@@ -2,6 +2,8 @@
 # checked again (names, named-checkzone, named-checkconf) before BIND loads them.
 [Unit]
 Description=Load hpanel DNS zones into BIND
+# No limit: at one, systemd stops watching the file for good.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

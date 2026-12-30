@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -57,12 +58,12 @@ ActiveEnterTimestamp=
 `
 
 func TestValidate(t *testing.T) {
-	for _, r := range []Request{{"lsws", "restart", false}, {"mariadb", "stop", false}, {"hpapps-docker", "start", false}} {
+	for _, r := range []Request{{Unit: "lsws", Action: "restart", Auto: false}, {Unit: "mariadb", Action: "stop", Auto: false}, {Unit: "hpapps-docker", Action: "start", Auto: false}} {
 		if err := r.Validate(); err != nil {
 			t.Error(r, err)
 		}
 	}
-	for _, r := range []Request{{"lsws", "stop", false}, {"sshd", "stop", false}, {"mariadb", "mask", false}, {"--now", "start", false}} {
+	for _, r := range []Request{{Unit: "lsws", Action: "stop", Auto: false}, {Unit: "sshd", Action: "stop", Auto: false}, {Unit: "mariadb", Action: "mask", Auto: false}, {Unit: "--now", Action: "start", Auto: false}} {
 		if r.Validate() == nil {
 			t.Error("accepted", r)
 		}
@@ -188,5 +189,91 @@ func TestApplyAndReconcile(t *testing.T) {
 	logb, _ = os.ReadFile(filepath.Join(d, "log"))
 	if !strings.Contains(string(logb), "enable --now -- dovecot") {
 		t.Fatal(string(logb))
+	}
+}
+
+// Held mail is changed by root, with nothing but message ids from the panel.
+func TestEximQueue(t *testing.T) {
+	const id = "1xisYo-00000000eZR-0Xvy"
+	for _, r := range []Request{
+		{Unit: EximQueue, Action: "stop", Msgs: []string{id}},
+		{Unit: EximQueue, Action: "remove"},
+		{Unit: EximQueue, Action: "remove", Msgs: []string{"-bS"}},
+		{Unit: EximQueue, Action: "deliver", Msgs: []string{id, "x;id"}},
+		{Unit: "mariadb", Action: "restart", Msgs: []string{id}},
+	} {
+		if r.Validate() == nil {
+			t.Errorf("accepted %+v", r)
+		}
+	}
+	d := t.TempDir()
+	spool, res := filepath.Join(d, "services"), filepath.Join(d, "result.json")
+	os.Mkdir(spool, 0o700)
+	var got []string
+	old := runCmd
+	defer func() { runCmd = old }()
+	runCmd = func(name string, args ...string) error {
+		got = append(got, strings.Join(args, " "))
+		return nil
+	}
+	c := &Controller{Spool: spool}
+	ids := make([]string, MaxMsgs+1)
+	for i := range ids {
+		ids[i] = id
+	}
+	if err := c.MailQueue("remove", ids); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.MailQueue("deliver", ids[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(spool, res, "false"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 || strings.Count(got[0], id) != MaxMsgs || got[1] != "-Mrm "+id || got[2] != "-Mt "+id || !strings.HasSuffix(got[3], " -M "+id) {
+		t.Fatalf("%q", got)
+	}
+	if r := Results(res); len(r) != 0 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// An automatic stop during an install or update made the installer fail.
+func TestNoAutoStopWhileInstalling(t *testing.T) {
+	d := t.TempDir()
+	spool := filepath.Join(d, "spool")
+	os.Mkdir(spool, 0o755)
+	os.WriteFile(filepath.Join(d, "show"), []byte(show), 0o644)
+	sc := fakeSystemctl(t, d)
+	old := installLock
+	installLock = filepath.Join(d, "lock")
+	t.Cleanup(func() { installLock = old })
+	f, err := os.Create(installLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	run := func() string {
+		t.Helper()
+		for _, r := range []Request{{Unit: "dovecot", Action: "stop", Auto: true}, {Unit: "lsws", Action: "restart"}} {
+			if err := Submit(spool, r); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := Apply(spool, filepath.Join(d, "result.json"), sc); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(d, "log"))
+		return string(b)
+	}
+	if got := run(); strings.Contains(got, "dovecot") || !strings.Contains(got, "restart -- lsws") {
+		t.Fatalf("while installing: %q", got)
+	}
+	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	if got := run(); !strings.Contains(got, "disable --now -- dovecot") {
+		t.Fatalf("after: %q", got)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/backup"
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/siteusers"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -42,7 +43,8 @@ type Backups struct {
 }
 
 // Excluded from site backups: rebuildable or transient data.
-var backupExcludes = []string{"tmp", "logs", "backup", "restore-*", "node_modules"}
+var backupExcludes = append([]string{"tmp", "logs", "backup", "restore-*", "node_modules",
+	".gunicorn"}, siteusers.KeyDirs...) // a running program's control socket; private keys
 
 // Below this much free space (or 10%) old copies are deleted before a run.
 const backupMinFree = 2 << 30
@@ -102,10 +104,17 @@ func (m *Manager) BackupSite(ctx context.Context, tgt *store.BackupTarget, site 
 	if err != nil {
 		return err
 	}
-	snap, err := m.backupSite(ctx, tgt, site)
+	snap, unread, err := m.backupSite(ctx, tgt, site)
 	msg := "snapshot " + snap
 	if err != nil {
 		msg = err.Error()
+	} else if n := len(unread); n > 0 {
+		names := strings.Join(unread[:min(n, 10)], ", ")
+		if n > 10 {
+			names += fmt.Sprintf(" și încă %d", n-10)
+		}
+		msg += fmt.Sprintf(". Lipsesc %d fișiere sau directoare pe care panoul nu le poate citi: %s", n, names)
+		m.backupNotify("Backup incomplet: "+site.Domain, fmt.Sprintf("Destinație: %s\n\nBackup creat, %s", tgt.Name, msg))
 	}
 	_ = m.Store.FinishBackupRun(runID, err == nil, msg)
 	if err != nil && b.Notify != nil {
@@ -114,23 +123,23 @@ func (m *Manager) BackupSite(ctx context.Context, tgt *store.BackupTarget, site 
 	return err
 }
 
-func (m *Manager) backupSite(ctx context.Context, tgt *store.BackupTarget, site *store.Site) (string, error) {
+func (m *Manager) backupSite(ctx context.Context, tgt *store.BackupTarget, site *store.Site) (string, []string, error) {
 	b := m.Backups
 	t, err := toTarget(tgt)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	dumpDir := filepath.Join(b.TmpDir, site.Domain, "databases")
 	if err := os.RemoveAll(filepath.Dir(dumpDir)); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := os.MkdirAll(dumpDir, 0o700); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer os.RemoveAll(filepath.Dir(dumpDir))
 	dbs, err := m.Store.Databases(site.ID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	for _, d := range dbs {
 		dumper, file := b.Dumper, d.Name+".sql"
@@ -138,34 +147,45 @@ func (m *Manager) backupSite(ctx context.Context, tgt *store.BackupTarget, site 
 			dumper, file = b.PGDumper, d.Name+".pg.sql"
 		}
 		if dumper == nil {
-			return "", fmt.Errorf("nu pot salva baza %s: lipsește pg_dump", d.Name)
+			return "", nil, fmt.Errorf("nu pot salva baza %s: lipsește pg_dump", d.Name)
 		}
 		if err := dumper.Dump(ctx, d.Name, filepath.Join(dumpDir, file)); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
+	m.openPrivate(site)
 	if t.Kind == "site" {
 		return m.archiveSite(t, site, dumpDir)
 	}
 	// Re-check the repository each run: a local directory can be wiped or a
 	// bucket recreated; init is a no-op when the repository exists.
 	if err := b.Runner.Init(ctx, t); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	m.freeSpace(ctx, tgt, t, []string{site.Domain})
 	paths := []string{m.OLS.SiteRoot(site.Domain), dumpDir}
 	excludes := m.backupExcludesFor(site, m.OLS.SiteRoot(site.Domain))
-	snap, err := b.Runner.Backup(ctx, t, site.Domain, paths, excludes)
+	snap, unread, err := b.Runner.Backup(ctx, t, site.Domain, paths, excludes)
 	if err != nil && strings.Contains(err.Error(), "no space left") && m.reclaimAll(ctx, tgt, t) {
-		snap, err = b.Runner.Backup(ctx, t, site.Domain, paths, excludes)
+		snap, unread, err = b.Runner.Backup(ctx, t, site.Domain, paths, excludes)
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := b.Runner.Forget(ctx, t, site.Domain); err != nil {
-		return snap, fmt.Errorf("snapshot %s creat, dar retenția a eșuat: %w", snap, err)
+		return snap, unread, fmt.Errorf("snapshot %s creat, dar retenția a eșuat: %w", snap, err)
 	}
-	return snap, nil
+	return snap, unread, nil
+}
+
+// openPrivate lets the panel read what the site's programs made private.
+func (m *Manager) openPrivate(site *store.Site) {
+	if m.SiteUsers == nil {
+		return
+	}
+	if err := m.SiteUsers.Access(site.Domain, site.Slug); err != nil {
+		log.Printf("%s: fișierele private: %v", site.Domain, err)
+	}
 }
 
 // siteBackupDir is <site>/backup, where "site" targets keep their archives.
@@ -175,10 +195,10 @@ func (m *Manager) siteBackupDir(site *store.Site) string {
 
 // archiveSite writes <site>/backup/<domain>-<time>.tar.gz (files/ and
 // databases/) and keeps the newest KeepLast archives.
-func (m *Manager) archiveSite(t *backup.Target, site *store.Site, dumpDir string) (string, error) {
+func (m *Manager) archiveSite(t *backup.Target, site *store.Site, dumpDir string) (string, []string, error) {
 	dir := m.siteBackupDir(site)
 	if err := os.MkdirAll(dir, 0o770); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	keep := t.KeepLast
 	if keep <= 0 {
@@ -191,22 +211,22 @@ func (m *Manager) archiveSite(t *backup.Target, site *store.Site, dumpDir string
 		pruned += n
 	}
 	name := backup.ArchiveName(site.Domain, time.Now())
-	err := backup.WriteArchive(filepath.Join(dir, name), m.OLS.SiteRoot(site.Domain), m.backupExcludesFor(site, ""), dumpDir)
+	unread, err := backup.WriteArchive(filepath.Join(dir, name), m.OLS.SiteRoot(site.Domain), m.backupExcludesFor(site, ""), dumpDir)
 	if err != nil && strings.Contains(err.Error(), "no space left") {
 		n, _ := backup.PruneArchives(dir, 1)
 		pruned += n
-		err = backup.WriteArchive(filepath.Join(dir, name), m.OLS.SiteRoot(site.Domain), m.backupExcludesFor(site, ""), dumpDir)
+		unread, err = backup.WriteArchive(filepath.Join(dir, name), m.OLS.SiteRoot(site.Domain), m.backupExcludesFor(site, ""), dumpDir)
 	}
 	if pruned > 0 {
 		m.backupNotify("Backup: spațiu puțin pe disc", fmt.Sprintf("Au fost șterse %d arhive vechi din %s ca să încapă backup-ul nou.", pruned, dir))
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if _, err := backup.PruneArchives(dir, keep); err != nil {
-		return name, err
+		return name, unread, err
 	}
-	return name, nil
+	return name, unread, nil
 }
 
 func (m *Manager) backupNotify(subject, body string) {

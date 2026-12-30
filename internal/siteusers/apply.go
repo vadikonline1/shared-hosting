@@ -1,6 +1,7 @@
 package siteusers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,9 +67,12 @@ func (a *Applier) Apply() error {
 			err = r.Validate()
 		}
 		if err == nil {
-			if r.Op == "create" {
+			switch r.Op {
+			case "create":
 				err = a.Create(r)
-			} else {
+			case "access":
+				err = a.Access(r)
+			default:
 				err = a.Delete(r)
 			}
 		}
@@ -239,6 +243,54 @@ func (a *Applier) acls(home, name string) error {
 	}
 	return nil
 }
+
+// Access gives the panel, and nobody else, access to the site's files that
+// their owner made private. It runs as the site's user, who may change only
+// its own files: as root, a file swapped for a link would be a way out.
+func (a *Applier) Access(r Request) error {
+	name, home := r.User(), filepath.Join(a.Root, r.Domain)
+	if !ValidUser(name) || !within(a.Root, home) || a.PanelUser == "" {
+		return errors.New("cerere invalidă")
+	}
+	u, err := lookupOwn(name, home)
+	if err != nil {
+		return err
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	gid, _ := strconv.Atoi(u.Gid)
+	acl := "u:" + a.PanelUser + ":rwX,g::-,m::rwX"
+	args := []string{"-P", home, "-xdev", "("}
+	// Keys: ssh and gpg refuse them when anyone else has access.
+	for i, d := range KeyDirs {
+		if i > 0 {
+			args = append(args, "-o")
+		}
+		args = append(args, "-name", d)
+	}
+	args = append(args, ")", "-prune", "-o", "-user", name,
+		// --set would drop nothing else: a directory keeps its default ACL.
+		"-type", "d", "!", "-perm", "-g=rx", "-exec", "setfacl", "--set", "u::rwx,o::-,"+acl, "--", "{}", "+", "-o",
+		"-user", name, "-type", "f", "!", "-perm", "-g=r", "-exec", "setfacl", "-b", "-m", acl, "--", "{}", "+")
+	if a.Run != nil {
+		return a.Run("find", args...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "find", args...)
+	cmd.Dir, cmd.Env = "/", []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		msg := strings.TrimSpace(string(out))
+		if len(msg) > 500 {
+			msg = msg[:500]
+		}
+		return fmt.Errorf("find: %v %s", err, msg)
+	}
+	return nil
+}
+
+// KeyDirs hold private keys: never opened to the panel, nor in backups.
+var KeyDirs = []string{".ssh", ".gnupg"}
 
 // Delete removes the site directory and its user.
 func (a *Applier) Delete(r Request) error {

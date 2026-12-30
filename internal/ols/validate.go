@@ -29,7 +29,7 @@ var (
 var (
 	mainBlocks  = map[string]bool{"virtualhost": true, "listener": true, "extprocessor": true, "accessControl": true}
 	vhostBlocks = map[string]bool{"extprocessor": true, "context": true, "websocket": true, "index": true,
-		"scripthandler": true, "phpIniOverride": true, "rewrite": true, "vhssl": true, "errorlog": true, "accesslog": true, "module": true}
+		"scripthandler": true, "phpIniOverride": true, "rewrite": true, "errorpage": true, "vhssl": true, "errorlog": true, "accesslog": true, "module": true}
 )
 
 func checkKinds(name string, p *parsed, allowed map[string]bool) error {

@@ -79,11 +79,12 @@ func ArchiveName(domain string, t time.Time) string {
 // Symlinks are skipped, except those left in public_html by moved secrets:
 // without them a restored site would not find its .env. The archive is written to a temporary name and
 // renamed only when complete.
-func WriteArchive(dst, siteDir string, exclude []string, dumpDir string) (err error) {
+// It returns the files that could not be read: they are left out.
+func WriteArchive(dst, siteDir string, exclude []string, dumpDir string) (unread []string, err error) {
 	tmp := filepath.Join(filepath.Dir(dst), ".partial-"+filepath.Base(dst))
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() {
 		if err != nil {
@@ -99,10 +100,14 @@ func WriteArchive(dst, siteDir string, exclude []string, dumpDir string) (err er
 	}
 	add := func(base, prefix string, top bool) error {
 		return filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+			rel, _ := filepath.Rel(base, p)
+			if errors.Is(err, fs.ErrPermission) && rel != "." {
+				unread = append(unread, p)
+				return nil // a directory: nothing in it is walked
+			}
 			if err != nil {
 				return err
 			}
-			rel, _ := filepath.Rel(base, p)
 			if rel == "." {
 				return nil
 			}
@@ -140,6 +145,16 @@ func WriteArchive(dst, siteDir string, exclude []string, dumpDir string) (err er
 			if err != nil {
 				return err
 			}
+			var src *os.File
+			if !d.IsDir() {
+				if src, err = os.Open(p); errors.Is(err, fs.ErrPermission) {
+					unread = append(unread, p)
+					return nil
+				} else if err != nil {
+					return err
+				}
+				defer src.Close()
+			}
 			hdr, err := tar.FileInfoHeader(info, "")
 			if err != nil {
 				return err
@@ -155,33 +170,28 @@ func WriteArchive(dst, siteDir string, exclude []string, dumpDir string) (err er
 			if d.IsDir() {
 				return nil
 			}
-			src, err := os.Open(p)
-			if err != nil {
-				return err
-			}
-			defer src.Close()
 			_, err = io.CopyN(tw, src, hdr.Size)
 			return err
 		})
 	}
 	if err = add(siteDir, "files/", true); err != nil {
-		return err
+		return unread, err
 	}
 	if dumpDir != "" {
 		if err = add(dumpDir, "databases/", false); err != nil {
-			return err
+			return unread, err
 		}
 	}
 	if err = tw.Close(); err != nil {
-		return err
+		return unread, err
 	}
 	if err = gz.Close(); err != nil {
-		return err
+		return unread, err
 	}
 	if err = f.Close(); err != nil {
-		return err
+		return unread, err
 	}
-	return os.Rename(tmp, dst)
+	return unread, os.Rename(tmp, dst)
 }
 
 func matchAny(patterns []string, name string) bool {

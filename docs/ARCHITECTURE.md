@@ -61,6 +61,10 @@ Panelul nu poate trimite argumente, comenzi sau căi. Poate doar cere „reînca
 
 **Alternative respinse:** o regulă sudoers (`hpanel ALL=(root) NOPASSWD: lswsctrl restart`) ar funcționa, dar ar lăsa `sudo` disponibil pentru utilizatorul panelului și ar intra în conflict cu `NoNewPrivileges`. Rularea OLS complet ca `hpanel` (cu `CAP_NET_BIND_SERVICE`) ar elimina și unitatea de reload, dar atunci PHP-ul site-urilor ar rula ca `hpanel` și ar putea citi baza panelului.
 
+Unitățile `.path` au pe serviciul pornit `StartLimitIntervalSec=0` sau o limită mare: cu limita implicită (5 porniri în 10 secunde) unitatea `.path` rămânea oprită după câteva cereri la rând și panelul nu mai putea crea site-uri. Monitorizarea urmărește și aceste unități.
+
+La o instalare nouă pe Rocky, MariaDB ascultă doar pe 127.0.0.1 (`/etc/my.cnf.d/hpanel.cnf`); o instalare existentă nu e schimbată, dar portul e închis în firewall.
+
 ### Ce controlează `hpanel` în configurația OLS
 
 `httpd_config.conf` rămâne al lui root. La instalare, `hpanel ols-prepare` (singura subcomandă care acceptă root, o transformare de text) scoate listener-ele care ocupă deja 80/443, setează `user`/`group` la `hpsites` și adaugă o linie `include /var/lib/hpanel/ols/main.conf`. Panelul generează doar acel fișier și `vhosts/*.conf`, din șabloane fixe (`internal/ols`).
@@ -92,6 +96,7 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 - Portul e alocat de panel (20000–29999) și publicat doar pe `127.0.0.1`; OLS face proxy către el, inclusiv WebSocket.
 - Limite per container: 1 GiB RAM, 512 procese, `no-new-privileges`, loguri rotite (10 MB × 3).
 - Panelul pune ACL-uri implicite pe `app/`/`data/` (`setfacl`, ca proprietar, fără root) ca root-ul din container (= `hpapps` pe host) să poată scrie, iar panelul să poată șterge ce creează aplicația.
+- Docker rootless cere o sesiune systemd a lui `hpapps` (linger) și grupul `root` la pornire (`--group root`, adică `hpapps` pe host): fără ele containerele nu pornesc, iar panelul nu are acces la socket.
 
 ## Cloudflare (etapa 2)
 
@@ -274,6 +279,8 @@ Exim aplică limite pentru ce trimite codul site-urilor: `sendmail` apelat de PH
 
 Mesajul peste limită, cel cu scor rspamd de respingere și tot ce trimite un site aflat deja în carantină e **înghețat** în coadă (`control = freeze/no_tell`, antet `X-HPanel-Hold` cu motivul). Panelul e în grupul Exim, deci admin Exim fără root: la 30 de secunde citește coada (`exim -bp`, `-Mvh`), iar un site cu mesaje reținute intră în carantină: e oprit (pagina „suspendat”), tot mailul lui rămâne reținut, fișierele sunt verificate (ClamAV dacă e instalat și scripturile modificate în ultimele 3 zile) și adminul primește notificare pe e-mail și Telegram. Din pagina **Carantină e-mail** adminul vede mesajele, apoi eliberează site-ul alegând să trimită sau să șteargă ce a fost reținut; contoarele site-ului pornesc de la zero (`gen` nou în cheia ratelimit). Clientul nu poate porni un site aflat în carantină. Mesajele înghețate se șterg singure după 7 zile (`timeout_frozen_after`). Limitele Exim sunt rate netezite (aproximative), nu un contor exact.
 
+Exim e setuid, iar serviciul panelului are `NoNewPrivileges`, deci panelul nu poate livra sau șterge direct mesaje din coadă. Trimite o cerere `exim-queue` la `hpanel service-apply` (root), care validează ID-urile și acceptă cel mult 100 pe cerere. Mesajele se tratează înainte de pornirea site-ului; dacă nu reușește, eliberarea e refuzată, altfel site-ul ar reintra imediat în carantină. Un site oprit răspunde cu 503, nu 200, ca motoarele de căutare să nu indexeze pagina „suspendat”.
+
 Limită cunoscută: mailul trimis prin SMTP local cu un domeniu de expeditor care nu e al niciunui site, sau de site-uri care împart utilizatorul `hpsites` și folosesc un expeditor străin, nu poate fi atribuit unui site și nu are limite.
 
 ## Jurnalul de e-mail și analiza de spam
@@ -317,7 +324,7 @@ Panelul verifică serverul la fiecare minut (`internal/monitor`) și trimite doa
 - un serviciu activat (OLS, MariaDB, Exim, Dovecot, rspamd, Redis/Valkey, Docker rootless, cron, unitățile hpanel) nu mai rulează 2 minute la rând, apoi când repornește. Starea se citește cu `systemctl show`, fără privilegii;
 - disc peste 90% (revenire sub 85%), memorie peste 95% timp de 3 minute, load peste 2× numărul de CPU timp de 5 minute;
 - IP blocat permanent, backup eșuat, actualizare reușită sau eșuată;
-- raport zilnic la ora 9 (se poate opri).
+- raport zilnic la ora 9 (se poate opri): resurse, servicii, site-uri care nu merg, atacuri și backup-uri din ultimele 24 de ore, adrese blocate, vulnerabilități, malware și carantină (`internal/sites/daily.go`). Se trimite o dată pe zi, și dacă panelul repornește în acea oră.
 
 Tokenul Telegram stă în baza panelului și nu e afișat întreg. „Salvează și trimite test” salvează doar dacă mesajul de test a ajuns. Topicul se dă ca ID sau ca link (`https://t.me/c/<grup>/<topic>`, din care se ia și chat id-ul) și se trimite ca `message_thread_id`. Dacă topicul e șters sau închis între timp, notificarea ajunge în grup, ca să nu se piardă.
 
@@ -371,7 +378,7 @@ Are două jumătăți:
 Panel → Atacuri (`internal/shield/attacks.go`), vizibil și pentru proprietar, doar cu site-urile lui. Un atac începe când o adresă trece de limita unei reguli pe acel site. Panelul ține minte ce s-a încercat, de pe ce adrese, câte au fost blocate și când s-a oprit.
 
 - **Mic:** una sau câteva adrese. E zgomotul obișnuit al Internetului: se blochează singur și apare doar în pagină.
-- **Mare**, dacă în 10 minute cel puțin 5 adrese trec de limite, sau se adună 100 de cereri ostile (și de la adrese care rămân fiecare sub limită, de exemplu parole ghicite de pe multe IP-uri), sau traficul de la toți vizitatorii trece două minute la rând de prag (implicit 3000 de cereri pe minut) și de 10 ori peste cel obișnuit. Un vârf de 5 ori peste prag e anunțat imediat. În primele 10 minute după pornire, cât nu se știe traficul obișnuit, pragul e de 5 ori mai mare.
+- **Mare**, dacă în 10 minute cel puțin 5 adrese trec de limite, sau se adună 100 de cereri ostile (și de la adrese care rămân fiecare sub limită, de exemplu parole ghicite de pe multe IP-uri), sau traficul de la toți vizitatorii trece două minute la rând de prag (implicit 3000 de cereri pe minut) și de 10 ori peste cel obișnuit. Un vârf de 5 ori peste prag e anunțat imediat. În primele 10 minute după pornire, cât nu se știe traficul obișnuit, pragul e de 5 ori mai mare. Minutele fără trafic de după pornire contează ca trafic învățat, ca un val pe un site liniștit să fie văzut.
 - La un atac mare, administratorul (e-mail, Telegram) și proprietarii cu adresă de e-mail primesc un mesaj în câteva secunde și încă unul la oprire. În panel apare o bandă roșie pe toate paginile. Adminul poate alege să fie anunțat orice atac sau niciunul.
 - Administratorul primește cel mult un mesaj pe minut despre atacuri, cu toate noutățile. Mesajele nu conțin text ales de atacator; exemplele de cereri sunt doar în panel.
 - Un atac mare s-a oprit după 30 de minute de liniște, unul mic după 15. Starea e în SQLite, deci o repornire nu repetă mesajele. Istoricul se păstrează 90 de zile.
@@ -523,6 +530,7 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Fiecare destinație are o programare: zilnic (păstrează 3), luni/miercuri/vineri sau marți/joi/sâmbătă (păstrează 5), săptămânal duminica (implicit, păstrează 7). Numărul de copii se poate schimba; ora rulării e comună.
 - Destinația „În site” scrie arhive `.tar.gz` (fișiere în `files/`, dump-uri în `databases/`) în `backup/` al fiecărui site, ca proprietarul să le poată descărca. Restaurarea le despachetează în `restore-<dată>/`.
 - Disc aproape plin (sub 10% sau sub 2 GB liberi) la o destinație locală sau în site: se șterg întâi copiile cele mai vechi, până la una; dacă backup-ul eșuează cu „no space left”, se păstrează doar ultima copie și se reîncearcă. Se trimite notificare.
+- Fișierele private ale site-ului (0600/0700) nu pot fi citite de panel. Înainte de backup și de deploy-ul Git, `siteusers` (operația `access`) rulează `setfacl` ca utilizatorul site-ului și dă acces doar panelului, niciodată la `.ssh` și `.gnupg`. Acestea și `.gunicorn` nu intră în backup. Dacă restic nu poate citi câteva fișiere (codul 3), copia se păstrează și notificarea „Backup incomplet” le listează.
 
 ## Încărcări și antivirus
 
@@ -532,8 +540,8 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Antivirus: ClamAV (open source), daemonul `clamd` doar pe 127.0.0.1:3310, cu prioritate minimă (Nice 19, IO idle, CPUWeight 10) și 2 fire. Fiecare fișier urcat din panel e scanat înainte să ajungă la destinație; dacă clamd nu răspunde, încărcarea e refuzată. Fișierele urcate prin SFTP sunt scanate la închidere, iar cele infectate se șterg. Orice detecție trimite notificare (e-mail/Telegram).
 - Se instalează doar pe servere cu cel puțin ~2 GB RAM (semnăturile ocupă ~1 GB); `--no-antivirus` îl sare.
 - **Linux Malware Detect** (LMD, `maldet`, GPL) se instalează lângă ClamAV, și pe serverele mici (`install/antivirus/setup-maldet.sh`, din rfxn.com sau, de rezervă, versiunea fixată de pe GitHub; apoi se actualizează singur). Cele două sunt legate în ambele sensuri: LMD își copiază semnăturile (`rfxn.*`, shell-uri PHP, mailere, defacement-uri) în baza ClamAV, deci scanările clamd ale panelului (încărcări, SFTP, carantina de e-mail) le găsesc și pe ele; iar LMD scanează site-urile cu motorul ClamAV (`clamdscan --fdpass`) plus motorul lui.
-- Scanările rulează ca root din `hpanel-malware-scan.timer`: din oră în oră fișierele schimbate în ultima zi, o dată pe săptămână toate, cu Nice 19 și I/O idle, fără daemon inotify (RAM puțin). Fișierele găsite sunt mutate în carantina LMD (`/usr/local/maldetect/quarantine`, fără „curățare”). Root scrie rapoartele JSON în `/var/lib/hpanel-state/malware`; panelul le citește în fiecare minut, le leagă de site și trimite notificare.
-- Pagina **Antivirus** (admin): starea ClamAV și LMD, „Scanează acum” (tot sau un site), detecțiile cu restaurare (opțional „fals pozitiv”, adăugat ancorat în `ignore_paths`) sau ștergere definitivă, ultimele scanări. Cererile panelului trec prin `/var/lib/hpanel/run/malware` → `hpanel-malware.path` → `hpanel malware-apply` (root), care validează din nou fiecare cale. Pagina site-ului arată detecțiile deschise și are buton de scanare; carantina de e-mail pornește și o scanare LMD completă a site-ului.
+- Scanările rulează ca root din `hpanel-malware-scan.timer`: din oră în oră fișierele schimbate în ultima zi, o dată pe săptămână toate, cu Nice 19 și I/O idle, fără daemon inotify (RAM puțin). Fișierele găsite sunt mutate în carantina LMD (`/usr/local/maldetect/quarantine`, fără „curățare”). Root scrie rapoartele JSON în `/var/lib/hpanel-state/malware`; panelul le citește în fiecare minut, le leagă de site și trimite notificare. LMD 1.6.6 nu are `--json-report`: detecțiile se citesc din `sess/session.<ID>` și `session.hits.<ID>`, inclusiv nume de fișiere cu spații.
+- Pagina **Antivirus** (admin): starea ClamAV și LMD, „Scanează acum” (tot sau un site), detecțiile cu restaurare (opțional „fals pozitiv”, adăugat ancorat în `ignore_paths`) sau ștergere definitivă, ultimele scanări. Cererile panelului trec prin `/var/lib/hpanel/run/malware` → `hpanel-malware.path` → `hpanel malware-apply` (root), care validează din nou fiecare cale. Restaurarea se face în Go prin `os.Root`, nu cu `mv` ca root: nu urmează link-uri puse de site și nu suprascrie. Dacă o restaurare sau o ștergere eșuează, detecția se redeschide. Pagina site-ului arată detecțiile deschise și are buton de scanare; carantina de e-mail pornește și o scanare LMD completă a site-ului.
 
 ## Fișiere secrete: `private_html/`
 
@@ -694,4 +702,6 @@ Panel → Vulnerabilități (`internal/vulnscan`, `internal/sites/vulns.go`). Î
 - health check, cu OpenLiteSpeed real și un Cloudflare simulat: site bun, eroare 500, eroarea 522, revenire, e-mailurile, plus ruta prin routere în namespace-uri de rețea, fără privilegii. **Neverificat:** Cloudflare real;
 - alertele de atac, cu OpenLiteSpeed și nftables reale: 6 adrese atacatoare și un val de trafic de pe patru adrese aflate sub limită, mesajele către proprietar și administrator (server SMTP de test), pagina și banda din panel. **Neverificat:** Telegram real, trafic prin Cloudflare real;
 
-**Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea pe un server Rocky cu SELinux activ, repornirea reală a serverului din panel, Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).
+- testul complet dinaintea producției, cu instalatorul complet pe Rocky 10 și Ubuntu 24.04 (containere systemd): 8 site-uri (HTML, PHP, WordPress, Flask, Rust, Node.js, Docker, reverse proxy), 20 de feluri de atac de la adrese diferite, vulnerabilitate reală oprită automat, malware, backup și restaurare după dezastru, deploy din Git, e-mail cu Exim real, carantină, 2FA, toate notificările (SMTP și Telegram de test), dezinstalare.
+
+**Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea pe un server Rocky cu SELinux activ, repornirea reală a serverului din panel, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).

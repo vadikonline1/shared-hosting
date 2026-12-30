@@ -285,8 +285,36 @@ func (m *Manager) ReleaseQuarantine(ctx context.Context, qid int64, by, note str
 	if err != nil {
 		return 0, err
 	}
+	// The mail first: what stays held would put the site back in quarantine.
+	n := 0
+	if m.OutQueue.On() {
+		for { // Frozen lists a part of a very long queue
+			held, err := m.OutQueue.Frozen(ctx)
+			if err != nil {
+				return n, err
+			}
+			var ids []string
+			for _, h := range held {
+				if h.Site == site.Slug {
+					ids = append(ids, h.ID)
+				}
+			}
+			if len(ids) == 0 {
+				break
+			}
+			if action == ReleaseDeliver {
+				err = m.OutQueue.Deliver(ctx, ids...)
+			} else {
+				err = m.OutQueue.Remove(ctx, ids...)
+			}
+			if err != nil {
+				return n, fmt.Errorf("carantina rămâne: %w", err)
+			}
+			n += len(ids)
+		}
+	}
 	if err := m.Store.ReleaseQuarantine(qid, by, note); err != nil {
-		return 0, err
+		return n, err
 	}
 	if err := m.Store.BumpOutGen(site.ID); err != nil {
 		return 0, err
@@ -299,28 +327,6 @@ func (m *Manager) ReleaseQuarantine(ctx context.Context, qid int64, by, note str
 		}
 	}
 	m.writeOutmailLogged()
-	n := 0
-	if m.OutQueue.On() {
-		held, err := m.OutQueue.Frozen(ctx)
-		if err != nil {
-			return 0, err
-		}
-		for _, h := range held {
-			if h.Site != site.Slug {
-				continue
-			}
-			if action == ReleaseDeliver {
-				err = m.OutQueue.Deliver(ctx, h.ID)
-			} else {
-				err = m.OutQueue.Remove(ctx, h.ID)
-			}
-			if err != nil {
-				log.Printf("carantină %s: %s: %v", site.Domain, h.ID, err)
-				continue
-			}
-			n++
-		}
-	}
 	if err := m.resume(ctx, site.ID, q.WasSuspended); err != nil {
 		return n, fmt.Errorf("pornire site: %w", err)
 	}

@@ -5,6 +5,8 @@
 Description=hpanel security updates of the operating system
 After=network-online.target
 Wants=network-online.target
+# No limit: at one, systemd stops watching the file for good.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

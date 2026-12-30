@@ -206,7 +206,13 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 	if err := os.MkdirAll(bdir, 0o770); err != nil {
 		return "", "", err
 	}
-	if err := backup.WriteArchive(filepath.Join(bdir, backup.ArchiveName(site.Domain, time.Now())), target, nil, ""); err != nil {
+	m.openPrivate(site)
+	unread, err := backup.WriteArchive(filepath.Join(bdir, backup.ArchiveName(site.Domain, time.Now())), target, nil, "")
+	if err == nil && len(unread) > 0 {
+		// The deploy replaces them: nothing may be lost.
+		err = fmt.Errorf("fișier care nu poate fi citit: %s", unread[0])
+	}
+	if err != nil {
 		return "", "", fmt.Errorf("backup înainte de deploy: %w", err)
 	}
 	_, _ = backup.PruneArchives(bdir, GitKeepBackups)

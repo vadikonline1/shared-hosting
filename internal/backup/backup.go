@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -132,6 +133,14 @@ type Runner struct {
 }
 
 func (r *Runner) run(ctx context.Context, t *Target, args ...string) ([]byte, error) {
+	out, errOut, err := r.output(ctx, t, args...)
+	if err != nil {
+		return out, resticErr(args[0], err, errOut)
+	}
+	return out, nil
+}
+
+func (r *Runner) output(ctx context.Context, t *Target, args ...string) (stdout, stderr []byte, err error) {
 	bin := r.Bin
 	if bin == "" {
 		bin = "restic"
@@ -139,17 +148,18 @@ func (r *Runner) run(ctx context.Context, t *Target, args ...string) ([]byte, er
 	repo, env := t.Repo()
 	cmd := exec.CommandContext(ctx, bin, append([]string{"--repo", repo}, args...)...)
 	cmd.Env = append(append(baseEnv(), env...), "RESTIC_CACHE_DIR="+r.CacheDir)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if len(msg) > 2000 {
-			msg = msg[len(msg)-2000:]
-		}
-		return out, fmt.Errorf("restic %s: %v: %s", args[0], err, msg)
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	stdout, err = cmd.Output()
+	return stdout, errOut.Bytes(), err
+}
+
+func resticErr(op string, err error, stderr []byte) error {
+	msg := strings.TrimSpace(string(stderr))
+	if len(msg) > 2000 {
+		msg = msg[len(msg)-2000:]
 	}
-	return out, nil
+	return fmt.Errorf("restic %s: %v: %s", op, err, msg)
 }
 
 func baseEnv() []string {
@@ -179,15 +189,21 @@ func (r *Runner) Init(ctx context.Context, t *Target) error {
 	return err
 }
 
-// Backup snapshots paths for one site and returns the snapshot id.
-func (r *Runner) Backup(ctx context.Context, t *Target, site string, paths, excludes []string) (string, error) {
+// Backup snapshots paths for one site and returns the snapshot id, with the
+// files that could not be read (the snapshot has everything else).
+func (r *Runner) Backup(ctx context.Context, t *Target, site string, paths, excludes []string) (string, []string, error) {
 	args := []string{"backup", "--json", "--host", "hpanel", "--tag", "site:" + site}
 	for _, e := range excludes {
 		args = append(args, "--exclude", e)
 	}
-	out, err := r.run(ctx, t, append(args, paths...)...)
+	out, errOut, err := r.output(ctx, t, append(args, paths...)...)
+	var unread []string
 	if err != nil {
-		return "", err
+		var x *exec.ExitError
+		if !errors.As(err, &x) || x.ExitCode() != 3 { // 3: some files unreadable
+			return "", nil, resticErr(args[0], err, errOut)
+		}
+		unread = unreadable(errOut)
 	}
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
@@ -196,11 +212,34 @@ func (r *Runner) Backup(ctx context.Context, t *Target, site string, paths, excl
 			MessageType string `json:"message_type"`
 			SnapshotID  string `json:"snapshot_id"`
 		}
-		if json.Unmarshal(sc.Bytes(), &m) == nil && m.MessageType == "summary" {
-			return m.SnapshotID, nil
+		if json.Unmarshal(sc.Bytes(), &m) == nil && m.MessageType == "summary" && m.SnapshotID != "" {
+			return m.SnapshotID, unread, nil
 		}
 	}
-	return "", errors.New("restic nu a raportat un snapshot")
+	if err != nil {
+		return "", nil, resticErr(args[0], err, errOut)
+	}
+	return "", nil, errors.New("restic nu a raportat un snapshot")
+}
+
+// unreadable lists the paths in restic's error messages, each once.
+func unreadable(errOut []byte) []string {
+	var out []string
+	sc := bufio.NewScanner(bytes.NewReader(errOut))
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		var m struct {
+			MessageType string `json:"message_type"`
+			Item        string `json:"item"`
+		}
+		if json.Unmarshal(sc.Bytes(), &m) == nil && m.MessageType == "error" && m.Item != "" && !slices.Contains(out, m.Item) {
+			out = append(out, m.Item)
+		}
+		if len(out) >= 1000 {
+			break
+		}
+	}
+	return out
 }
 
 // Forget applies the retention policy to one site's snapshots and prunes.

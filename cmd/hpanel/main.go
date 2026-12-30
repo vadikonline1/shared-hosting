@@ -612,6 +612,9 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 			Needed: m.ServiceNeeds,
 			Log:    func(msg string) { m.Store.AddAudit("sistem", "", "servicii: "+msg) },
 		}
+		if m.OutQueue != nil {
+			m.OutQueue.Ask = m.Services.MailQueue
+		}
 		go m.Services.Loop(ctx, 5*time.Minute)
 	}
 	mon := &monitor.Monitor{
@@ -631,6 +634,9 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		SystemMark:  func(v string) { _ = m.Store.SetSetting("notify_os_seen", v) },
 		SummaryHour: 9,
 		DailyOn:     func() bool { return m.Store.Setting(web.SettingNotifyDaily) != "off" },
+		Sites:       m.DailyReport,
+		DailySeen:   func() string { return m.Store.Setting("notify_daily_seen") },
+		DailyMark:   func(v string) { _ = m.Store.SetSetting("notify_daily_seen", v) },
 	}
 	go func() {
 		// Give services a moment after a boot or an update.

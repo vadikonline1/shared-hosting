@@ -934,6 +934,10 @@ index {
   useServer               0
   indexFiles              index.html
 }
+
+errorpage 503 {
+  url                     /index.html
+}
 ` + shieldLog + acmeContext + `
 rewrite {
   enable                  1
@@ -946,7 +950,7 @@ RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 {{- end}}
 RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
 RewriteCond %{REQUEST_URI} !^/index\.html$
-RewriteRule ^ /index.html [L]
+RewriteRule ^ - [R=503,L]
   END_rules
 }
 {{if .S.SSL}}

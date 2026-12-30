@@ -3,6 +3,10 @@
 # /home/<domain>, with that directory (internal/siteusers).
 [Unit]
 Description=Create or delete hpanel site users
+# systemd stops watching for good after 5 runs in 10 seconds (its default).
+# High, not off: requests that cannot be removed would start it forever.
+StartLimitIntervalSec=10
+StartLimitBurst=200
 
 [Service]
 Type=oneshot

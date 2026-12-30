@@ -3,6 +3,10 @@
 # (as hpanel-uninstall.service). See internal/uninstall.
 [Unit]
 Description=Answer hpanel removal requests (code by e-mail)
+# systemd stops watching for good after 5 runs in 10 seconds (its default).
+# High, not off: requests that cannot be removed would start it forever.
+StartLimitIntervalSec=10
+StartLimitBurst=200
 
 [Service]
 Type=oneshot

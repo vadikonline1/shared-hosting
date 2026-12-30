@@ -264,15 +264,22 @@ func (m *Manager) AppAction(ctx context.Context, id int64, action string) error 
 	name := containerName(site)
 	switch action {
 	case "start":
-		return m.Apps.Start(ctx, name)
+		err = m.Apps.Start(ctx, name)
+	case "restart":
+		err = m.Apps.Restart(ctx, name)
 	case "stop":
 		return m.Apps.Stop(ctx, name)
-	case "restart":
-		return m.Apps.Restart(ctx, name)
 	case "deploy":
 		return m.Deploy(ctx, id)
+	default:
+		return errors.New("acțiune necunoscută")
 	}
-	return errors.New("acțiune necunoscută")
+	// The container is gone (Docker's data lost, or it was never created):
+	// the site's settings are enough to make it again.
+	if errors.Is(err, docker.ErrNoSuchContainer) {
+		return m.Deploy(ctx, id)
+	}
+	return err
 }
 
 func (m *Manager) AppState(ctx context.Context, site *store.Site) (docker.State, error) {
