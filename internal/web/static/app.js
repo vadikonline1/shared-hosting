@@ -96,6 +96,16 @@
       });
     });
 
+    // Progress of a background job: <div data-poll="url"><span data-step>.
+    $$("[data-poll]").forEach((el) => {
+      const ask = () => fetch(el.dataset.poll).then((r) => r.json()).then((j) => {
+        if (!j.running) { location.reload(); return; }
+        $("[data-step]", el).textContent = j.step;
+        setTimeout(ask, 2000);
+      }).catch(() => setTimeout(ask, 10000));
+      setTimeout(ask, 1500);
+    });
+
     // Copy buttons: <button data-copy="text"><span>label</span></button>.
     $$("[data-copy]").forEach((b) => b.addEventListener("click", () => {
       if (!navigator.clipboard) return;

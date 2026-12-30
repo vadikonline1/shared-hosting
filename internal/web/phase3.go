@@ -200,7 +200,7 @@ func (s *Server) siteBackups(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	dbs, _ := s.Store.Databases(site.ID)
-	s.render(w, r, "sitebackups", site.Domain+" · backup", map[string]any{"Site": site, "Snaps": out, "DBs": dbs}, "", "")
+	s.render(w, r, "sitebackups", site.Domain+" · backup", map[string]any{"Site": site, "Snaps": out, "DBs": dbs, "WP": s.wpImportView(site)}, "", "")
 }
 
 func (s *Server) siteBackupOp(w http.ResponseWriter, r *http.Request) {
