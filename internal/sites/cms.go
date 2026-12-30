@@ -98,6 +98,9 @@ func (m *Manager) doInstallWordPress(ctx context.Context, siteID int64, admin cm
 	if err != nil {
 		return fmt.Errorf("baza de date: %w", err)
 	}
+	if err := m.Store.SetDatabaseHost(db.ID, site.Domain); err != nil {
+		return err
+	}
 	host := m.PHPDBHost
 	if host == "" {
 		host = "localhost"
