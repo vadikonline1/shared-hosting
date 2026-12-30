@@ -33,6 +33,10 @@ type Engine struct {
 	// ApplyWeb renders OpenLiteSpeed's configuration again (visitors
 	// behind Cloudflare are refused there).
 	ApplyWeb func() error
+	// NotifySite tells the owners of a site about an attack on it; PanelURL
+	// is the panel's address in messages.
+	NotifySite func(siteID int64, subject, body string)
+	PanelURL   string
 	// Fetch reads a path of a site the way a visitor would, for the leak
 	// check (fetchLocal when nil).
 	Fetch func(ctx context.Context, domain, path string) (int, []byte, error)
@@ -60,6 +64,10 @@ type Engine struct {
 	webAt    time.Time // zero: apply the next change at once
 	refresh  chan bool
 	robots   map[store.BotHit]store.BotCount // seen since the last minute
+
+	watches map[string]*siteWatch // by slug
+	news    []attackNews          // for the administrator, not sent yet
+	newsAt  time.Time             // of the last message
 }
 
 type countKey struct {
@@ -144,12 +152,14 @@ func (e *Engine) init() {
 	e.ready = true
 	e.counts, e.quiet, e.seen = map[countKey]*counter{}, map[string]time.Time{}, map[Caught]bool{}
 	e.base, e.bots, e.admins = map[string]int64{}, map[string]bool{}, map[string]time.Time{}
+	e.watches = map[string]*siteWatch{}
 	e.leaks, e.refresh = make(chan Request, 8), make(chan bool, 1)
 	e.started = e.now()
 	if e.Paths.ListsDir != "" {
 		_ = os.MkdirAll(e.Paths.ListsDir, 0o700)
 	}
 	e.reloadLocked()
+	e.resumeAttacksLocked()
 }
 
 func (e *Engine) reloadLocked() {
@@ -250,7 +260,8 @@ func (e *Engine) Observe(ev Event) {
 				}
 				e.bots[ip.String()] = real
 				if !real {
-					e.banLocked(Key(ip), ev)
+					_, blocked := e.banLocked(Key(ip), ev)
+					e.overLocked(ev, r.Max, blocked)
 				}
 			}()
 			return
@@ -258,7 +269,8 @@ func (e *Engine) Observe(ev Event) {
 			return
 		}
 	}
-	e.banLocked(Key(ip), ev)
+	_, blocked := e.banLocked(Key(ip), ev)
+	e.overLocked(ev, r.Max, blocked)
 }
 
 var searchDomains = []string{".googlebot.com", ".google.com", ".search.msn.com", ".yandex.ru", ".yandex.net", ".yandex.com",
@@ -706,6 +718,7 @@ func (e *Engine) Run(ctx context.Context) {
 		case <-fast.C:
 			safely(e.ingest)
 			safely(e.syncWeb)
+			safely(e.attackTick)
 		case <-slow.C:
 			safely(e.saveBots)
 			safely(func() {
@@ -715,6 +728,7 @@ func (e *Engine) Run(ctx context.Context) {
 				forget := e.settings.Forget
 				e.mu.Unlock()
 				_ = e.Store.PruneShield(now.AddDate(0, 0, -90), now.AddDate(0, 0, -forget))
+				_ = e.Store.PruneAttacks(now.AddDate(0, 0, -90))
 				if err := e.Sync(); err != nil { // expired bans and entries
 					log.Printf("shield: %v", err)
 				}
@@ -761,9 +775,11 @@ func (e *Engine) webLine(l string) {
 	if !ok || r.IP.IsLoopback() {
 		return
 	}
-	for _, ev := range r.Events() {
+	evs := r.Events()
+	for _, ev := range evs {
 		e.Observe(ev)
 	}
+	e.watch(r, evs)
 	e.countBot(r)
 	if r.Status == 200 && r.Method == "GET" && r.Site() != "" && leakPathRe.MatchString(r.Path) {
 		select {

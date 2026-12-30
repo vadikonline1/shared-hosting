@@ -127,6 +127,7 @@ var funcs = template.FuncMap{
 	"autoName":      sites.AutoName,
 	"malwareStatus": malwareStatus,
 	"ruleName":      shield.RuleName,
+	"attackKinds":   shield.AttackKinds,
 	"healthRoute":   sites.RouteLine,
 	"holdReason":    sites.HoldReason,
 	"vulnSeverity":  sites.VulnSeverity,
@@ -135,7 +136,15 @@ var funcs = template.FuncMap{
 	"mailScore":     mailScore,
 	"list":          func(v ...string) []string { return v },
 	"hasPrefix":     strings.HasPrefix,
-	"uptime":        sysinfo.Uptime,
+	// dict passes several values to a template: "Name", value, ...
+	"dict": func(kv ...any) map[string]any {
+		m := map[string]any{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[kv[i].(string)] = kv[i+1]
+		}
+		return m
+	},
+	"uptime": sysinfo.Uptime,
 	// initial is the first letter of a name, upper-cased, for avatars.
 	"initial": func(name string) string {
 		for _, r := range name {
@@ -163,7 +172,7 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns"} {
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks"} {
 		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -280,6 +289,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /firewall", adminOnly(s.firewallAdd))
 	authed.HandleFunc("GET /shield", adminOnly(s.shieldPage))
 	authed.HandleFunc("POST /shield/{op}", adminOnly(s.shieldOp))
+	authed.HandleFunc("GET /attacks", s.attacksPage)
+	authed.HandleFunc("POST /attacks/settings", adminOnly(s.attackSettings))
 	authed.HandleFunc("POST /firewall/{id}/delete", adminOnly(s.firewallDelete))
 	authed.HandleFunc("GET /account", s.accountPage)
 	authed.HandleFunc("GET /account/totp.png", s.totpQR)
@@ -399,6 +410,10 @@ type page struct {
 	Down int
 	// Vulnerable: sites paused for a vulnerability (admins; sidebar badge).
 	Vulnerable int
+	// Attacks: the user's sites under a big attack now (badge and banner).
+	Attacks []attackView
+	// ShieldOn: the panel watches for attacks.
+	ShieldOn bool
 }
 
 // https reports whether a site's domain is on HTTPS, with its own certificate
@@ -432,8 +447,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 			p.Down = s.Store.DownHosts()
 			p.Vulnerable = s.Store.VulnBlockCount()
 		}
+		p.Attacks = s.attacksNow(u)
 	}
-	if err := s.pages[name].Execute(w, page{Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
+	if err := s.pages[name].Execute(w, page{Attacks: p.Attacks, ShieldOn: s.Shield != nil, Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }

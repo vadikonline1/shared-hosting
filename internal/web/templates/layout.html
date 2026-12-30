@@ -25,6 +25,7 @@
       <a href="/sites" {{if hasPrefix .Path "/sites"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#globe"/></svg>Site-uri</a>
       <a href="/health" {{if hasPrefix .Path "/health"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#check-circle"/></svg>Health check{{if .Down}}<span class="nav-count">{{.Down}}</span>{{end}}</a>
       <a href="/vulns" {{if hasPrefix .Path "/vulns"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#alert"/></svg>Vulnerabilități{{if .Vulnerable}}<span class="nav-count">{{.Vulnerable}}</span>{{end}}</a>
+      {{if .ShieldOn}}<a href="/attacks" {{if hasPrefix .Path "/attacks"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#zap"/></svg>Atacuri{{if .Attacks}}<span class="nav-count">{{len .Attacks}}</span>{{end}}</a>{{end}}
       {{if .Admin}}
       <div class="nav-label">Server</div>
       <a href="/backups" {{if hasPrefix .Path "/backups"}}aria-current="page"{{end}}><svg class="i"><use href="/static/icons.svg#archive"/></svg>Backup</a>
@@ -58,6 +59,7 @@
     <main class="content" id="main">
       {{if .Flash}}<div class="flash ok" role="status"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>{{.Flash}}</div><button class="x" type="button" aria-label="Închide"><svg class="i i-sm"><use href="/static/icons.svg#x"/></svg></button></div>{{end}}
       {{if .Error}}<div class="flash err" role="alert"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.Error}}</div><button class="x" type="button" aria-label="Închide"><svg class="i i-sm"><use href="/static/icons.svg#x"/></svg></button></div>{{end}}
+      {{if and .Attacks (not (hasPrefix .Path "/attacks"))}}<div class="alert err" role="alert"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><b>Atac în desfășurare</b> asupra {{range $i, $a := .Attacks}}{{if lt $i 3}}{{if $i}}, {{end}}{{$a.Site.Domain}}{{else if eq $i 3}} și altele{{end}}{{end}}. <a href="/attacks">Vezi detaliile</a></div></div>{{end}}
       {{template "content" .}}
     </main>
   </div>

@@ -1,0 +1,65 @@
+{{define "attackMore"}}
+{{if .A.Top}}<div class="table-wrap"><table>
+  <thead><tr><th>Adresa</th><th>Cereri ostile</th><th></th></tr></thead>
+  <tbody>{{range .A.Top}}<tr><td>{{if $.Admin}}<a href="/shield?ip={{.IP}}#log"><code>{{.IP}}</code></a>{{else}}<code>{{.IP}}</code>{{end}}</td><td>{{.Hits}}</td><td>{{if .Blocked}}<span class="badge on">blocată</span>{{end}}</td></tr>{{end}}</tbody>
+</table></div>{{if gt .A.IPs (len .A.Top)}}<p class="mute small">Cele mai active {{len .A.Top}} din {{.A.IPs}}.</p>{{end}}{{end}}
+{{if .A.Samples}}<p class="section-title">Exemple de cereri</p><pre class="log">{{range .A.Samples}}{{.}}
+{{end}}</pre>{{end}}
+{{end}}
+
+{{define "attackKinds"}}{{range attackKinds .}}<div><b>{{.Name}}</b> <span class="mute small">{{.Count}}</span></div>{{end}}{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head">
+  <div><h1>Atacuri{{with $d.Site}} asupra {{.Domain}}{{end}}</h1><p>Când începe un atac asupra unui site, ce s-a încercat și când s-a oprit.</p></div>
+  <div class="actions">{{if $d.Site}}<a class="btn ghost" href="/attacks">Toate site-urile</a>{{end}}{{if .Admin}}<a class="btn ghost" href="/shield"><svg><use href="/static/icons.svg#shield"/></svg>Protecție</a>{{end}}</div>
+</div>
+{{if eq $d.Set.Mode "off"}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Protecția e oprită: niciun atac nu e detectat.{{if .Admin}} <a href="/shield">Pornește-o</a>{{end}}</div></div>
+{{else if eq $d.Set.Mode "monitor"}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Protecția doar înregistrează atacurile. Nimeni nu e blocat.</div></div>{{end}}
+
+<div class="stats stats-3">
+  <div class="stat"><span class="stat-icon{{if $d.Now}} red{{else}} green{{end}}"><svg class="i"><use href="/static/icons.svg#zap"/></svg></span><div><div class="stat-label">În desfășurare</div><div class="stat-value">{{len $d.Now}}</div></div></div>
+  <div class="stat"><span class="stat-icon amber"><svg class="i"><use href="/static/icons.svg#activity"/></svg></span><div><div class="stat-label">În 7 zile</div><div class="stat-value">{{$d.Week}}</div></div></div>
+  <div class="stat"><span class="stat-icon blue"><svg class="i"><use href="/static/icons.svg#ban"/></svg></span><div><div class="stat-label">Adrese blocate</div><div class="stat-value">{{$d.Blocked}}</div><div class="stat-meta">în 7 zile</div></div></div>
+</div>
+
+{{range $d.Now}}<section class="card" id="attack-{{.ID}}">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#alert"/></svg><a href="/sites/{{.SiteID}}">{{.Site.Domain}}</a>
+    {{if .Big}}<span class="badge err">atac mare</span>{{else}}<span class="badge warn">atac mic</span>{{end}}</h2>
+    <p>Din {{time .Started}}, de {{.Lasted}} · ultimul semn {{time .Last}}</p></div></div>
+  <div class="stack attack">
+    <div>{{template "attackKinds" .SiteAttack}}</div>
+    {{if .IPs}}<p>Adrese atacatoare: <b>{{.IPs}}</b>, blocate: <b>{{.Blocked}}</b></p>{{end}}
+    {{with .Advice}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{.}}</span></p>{{end}}
+    {{template "attackMore" (dict "A" .SiteAttack "Admin" $.Admin)}}
+  </div>
+</section>
+{{else}}<section class="card"><div class="empty-state"><span class="stat-icon green"><svg class="i"><use href="/static/icons.svg#shield-check"/></svg></span><h3>Niciun atac acum</h3><p>Când începe unul, apare aici și în toate paginile panelului.</p></div></section>{{end}}
+
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Istoric</h2><p>Ultimele 100 de atacuri încheiate. Se păstrează 90 de zile.</p></div></div>
+  <div class="table-wrap"><table class="attacks">
+    <thead><tr><th>Site</th><th>Când</th><th>Ce s-a încercat</th></tr></thead>
+    <tbody>{{range $d.Past}}<tr>
+      <td><a href="/sites/{{.SiteID}}">{{.Site.Domain}}</a><div>{{if .Big}}<span class="badge err">mare</span>{{else}}<span class="badge">mic</span>{{end}}</div></td>
+      <td class="nowrap">{{time .Started}}<div class="cell-sub">{{.Lasted}}</div></td>
+      <td>{{template "attackKinds" .SiteAttack}}<details class="trace"><summary>{{if .IPs}}Adrese: {{.IPs}}, blocate: {{.Blocked}}{{else}}Detalii{{end}}</summary>{{template "attackMore" (dict "A" .SiteAttack "Admin" $.Admin)}}</details></td></tr>
+    {{else}}<tr><td colspan="3" class="empty">Niciun atac încheiat.</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+
+{{if .Admin}}<section class="card" id="settings">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Notificări</h2><p>Primesc mesaj administratorul (e-mail{{if $d.Telegram}} și Telegram{{end}}) și proprietarii site-ului care au adresă de e-mail în cont.</p></div></div>
+  <form method="post" action="/attacks/settings" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="form-grid">
+      <label class="field">Anunță<select name="alert"><option value="big" {{if eq $d.Set.SiteAlert "big"}}selected{{end}}>doar atacurile mari</option><option value="all" {{if eq $d.Set.SiteAlert "all"}}selected{{end}}>orice atac, chiar și de la o singură adresă</option><option value="off" {{if eq $d.Set.SiteAlert "off"}}selected{{end}}>niciunul</option></select></label>
+      <label class="field">Prag de trafic neobișnuit<input name="flood" type="number" min="{{$d.MinFlood}}" max="{{$d.MaxFlood}}" value="{{$d.Set.SiteFlood}}" required><span class="hint">cereri pe minut la un site, de la toți vizitatorii împreună</span></label>
+    </div>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Un atac e mare când în 10 minute 5 adrese trec de limite sau se adună 100 de cereri ostile, ori când traficul trece de prag și e de 10 ori peste cel obișnuit. Atacurile mici sunt oprite automat și apar doar în această pagină{{if not $d.Telegram}}. Pentru mesaje pe telefon, <a href="/settings#notify">configurează Telegram</a>{{end}}.</span></p>
+    <div class="form-actions"><button>Salvează</button></div>
+  </form>
+</section>
+{{else if not $d.MyEmail}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Contul tău nu are adresă de e-mail, deci nu primești mesaje când începe un atac. Cere-i administratorului să o adauge.</span></p>{{end}}
+{{end}}

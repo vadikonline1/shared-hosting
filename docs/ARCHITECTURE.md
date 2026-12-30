@@ -366,6 +366,18 @@ Are două jumătăți:
 - Limită: cu `--shared-sites-user` PHP-ul site-urilor rulează ca utilizatorul workerilor OLS, deci un site compromis ar putea scrie în jurnalul comun. Cu utilizatori per site (implicit) nu poate.
 - Limită: un atac volumetric (DDoS) care umple banda serverului nu poate fi oprit pe server. Pentru acela trebuie proxy Cloudflare sau protecția furnizorului.
 
+### Alertele de atac asupra unui site
+
+Panel → Atacuri (`internal/shield/attacks.go`), vizibil și pentru proprietar, doar cu site-urile lui. Un atac începe când o adresă trece de limita unei reguli pe acel site. Panelul ține minte ce s-a încercat, de pe ce adrese, câte au fost blocate și când s-a oprit.
+
+- **Mic:** una sau câteva adrese. E zgomotul obișnuit al Internetului: se blochează singur și apare doar în pagină.
+- **Mare**, dacă în 10 minute cel puțin 5 adrese trec de limite, sau se adună 100 de cereri ostile (și de la adrese care rămân fiecare sub limită, de exemplu parole ghicite de pe multe IP-uri), sau traficul de la toți vizitatorii trece două minute la rând de prag (implicit 3000 de cereri pe minut) și de 10 ori peste cel obișnuit. Un vârf de 5 ori peste prag e anunțat imediat. În primele 10 minute după pornire, cât nu se știe traficul obișnuit, pragul e de 5 ori mai mare.
+- La un atac mare, administratorul (e-mail, Telegram) și proprietarii cu adresă de e-mail primesc un mesaj în câteva secunde și încă unul la oprire. În panel apare o bandă roșie pe toate paginile. Adminul poate alege să fie anunțat orice atac sau niciunul.
+- Administratorul primește cel mult un mesaj pe minut despre atacuri, cu toate noutățile. Mesajele nu conțin text ales de atacator; exemplele de cereri sunt doar în panel.
+- Un atac mare s-a oprit după 30 de minute de liniște, unul mic după 15. Starea e în SQLite, deci o repornire nu repetă mesajele. Istoricul se păstrează 90 de zile.
+- 404-urile obișnuite și adresele de pe lista albă nu contează ca atac; traficul adreselor de pe lista albă intră totuși în pragul de trafic.
+- **Limite:** floodul de conexiuni oprit în kernel nu se știe pentru ce site era, deci apare doar în Protecție. O creștere reală și bruscă de vizitatori poate semăna cu un DDoS.
+
 ## Boți și inteligență artificială
 
 Panel → Protecție → Boți și AI (alegerea serverului) și site → Boți și AI (alegerea site-ului, și pentru clienți). Codul e în `internal/bots`.
@@ -680,5 +692,6 @@ Panel → Vulnerabilități (`internal/vulnscan`, `internal/sites/vulns.go`). Î
 - extensii PHP și php.ini per site, cu instalatorul complet pe Rocky 10 (instalare nouă) și Ubuntu 24.04 (actualizare din versiunea dinainte), PHP 8.6: două site-uri cu extensii și limite diferite în același timp, valorile implicite, cron, terminal, revenirea la implicite; fiecare din cele 53 (Rocky) și 22 (Ubuntu) de extensii lsphp 8.5 pornită separat. **Neverificat:** SELinux;
 - cache de pagini, cu OpenLiteSpeed 1.9.6 și WordPress reale: 37 de verificări în WordPress (autentificat, articole, comentarii, teme, meniuri, telefon) și 43 de cazuri PHP (sesiuni, cookie-uri, antete, erori, pagini trimise pe bucăți), HTTP și HTTPS, subdomenii, pornit și oprit de 6 ori sub 6.500 de cereri fără erori; cu instalatorul complet pe Rocky 10 (instalare nouă și actualizare) și Ubuntu 24.04 (actualizare din versiunea dinainte). **Neverificat:** SELinux, HTTP/3;
 - health check, cu OpenLiteSpeed real și un Cloudflare simulat: site bun, eroare 500, eroarea 522, revenire, e-mailurile, plus ruta prin routere în namespace-uri de rețea, fără privilegii. **Neverificat:** Cloudflare real;
+- alertele de atac, cu OpenLiteSpeed și nftables reale: 6 adrese atacatoare și un val de trafic de pe patru adrese aflate sub limită, mesajele către proprietar și administrator (server SMTP de test), pagina și banda din panel. **Neverificat:** Telegram real, trafic prin Cloudflare real;
 
 **Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea pe un server Rocky cu SELinux activ, repornirea reală a serverului din panel, Docker rootless sub systemd, Exim pe Rocky, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).

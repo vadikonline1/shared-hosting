@@ -33,6 +33,8 @@ Firewall: public sunt doar 80/443 și porturile de e-mail. SSH și SFTP sunt per
 
 Protecție: atacurile, scanările și parolele ghicite sunt blocate automat, pe trepte (30 min, 4 h, 24 h, permanent). Lista albă, regulile, deblocarea și jurnalul sunt în panel → Protecție.
 
+Când începe un atac mare asupra unui site, administratorul și proprietarul site-ului primesc mesaj, iar panelul arată atacul în pagina Atacuri.
+
 Actualizări: panelul se actualizează singur din `main`, iar sistemul își instalează noaptea actualizările de securitate, inclusiv OpenLiteSpeed și PHP. Ora, starea și repornirea serverului sunt în panel → Setări → Sistem.
 
 DNS-ul pentru `panel.exemplu.ro` trebuie să indice serverul înainte de emiterea certificatului.
