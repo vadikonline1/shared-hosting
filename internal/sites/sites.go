@@ -4,6 +4,7 @@ package sites
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/av"
@@ -99,6 +100,9 @@ type Manager struct {
 	// DB_HOST as the sites' PHP reaches MariaDB.
 	WordPress *cms.WordPress
 	PHPDBHost string
+	// SiteDB opens a MariaDB database with its own account, as the site
+	// does; nil disables the import of WordPress backups.
+	SiteDB func(name, user, password string) (*sql.DB, error)
 
 	// AV scans uploaded files (ClamAV); nil or empty = off.
 	AV *av.Scanner

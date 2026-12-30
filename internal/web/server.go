@@ -254,6 +254,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/mail/{op}", s.mailOp)
 	authed.HandleFunc("POST /sites/{id}/mail/{kind}/{item}/{op}", s.mailItemOp)
 	authed.HandleFunc("GET /sites/{id}/backups", s.siteBackups)
+	authed.HandleFunc("GET /sites/{id}/backups/wordpress", s.wpImportState)
+	authed.HandleFunc("POST /sites/{id}/backups/wordpress", s.wpImport)
 	authed.HandleFunc("POST /sites/{id}/backups/{op}", s.siteBackupOp)
 	authed.HandleFunc("GET /backups", adminOnly(s.backupsPage))
 	authed.HandleFunc("POST /backups/targets", adminOnly(s.backupTargetAdd))

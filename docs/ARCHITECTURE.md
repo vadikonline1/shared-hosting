@@ -555,6 +555,18 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Disc aproape plin (sub 10% sau sub 2 GB liberi) la o destinație locală sau în site: se șterg întâi copiile cele mai vechi, până la una; dacă backup-ul eșuează cu „no space left”, se păstrează doar ultima copie și se reîncearcă. Se trimite notificare.
 - Fișierele private ale site-ului (0600/0700) nu pot fi citite de panel. Înainte de backup și de deploy-ul Git, `siteusers` (operația `access`) rulează `setfacl` ca utilizatorul site-ului și dă acces doar panelului, niciodată la `.ssh` și `.gnupg`. Acestea și `.gunicorn` nu intră în backup. Dacă restic nu poate citi câteva fișiere (codul 3), copia se păstrează și notificarea „Backup incomplet” le listează.
 
+### Import WordPress din FastPanel
+
+Pagina Backup a unui site PHP listează arhivele din `backup/` și `tmp/` (urcate prin SFTP; din `tmp/` se șterg după 72 de ore) și importă perechea arhivă + SQL (`internal/wpimport`, `internal/sites/wpimport.go`, `wpbackups.go`).
+
+- Fișierul SQL se găsește după nume: `utilitati.md.tar.gz` și `utilitati_md.sql.gz`, sau un nume de bază care e începutul domeniului (`exemplu_` pentru `exemplu.md`). Dacă antetul dump-ului numește altă bază decât `wp-config.php`, importul se oprește.
+- Totul se pregătește în `tmp/` și într-o bază nouă; fișierele site-ului se înlocuiesc la sfârșit. O eroare înainte de asta șterge baza nouă și nu atinge site-ul. Fișierele vechi se arhivează în `backup/import/` (ultimele 3); baza veche rămâne.
+- Dump-ul se citește comandă cu comandă și rulează prin driver, cu contul bazei noi, nu cu programul `mariadb`: acela execută și linii `\! comandă`. Se sar `USE`, `CREATE DATABASE`, `GRANT` și altele despre server, se scoate `DEFINER`, iar colațiile MySQL 8 (`utf8mb4_0900_*`) devin `utf8mb4_unicode_520_ci`.
+- `wp-config.php`: bază, utilizator și parolă noi, adresa după schema cererii, `FS_METHOD direct`. Restul rămâne, inclusiv cheile. Conexiunea se verifică recitind datele din fișierul scris, apoi se cere prima pagină de la serverul web.
+- Adresa și directorul vechi se înlocuiesc în tabele, și în datele serializate PHP (cu lungimile corectate). `guid` nu se schimbă.
+- `.htaccess` se creează dacă lipsește (serverul vechi folosea nginx). `object-cache.php` (Redis/Memcached) se dezactivează.
+- Nu se importă: rețele multisite și WordPress instalat într-un subdirector.
+
 ## Încărcări și antivirus
 
 - Directoarele unui site: `public_html/`, `private_html/`, `tmp/`, `logs/`, `backup/` (plus `app/`, `data/` la aplicații). În rădăcina site-ului nu se pot încărca sau crea fișiere (nici din panel, nici prin SFTP).

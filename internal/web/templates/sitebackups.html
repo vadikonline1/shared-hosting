@@ -3,6 +3,38 @@
 {{$s := .Data.Site}}
 {{template "siteHead" .}}
 {{template "siteTabs" .}}
+{{with .Data.WP}}
+<section class="card" id="wordpress">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cms"/></svg>Importă un site WordPress</h2><p>Din backup FastPanel: urcă prin SFTP, în <code>backup/</code>, arhiva site-ului (<code>utilitati.md.tar.gz</code>) și baza de date (<code>utilitati_md.sql.gz</code>).</p></div></div>
+  {{with .Last}}
+  {{if .Running}}<div class="alert info" data-poll="/sites/{{$s.ID}}/backups/wordpress"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>Se importă {{.Archive}}: <span data-step>{{.Step}}</span>…</div></div>
+  {{else if .Error}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Importul din {{time .Started}} a eșuat: {{.Error}}</div></div>
+  {{else}}<div class="alert {{if .Warnings}}warn{{else}}ok{{end}}"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>WordPress importat la {{time .Ended}}. Conexiunea la baza de date a fost verificată.{{range .Warnings}}
+Atenție: {{.}}.{{end}}</div></div>
+  <dl class="kv">
+    <dt>Fișiere</dt><dd>{{.Files}}, din <code>{{.Archive}}</code></dd>
+    <dt>Bază de date</dt><dd><code>{{.DB}}</code>, {{.Tables}} tabele din <code>{{.Dump}}</code>, cu parolă nouă (scrisă în <a href="/sites/{{$s.ID}}/files/edit?p={{.Config}}">wp-config.php</a>)</dd>
+    {{if ne .OldHost $s.Domain}}<dt>Adresă</dt><dd>{{.OldHost}} → {{$s.Domain}}, {{.Replaced}} valori schimbate în baza de date</dd>{{end}}
+    {{if .Checked}}<dt>Prima pagină</dt><dd>{{.Checked}}</dd>{{end}}
+    {{if .Previous}}<dt>Fișierele dinainte</dt><dd><code>{{.Previous}}</code></dd>{{end}}
+  </dl>{{end}}
+  {{end}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Backup</th><th></th></tr></thead>
+    <tbody>
+    {{$dumps := .Dumps}}{{$busy := and .Last .Last.Running}}
+    {{range $i, $b := .Backups}}
+    <tr><td class="wrap-any"><code>{{.Path}}</code> <span class="mute small">{{size .Size}}, {{time .Time}}</span><br>
+      {{if .Dump}}<code>{{.Dump}}</code>{{else if $dumps}}<select name="dump" form="wp-{{$i}}" required aria-label="Baza de date pentru {{.Path}}"><option value="">alege fișierul SQL</option>{{range $dumps}}<option>{{.}}</option>{{end}}</select>{{else}}<span class="badge warn">lipsește fișierul .sql.gz</span>{{end}}</td><td class="actions">
+      {{if or .Dump $dumps}}<form method="post" action="/sites/{{$s.ID}}/backups/wordpress" id="wp-{{$i}}" class="inline" data-confirm="Imporți {{.Path}} în {{$s.Domain}}? Fișierele actuale ale site-ului sunt înlocuite; o copie a lor rămâne în backup/import/.">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="archive" value="{{.Path}}">
+        <button class="sm" {{if $busy}}disabled{{end}}><svg><use href="/static/icons.svg#download"/></svg>Importă</button>
+      </form>{{end}}</td></tr>
+    {{else}}<tr><td colspan="2" class="empty">Nicio arhivă în backup/ sau tmp/.</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+{{end}}
 {{range .Data.Snaps}}
 <section class="card">
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#archive"/></svg>{{.Target.Name}}</h2><p>Snapshot-uri ale acestui site</p></div>

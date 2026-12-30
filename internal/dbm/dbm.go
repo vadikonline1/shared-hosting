@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"strings"
 
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/go-sql-driver/mysql"
 
 	"github.com/vadikonline1/shared-hosting/internal/validate"
 )
@@ -113,4 +113,22 @@ func Names(siteSlug, suffix string) (string, error) {
 		return "", err
 	}
 	return siteSlug + "_" + s, nil
+}
+
+// OpenAs connects to the server of dsn with another account, limited to
+// what that account may do.
+func OpenAs(dsn, name, user, password string) (*sql.DB, error) {
+	c, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		return nil, err
+	}
+	c.User, c.Passwd, c.DBName = user, password, name
+	c.InterpolateParams, c.MultiStatements, c.AllowAllFiles = true, false, false
+	conn, err := mysql.NewConnector(c)
+	if err != nil {
+		return nil, err
+	}
+	db := sql.OpenDB(conn)
+	db.SetMaxOpenConns(4)
+	return db, nil
 }

@@ -40,6 +40,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -382,6 +383,9 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		m.WordPress.URL = u
 	}
 	m.PHPDBHost = cms.DBHost(cfg.DB.DSN)
+	m.SiteDB = func(name, user, password string) (*sql.DB, error) {
+		return dbm.OpenAs(cfg.DB.DSN, name, user, password)
+	}
 	if cfg.Antivirus.Clamd != "" {
 		m.AV = &av.Scanner{Addr: cfg.Antivirus.Clamd}
 	}
