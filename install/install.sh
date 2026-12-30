@@ -142,7 +142,7 @@ if [[ $SELF_PULL == 1 && -z "${HPANEL_PULLED:-}" ]] && git -C "$REPO_DIR" rev-pa
   G=(git -c safe.directory="$REPO_DIR" -C "$REPO_DIR")
   if [[ "$("${G[@]}" rev-parse --abbrev-ref HEAD 2>/dev/null)" == main ]]; then
     BEFORE="$("${G[@]}" rev-parse HEAD)"
-    if "${G[@]}" pull -q --ff-only origin main 2>/dev/null; then
+    if "${G[@]}" pull -q --ff-only origin refs/heads/main 2>/dev/null; then
       AFTER="$("${G[@]}" rev-parse HEAD)"
       if [[ "$BEFORE" != "$AFTER" ]]; then
         echo "==> Actualizat la ultima versiune din main (${AFTER:0:12}), repornesc installerul"

@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -170,6 +171,11 @@ func (m *Monitor) Check(ctx context.Context) {
 	m.daily(info, ctx)
 }
 
+// mergeSubject is the subject of a GitHub merge commit. Updates come only from
+// main; the branch named here is the one merged into it. An update.sh from
+// before this was cleaned up still writes it for the update that replaces it.
+var mergeSubject = regexp.MustCompile(`Merge pull request (#\d+) from [^\s)]+`)
+
 func (m *Monitor) checkUpdate() {
 	if m.Update == nil || m.Seen == nil || m.MarkSeen == nil {
 		return
@@ -184,7 +190,7 @@ func (m *Monitor) checkUpdate() {
 	case st["result"] == "ok" && strings.HasPrefix(st["message"], "la zi"):
 		// Nothing new: no message.
 	case st["result"] == "ok":
-		m.Notify("🔄 Panel actualizat", st["message"]+" (commit "+st["commit"]+")")
+		m.Notify("🔄 Panel actualizat", mergeSubject.ReplaceAllString(st["message"], "main, PR $1")+" (commit "+st["commit"]+")")
 	default:
 		m.Notify("⚠️ Actualizare eșuată", st["result"]+": "+st["message"])
 	}
