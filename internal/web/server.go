@@ -246,6 +246,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /health", s.healthPage)
 	authed.HandleFunc("POST /health/check", s.healthCheck)
 	authed.HandleFunc("POST /health/settings", adminOnly(s.healthSettings))
+	authed.HandleFunc("POST /health/certs/scan", adminOnly(s.certScan))
+	authed.HandleFunc("POST /health/certs/mute", adminOnly(s.certMute))
 	authed.HandleFunc("POST /sites/{id}/health", s.healthOptions)
 	authed.HandleFunc("GET /services", adminOnly(s.servicesPage))
 	authed.HandleFunc("GET /malware", adminOnly(s.malwarePage))

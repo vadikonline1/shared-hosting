@@ -1041,6 +1041,14 @@ else
   echo "dezactivată"
 fi
 
+# ------------------------------------------- certificates in the server's files
+[[ -f "$DATA_DIR/run/cert-scan-request" ]] || install -o "$PANEL_USER" -g "$PANEL_USER" -m 0640 /dev/null "$DATA_DIR/run/cert-scan-request"
+install -m 0644 "$REPO_DIR"/install/systemd/hpanel-cert-scan.service "$REPO_DIR"/install/systemd/hpanel-cert-scan.timer \
+  "$REPO_DIR"/install/systemd/hpanel-cert-scan.path /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now hpanel-cert-scan.timer hpanel-cert-scan.path
+systemctl start --no-block hpanel-cert-scan.service   # first report
+
 # ------------------------------------------------- security updates (system)
 log "Actualizări de securitate ale sistemului"
 if [[ $FAMILY == debian ]]; then

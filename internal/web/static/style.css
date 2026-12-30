@@ -203,6 +203,9 @@ td.actions > *{vertical-align:middle}
 .cell-main svg{color:var(--muted)}
 a.cell-main:hover{text-decoration:none;color:var(--info)}
 .sub-row td:first-child{padding-left:calc(var(--sp-4) + 24px)}
+#certs td:not(.nowrap):not(.actions){overflow-wrap:anywhere}
+#certs td:first-child{min-width:9rem}
+#certs td:nth-child(3){min-width:15rem}
 .cell-sub{font-size:.75rem;color:var(--muted);font-weight:400}
 td.empty{padding:var(--sp-8) var(--sp-5);text-align:center;color:var(--muted)}
 .kvtable th{width:170px;background:transparent;text-transform:none;letter-spacing:0;font-size:.8125rem;color:var(--muted);font-weight:500;vertical-align:top}

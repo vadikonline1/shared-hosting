@@ -149,6 +149,10 @@ type Manager struct {
 	Health   *health.Prober
 	healthMu sync.Mutex // one round of checks at a time
 
+	// CertReport is what root found in the server's files; writing to
+	// CertRequest asks for a new search. Empty = off.
+	CertReport, CertRequest string
+
 	mu       sync.Mutex // serialises config rendering and port allocation
 	dnsMu    sync.Mutex
 	dnsZones int // zones written last time (-1 before the first write)

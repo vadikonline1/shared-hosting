@@ -72,6 +72,24 @@ type Result struct {
 	PublicMS   int64      `json:"public_ms,omitempty"`
 	Cloudflare bool       `json:"cloudflare,omitempty"`
 	Ray        string     `json:"ray,omitempty"`
+	// Cert is the certificate visitors get (nil = the page is not on HTTPS).
+	Cert *Served `json:"cert,omitempty"`
+}
+
+// Served describes a certificate.
+type Served struct {
+	Hosts     []string  `json:"hosts,omitempty"`
+	Issuer    string    `json:"issuer,omitempty"`
+	NotBefore time.Time `json:"not_before"`
+	NotAfter  time.Time `json:"not_after"`
+}
+
+func served(c *x509.Certificate) *Served {
+	s := &Served{Hosts: c.DNSNames, Issuer: c.Issuer.CommonName, NotBefore: c.NotBefore, NotAfter: c.NotAfter}
+	if len(c.Issuer.Organization) > 0 {
+		s.Issuer = c.Issuer.Organization[0]
+	}
+	return s
 }
 
 // Problem reports whether visitors are affected.
@@ -148,6 +166,7 @@ type load struct {
 	body      []byte // its beginning
 	certErr   error  // why a browser would refuse the certificate
 	connected bool
+	cert      *Served // of the first host
 }
 
 func (l load) good() bool {
@@ -243,6 +262,7 @@ func (p *Prober) fetch(ctx context.Context, rawURL string, timeout time.Duration
 	if err != nil {
 		return load{err: err}
 	}
+	host := u.Hostname()
 	for range maxRedirects {
 		dial, err := route(u)
 		if errors.Is(err, errAway) {
@@ -269,6 +289,9 @@ func (p *Prober) fetch(ctx context.Context, rawURL string, timeout time.Duration
 				// page behind it still checked.
 				InsecureSkipVerify: true,
 				VerifyConnection: func(cs tls.ConnectionState) error {
+					if l.cert == nil && strings.EqualFold(u.Hostname(), host) && len(cs.PeerCertificates) > 0 {
+						l.cert = served(cs.PeerCertificates[0])
+					}
 					if err := p.verify(cs, u.Hostname()); err != nil && l.certErr == nil {
 						l.certErr = err
 					}
@@ -578,7 +601,7 @@ func (p *Prober) direct(ctx context.Context, t Target, ip netip.Addr, loc load, 
 		scheme = "https"
 	}
 	pub := p.public(ctx, t, scheme, ip)
-	r.PublicMS = pub.ms
+	r.PublicMS, r.Cert = pub.ms, pub.cert
 	switch {
 	case pub.err != nil && !pub.connected && !p.assigned(ip):
 		// Behind NAT many routers do not lead back inside.
@@ -632,7 +655,7 @@ func (p *Prober) viaCloudflare(ctx context.Context, t Target, ip netip.Addr, r *
 			pub = h
 		}
 	}
-	r.PublicMS = pub.ms
+	r.PublicMS, r.Cert = pub.ms, pub.cert
 	edge, link := Hop{hopCF, OK, "răspunde"}, Hop{hopLink, OK, ""}
 	if pub.header != nil {
 		r.Ray = pub.header.Get("Cf-Ray")

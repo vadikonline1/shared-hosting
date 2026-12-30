@@ -211,7 +211,7 @@ func TestNoEdgeCertificate(t *testing.T) {
 		}
 		return dial(ctx, addr, local)
 	}
-	if r := p.Check(context.Background(), Target{Host: "example.com"}); r.State != OK {
+	if r := p.Check(context.Background(), Target{Host: "example.com"}); r.State != OK || r.Cert != nil {
 		t.Fatalf("http only site: %+v", r)
 	}
 	if r := p.Check(context.Background(), Target{Host: "example.com", HTTPS: true}); r.Cause != CauseCF {
@@ -238,5 +238,15 @@ func TestAssigned(t *testing.T) {
 		if p.assigned(netip.MustParseAddr(a)) {
 			t.Errorf("%s is not this machine's", a)
 		}
+	}
+}
+
+// The certificate visitors get is reported.
+func TestCheckServedCertificate(t *testing.T) {
+	good := say(200, "salut")
+	w := world{local: good, public: good, dns: map[string]netip.Addr{"example.com": me}}
+	r := w.prober(t).Check(context.Background(), Target{Host: "example.com", HTTPS: true})
+	if r.State != OK || r.Cert == nil || r.Cert.NotAfter.IsZero() || len(r.Cert.Hosts) == 0 {
+		t.Fatalf("%+v", r)
 	}
 }

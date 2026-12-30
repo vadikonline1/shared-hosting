@@ -509,7 +509,8 @@ func (m *Manager) CheckSSL(ctx context.Context) {
 		}
 		log.Printf("ssl %s: %v", c.Name, err)
 		// Only an expiring certificate is urgent, and one failure may pass.
-		if fails := c.State.Fails + 1; c.Low() && (fails == 3 || fails > 3 && c.Days() < 7) && m.Notify != nil {
+		// CertLoop tells again as the end comes closer.
+		if c.Low() && c.State.Fails+1 == 3 && m.Notify != nil {
 			m.Notify("⚠️ Certificatul SSL al "+c.Name+" nu se poate reînnoi",
 				fmt.Sprintf("Expiră în %d zile (%s).\n%v", c.Days(), c.Info.NotAfter.Format("2006-01-02"), err))
 		}

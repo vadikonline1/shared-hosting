@@ -417,6 +417,12 @@ CREATE TABLE IF NOT EXISTS site_health (
   was_up INTEGER NOT NULL DEFAULT 0,    -- visitors could load it once
   result TEXT NOT NULL DEFAULT ''       -- JSON of health.Result
 );
+CREATE TABLE IF NOT EXISTS cert_notices (
+  key TEXT PRIMARY KEY,
+  not_after INTEGER NOT NULL DEFAULT 0,
+  level INTEGER NOT NULL DEFAULT -1,    -- days left at the last notification
+  muted INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS health_events (
   id INTEGER PRIMARY KEY,
   site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
