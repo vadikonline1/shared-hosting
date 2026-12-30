@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily search for certificates in the server's files
+Description=Daily search for certificates in the sites' files
 
 [Timer]
 OnCalendar=daily

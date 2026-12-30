@@ -30,7 +30,7 @@
 //	                          install/uninstall.sh only: the same code from the
 //	                          command line, and what the panel created
 //	hpanel cert-scan          root, from hpanel-cert-scan.service only: find the
-//	                          certificates in the server's files
+//	                          certificates in the sites' files
 //	hpanel service-apply      root, from hpanel-services.service only: run the
 //	                          start/stop/restart requests of the panel (fixed allowlist)
 package main

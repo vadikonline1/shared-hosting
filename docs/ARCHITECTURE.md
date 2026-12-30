@@ -595,10 +595,10 @@ Panel → Health check → „Certificate SSL” (`internal/sites/certwatch.go`,
 
 1. **certificatele panelului** (site-uri, subdomenii, panel), care se reînnoiesc singure;
 2. **certificatul primit de vizitatori**, luat la fiecare health check. Prin Cloudflare e altul decât cel de pe server; dacă e chiar cel al panelului, apare o singură dată;
-3. **certificatele din fișierele serverului**: `/etc`, `/usr/local`, `/opt`, `/srv`, `/root`, `/var` și `/home`, fișiere `.pem`, `.crt`, `.cer`, `.cert`, `.der`.
+3. **certificatele din fișierele site-urilor**: numai `/home`, fișiere `.pem`, `.crt`, `.cer`, `.cert`, `.der`. Restul serverului nu se caută: acolo sunt doar chei și certificate venite cu pachetele sistemului.
 
 - **`hpanel-cert-scan.service` (root, oneshot)** e pornit zilnic de un timer și de `hpanel-cert-scan.path` (butonul „Caută acum”). Root e necesar pentru că multe certificate se pot citi doar de proprietar. Are numai `CAP_DAC_READ_SEARCH`, fără rețea, și scrie doar `/var/lib/hpanel-state/certs.json`: nume, emitent, date, căi. Cheile private nu ajung în raport.
-- Se sar listele de autorități ale sistemului, autoritățile fără cheie alături, bibliotecile (`node_modules`, `vendor`…), containerele, backup-urile și versiunile vechi din `/etc/letsencrypt/archive`. Același certificat în mai multe fișiere apare o dată. Fișierele PKCS#12/JKS au parolă și nu se citesc.
+- Se sar autoritățile fără cheie alături, bibliotecile (`node_modules`, `vendor`…), containerele și backup-urile. Același certificat în mai multe fișiere apare o dată. Fișierele PKCS#12/JKS au parolă și nu se citesc.
 - **Notificări** (e-mail, Telegram) la 30, 15, 3, 2 și 1 zile și la expirare, câte una pentru fiecare prag; cele din aceeași oră vin într-un mesaj. Un certificat reînnoit o ia de la capăt. Alertele se pot opri pentru fiecare certificat.
 - **Pragul de 30 de zile** se sare la certificatele cu durata sub 90 de zile și la ale Cloudflare, iar la cele de 90 de zile vine cu o zi mai târziu: reînnoirea automată se face la o treime din durată, deci altfel fiecare reînnoire normală ar trimite o alertă. Regula e aceeași pentru celelalte praguri (`level`).
 - Un fișier deja expirat când e găsit sau înlocuit de un certificat mai nou pentru aceleași nume e doar arătat.

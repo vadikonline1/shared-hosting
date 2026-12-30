@@ -1,5 +1,5 @@
-// Package certscan finds the certificates kept in files on the server, such
-// as those of other programs or uploaded by hand. Root runs the scan (most
+// Package certscan finds the certificates kept in the sites' files (/home),
+// such as those of applications or uploaded by hand. Root runs the scan (most
 // are readable only by their owner) and writes what is public about them:
 // names, issuer, dates and where they are. Keys are never opened, only
 // looked for by name.
@@ -47,25 +47,13 @@ type Report struct {
 // Scanner says where to look.
 type Scanner struct {
 	Roots []string
-	// Skip are absolute directories left out: the panel's own certificates
-	// (it knows them already), containers, backups.
+	// Skip are absolute directories left out.
 	Skip []string
 }
 
-// Default is what a server is scanned for.
-func Default() *Scanner {
-	return &Scanner{
-		// The sites last: one full of files must not hide the system's.
-		Roots: []string{"/etc", "/usr/local", "/opt", "/srv", "/root", "/var", "/home"},
-		Skip: []string{
-			"/var/lib/hpanel", "/var/lib/hpanel-mail", "/var/lib/hpanel-state", "/opt/hpanel", "/srv/hpanel",
-			"/var/backups", "/var/cache", "/var/log", "/var/tmp", "/var/vmail", "/var/run", "/var/lock",
-			"/var/lib/docker", "/var/lib/containerd", "/var/lib/containers", "/var/lib/mysql", "/var/lib/postgresql", "/var/lib/pgsql",
-			"/etc/ca-certificates", "/etc/pki/ca-trust", "/etc/pki/rpm-gpg", "/etc/pki/fwupd", "/etc/pki/fwupd-metadata",
-			"/etc/letsencrypt/archive", // old versions; live/ links to the current ones
-		},
-	}
-}
+// Default is where the sites are. The rest of the server holds only what came
+// with the system's packages (trust keys, sample certificates).
+func Default() *Scanner { return &Scanner{Roots: []string{"/home"}} }
 
 // Directories of libraries and sample data, whose certificates serve nobody.
 var skipNames = map[string]bool{
@@ -107,11 +95,6 @@ func (s *Scanner) Scan(ctx context.Context) Report {
 				return nil
 			}
 			if !exts[strings.ToLower(filepath.Ext(p))] || strings.ContainsFunc(p, unicode.IsControl) {
-				return nil
-			}
-			// The system's own authorities are links; a certificate put
-			// there by hand is a file.
-			if d.Type()&fs.ModeSymlink != 0 && strings.HasPrefix(p, "/etc/ssl/certs/") {
 				return nil
 			}
 			top, _, _ := strings.Cut(strings.TrimPrefix(p, root+"/"), "/")

@@ -92,6 +92,18 @@ func TestCertWatch(t *testing.T) {
 		t.Fatalf("not renewed when due: %q", s)
 	}
 
+	// "Never" (year 9999) is no negative number of days.
+	never := file("never.ro", "/never.pem", 0, 0)
+	never.NotAfter = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+	r, _ := certscan.Load(m.CertReport)
+	report(append(r.Certs, never)...)
+	if s := check(1.1); s != "" {
+		t.Fatal(s)
+	}
+	if _, body := e.get("/health"); !strings.Contains(body, "nu expiră") || strings.Contains(body, "-106") {
+		t.Fatal("bad days for a certificate without end")
+	}
+
 	// The page, muting, and asking for a search.
 	_, body := e.get("/health")
 	if !strings.Contains(body, "/b.crt") || !strings.Contains(body, "înlocuit de altul") || strings.Contains(body, "Caută acum") {
