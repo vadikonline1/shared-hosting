@@ -671,3 +671,36 @@ func mustSite(e *cfEnv, id int64) *store.Site {
 	}
 	return s
 }
+
+// MX and SPF name mail.<domain>, also for a domain published with the
+// server's name before, and the server when mail.<domain> isn't the panel's.
+func TestMailRecordsNames(t *testing.T) {
+	e := newCFEnv(t)
+	e.post("/sites", url.Values{"domain": {"ex.ro"}, "kind": {"php"}, "cloudflare": {"1"}})
+	want := func(host string) {
+		t.Helper()
+		e.want("MX", "ex.ro", host)
+		if _, c := e.cf.find("TXT", "ex.ro"); !strings.Contains(c, "v=spf1 mx a:"+host+" ") {
+			t.Fatalf("SPF %q", c)
+		}
+		e.settled()
+	}
+	// Somebody else's mail.ex.ro stays, and mail isn't sent there.
+	e.cf.put("", "A", "mail.ex.ro", "192.0.2.9")
+	e.post("/sites/1/mail/enable", url.Values{})
+	want("panel.host.ro")
+	e.want("A", "mail.ex.ro", "192.0.2.9")
+
+	// Given back to the panel: the published records follow.
+	if err := e.srv.Sites.RestoreAutoDNS(t.Context(), 1, "auto:addr mail.ex.ro"); err != nil {
+		t.Fatal(err)
+	}
+	e.want("A", "mail.ex.ro", "203.0.113.7")
+	want("mail.ex.ro")
+
+	// Changed there: back to the server's name in the same sync.
+	id, _ := e.cf.find("A", "mail.ex.ro")
+	e.cf.put(id, "A", "mail.ex.ro", "192.0.2.9")
+	e.sync()
+	want("panel.host.ro")
+}

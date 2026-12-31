@@ -444,6 +444,23 @@ func (s *cfSync) run(ctx context.Context, all []cloudflare.Record) error {
 		return err
 	}
 
+	// Without mail.<domain>, MX and SPF, which come after it, name the server.
+	release := func(key, why string) error {
+		if err := s.release(key, why); err != nil || key != mailHostKey(s.t.site) {
+			return err
+		}
+		now, err := s.m.cfAutos(s.t)
+		if err != nil {
+			return err
+		}
+		for k := range autos {
+			if a, ok := now[k]; ok && k != key {
+				autos[k] = a
+			}
+		}
+		return nil
+	}
+
 	recs := map[string]store.DNSRecord{}
 	for _, r := range list {
 		if s.owners[originOf(s.owners, r.Name)] != id {
@@ -525,7 +542,7 @@ func (s *cfSync) run(ctx context.Context, all []cloudflare.Record) error {
 			}
 			switch {
 			case isAuto:
-				if err := s.release(key, "a fost ștearsă în Cloudflare"); err != nil {
+				if err := release(key, "a fost ștearsă în Cloudflare"); err != nil {
 					return err
 				}
 				done[key] = true
@@ -571,7 +588,7 @@ func (s *cfSync) run(ctx context.Context, all []cloudflare.Record) error {
 		switch {
 		case isAuto && now.core() != was.core() && now.core() != here:
 			delete(taken, remote.ID)
-			err = s.release(key, "a fost modificată în Cloudflare")
+			err = release(key, "a fost modificată în Cloudflare")
 		case isAuto && now.core() != here && hereChanged:
 			want := here
 			want.TTL, want.Proxied = now.TTL, now.Proxied
@@ -630,7 +647,7 @@ func (s *cfSync) run(ctx context.Context, all []cloudflare.Record) error {
 			taken[same.ID] = true
 			err = s.link(key, a, *same)
 		case other:
-			err = s.release(key, "există deja altfel în Cloudflare")
+			err = release(key, "există deja altfel în Cloudflare")
 		default:
 			want := a
 			want.TTL = dnszone.AutoTTL

@@ -114,7 +114,7 @@ type Manager struct {
 	CronPathExt string // prepended to PATH for jobs, e.g. the lsphp bin dir
 
 	// Mail is nil when the mail server is not installed. MailHost is the
-	// server hostname used as MX target and for IMAP/SMTP clients.
+	// server hostname (PTR, and the MX of domains without mail.<domain>).
 	Mail     *mail.Dir
 	MailHost string
 

@@ -411,6 +411,57 @@ type MailRecord struct {
 	Status              string // after SyncMailDNS: "ok" or why it was skipped
 }
 
+// mxHost is the name mail for a site's domain is delivered to: mail.<domain>,
+// or the server's own name when that one isn't sure to lead here.
+func (m *Manager) mxHost(site *store.Site) string {
+	host := mail.Host(site.Domain)
+	if net.ParseIP(m.PublicIP()) == nil {
+		return m.MailHost
+	}
+	if released, err := m.Store.ReleasedDNS(site.ID); err != nil || released[mailHostKey(site)] {
+		return m.MailHost // left to what is in Cloudflare
+	}
+	if owners, err := m.cfOwners(); err != nil || owners[host] != 0 && owners[host] != site.ID {
+		return m.MailHost // another site's, maybe behind the web-only proxy
+	}
+	return host
+}
+
+// noteMailHost leaves mail.<domain> to Cloudflare when somebody else's record
+// is there, as the sync would, but before the MX is published.
+func (m *Manager) noteMailHost(ctx context.Context, c DNSProvider, site *store.Site) error {
+	key, host, ip := mailHostKey(site), mail.Host(site.Domain), net.ParseIP(m.PublicIP())
+	links, err := m.Store.DNSLinks(site.ID)
+	if err != nil {
+		return err
+	}
+	if _, ok := links[key]; ok || ip == nil || m.hosted(host) {
+		return nil
+	}
+	list, err := c.ListRecords(ctx, site.CFZone)
+	if err != nil {
+		return err
+	}
+	foreign := false
+	for _, r := range list {
+		if r.Name != host || !isAddr(r.Type) {
+			continue
+		}
+		if r.Content == ip.String() || r.Comment == cloudflare.Marker {
+			return nil
+		}
+		foreign = true
+	}
+	if !foreign {
+		return nil
+	}
+	if err := m.Store.SetReleasedDNS(site.ID, key, true); err != nil {
+		return err
+	}
+	m.syncLocalDNSOnly()
+	return nil
+}
+
 // MailRecords lists the records to publish for a site's mail domain.
 func (m *Manager) MailRecords(site *store.Site) ([]MailRecord, error) {
 	if m.Mail == nil {
@@ -421,13 +472,14 @@ func (m *Manager) MailRecords(site *store.Site) ([]MailRecord, error) {
 		return nil, err
 	}
 	incs, _ := ParseSPFIncludes(site.SPFInclude)
-	spf := BuildSPF(m.MailHost, m.PublicIP(), incs)
+	mx := m.mxHost(site)
+	spf := BuildSPF(mx, m.PublicIP(), incs)
 	var recs []MailRecord
 	if ip := net.ParseIP(m.PublicIP()); ip != nil && !m.hosted(mail.Host(site.Domain)) {
 		recs = append(recs, MailRecord{Type: addrType(ip), Name: mail.Host(site.Domain), Content: ip.String()})
 	}
 	return append(recs, []MailRecord{
-		{Type: "MX", Name: site.Domain, Content: m.MailHost, Priority: 10},
+		{Type: "MX", Name: site.Domain, Content: mx, Priority: 10},
 		{Type: "TXT", Name: site.Domain, Content: spf},
 		{Type: "TXT", Name: m.Mail.DKIMSelector() + "._domainkey." + site.Domain, Content: dkim},
 		{Type: "TXT", Name: "_dmarc." + site.Domain, Content: "v=DMARC1; p=quarantine; adkim=r; aspf=r"},
@@ -523,12 +575,15 @@ func (m *Manager) SyncMailDNS(ctx context.Context, siteID int64) ([]MailRecord, 
 	if err != nil {
 		return nil, err
 	}
+	m.cfMu.Lock()
+	defer m.cfMu.Unlock()
+	if err := m.noteMailHost(ctx, c, site); err != nil {
+		return nil, err
+	}
 	recs, err := m.MailRecords(site)
 	if err != nil {
 		return nil, err
 	}
-	m.cfMu.Lock()
-	defer m.cfMu.Unlock()
 	released, err := m.Store.ReleasedDNS(siteID)
 	if err != nil {
 		return nil, err
