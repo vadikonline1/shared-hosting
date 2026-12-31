@@ -228,7 +228,7 @@ func (m *Manager) EmptyHost(ctx context.Context, siteID, hostID int64, dbIDs []i
 	if err != nil {
 		return done, err
 	}
-	stage := fmt.Sprintf("tmp/golire-%d", time.Now().UnixNano())
+	stage := fmt.Sprintf("tmp/%s%d", emptiedPrefix, time.Now().UnixNano())
 	if err := fm.Mkdir(stage); err != nil {
 		return done, err
 	}
@@ -277,6 +277,28 @@ func (m *Manager) EmptyHost(ctx context.Context, siteID, hostID int64, dbIDs []i
 		return done, fmt.Errorf("%s a fost golit, dar: %w", host, err)
 	}
 	return done, nil
+}
+
+// emptiedPrefix starts the names of the directories in tmp/ that hold the
+// files EmptyHost is deleting.
+const emptiedPrefix = "golire-"
+
+// cleanEmptied deletes what an EmptyHost could not: nothing uses it anymore.
+func (m *Manager) cleanEmptied(site *store.Site, fm *files.FM) {
+	ents, _ := fm.ReadDir("tmp")
+	opened := false
+	for _, e := range ents {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), emptiedPrefix) || time.Since(e.ModTime()) < time.Hour {
+			continue
+		}
+		if !opened {
+			m.openPrivate(site)
+			opened = true
+		}
+		if err := fm.Remove("tmp/" + e.Name()); err != nil {
+			log.Printf("%s: tmp/%s: %v", site.Domain, e.Name(), err)
+		}
+	}
 }
 
 // forgetSecrets deletes what was moved to private_html from a served

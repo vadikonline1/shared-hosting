@@ -371,6 +371,9 @@ dialog{width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding
 dialog::backdrop{background:rgb(2 6 23 / .55);backdrop-filter:blur(2px)}
 dialog[open]{animation:pop .18s var(--ease)}
 .dialog-head{display:flex;align-items:center;justify-content:space-between;padding:var(--sp-4) var(--sp-5);border-bottom:1px solid var(--border)}
+.dir-pick{display:flex;flex-direction:column;align-items:stretch;gap:2px;max-height:260px;overflow:auto}
+.dir-pick:empty{display:none}
+.dir-pick button{justify-content:flex-start}
 .dialog-body{padding:var(--sp-5);overflow:auto}
 .dialog-foot{display:flex;justify-content:flex-end;gap:var(--sp-2);padding:var(--sp-4) var(--sp-5);border-top:1px solid var(--border);background:var(--surface-2)}
 @keyframes pop{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}

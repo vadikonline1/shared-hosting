@@ -1174,6 +1174,7 @@ func (m *Manager) CleanTmpLoop(ctx context.Context) {
 			if err != nil {
 				continue
 			}
+			m.cleanEmptied(&s, fm)
 			if n, err := fm.CleanTmp(TmpMaxAge, time.Now()); err != nil {
 				log.Printf("%s: curățare tmp: %v", s.Domain, err)
 			} else if n > 0 {

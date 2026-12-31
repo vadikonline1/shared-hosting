@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/cms"
@@ -569,6 +570,33 @@ func (s *Server) files(w http.ResponseWriter, r *http.Request) {
 	}, "", "")
 }
 
+// fileDirs lists the directories inside one, for the dialog that moves files.
+func (s *Server) fileDirs(w http.ResponseWriter, r *http.Request) {
+	_, fm, ok := s.openFM(w, r)
+	if !ok {
+		return
+	}
+	defer fm.Close()
+	dir := files.Clean(r.URL.Query().Get("p"))
+	entries, err := fm.List(dir)
+	if err != nil {
+		http.Error(w, "directorul nu poate fi citit", http.StatusNotFound)
+		return
+	}
+	out := struct {
+		Dir  string   `json:"dir"`
+		OK   bool     `json:"ok"` // files may be moved here
+		Dirs []string `json:"dirs"`
+	}{dir, sites.MoveAllowed(dir), []string{}}
+	for _, e := range entries {
+		if e.IsDir && (dir != "." || files.UploadAllowed(e.Path)) {
+			out.Dirs = append(out.Dirs, e.Name)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
 func (s *Server) editFile(w http.ResponseWriter, r *http.Request) {
 	site, fm, ok := s.openFM(w, r)
 	if !ok {
@@ -633,14 +661,27 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 		msg = "Fișier creat"
 	case "rename":
 		if err = s.keepDocRoot(site, r.FormValue("path")); err == nil {
-			err = fm.Rename(r.FormValue("path"), path.Join(dir, r.FormValue("name")))
+			err = s.Sites.WithAccess(site, func() error {
+				return fm.Rename(r.FormValue("path"), path.Join(dir, r.FormValue("name")))
+			})
 		}
 		msg = "Redenumit"
 	case "delete":
 		if err = s.keepDocRoot(site, r.FormValue("path")); err == nil {
-			err = fm.Remove(r.FormValue("path"))
+			err = s.Sites.WithAccess(site, func() error { return fm.Remove(r.FormValue("path")) })
 		}
 		msg = "Șters"
+	case "move":
+		dst := files.Clean(r.FormValue("to"))
+		var n int
+		var note string
+		if n, note, err = s.Sites.MoveFiles(site.ID, r.Form["path"], dst); err == nil {
+			to = fmt.Sprintf("/sites/%d/files?p=%s", site.ID, urlq(dst))
+			msg = fmt.Sprintf("Mutate în %s: %d", dst, n)
+			if note != "" {
+				msg += ". " + note
+			}
+		}
 	case "chmod":
 		var m uint64
 		m, err = strconv.ParseUint(strings.TrimSpace(r.FormValue("mode")), 8, 32)
@@ -658,7 +699,7 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.PathValue("op") {
-	case "upload", "rename", "save", "newfile":
+	case "upload", "rename", "save", "newfile", "move":
 		// A secret that just landed in public_html does not wait for the
 		// next round.
 		if n := len(s.Sites.SweepSecretsLogged(site.ID)); n > 0 && err == nil {
