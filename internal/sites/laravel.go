@@ -626,13 +626,12 @@ func (j *laravelJob) newEnv(dir string) *laravel.Env {
 // writeEnv replaces a project's .env, also when it is the link of a file
 // moved to private_html. The old one is replaced as a whole: it may belong
 // to the site's user.
-func writeEnv(siteID int64, fm *files.FM, dir, text string) error {
+func writeEnv(siteID int64, fm *files.FM, p, text string) error {
 	smu, _ := sweepLocks.LoadOrStore(siteID, &sync.Mutex{}) // the new file looks like a secret too
 	smu.(*sync.Mutex).Lock()
 	defer smu.(*sync.Mutex).Unlock()
-	p := dir + "/.env"
-	if pub, ok := inPublic(dir); ok && fm.MovedLink(pub+".env") {
-		p = files.MovedDir + "/" + pub + ".env"
+	if rel, ok := strings.CutPrefix(p, files.PublicDir+"/"); ok && fm.MovedLink(rel) {
+		p = files.MovedDir + "/" + rel
 	}
 	tmp := fmt.Sprintf("%s.hpanel-%d", p, time.Now().UnixNano())
 	f, err := fm.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
@@ -704,7 +703,7 @@ func (j *laravelJob) install(ctx context.Context) (err error) {
 	j.run.DB = d.Name
 	e := j.newEnv(from)
 	e.SetDB(d.Name, d.User, pass, m.dbHost())
-	if err := writeEnv(j.site.ID, fm, from, e.String()); err != nil {
+	if err := writeEnv(j.site.ID, fm, from+"/.env", e.String()); err != nil {
 		return err
 	}
 	if err := j.makeWriteDirs(ctx, from); err != nil {
@@ -1081,7 +1080,7 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 			}
 			_ = fm.Chmod(copy, 0o640)
 		}
-		if err := writeEnv(j.site.ID, fm, dir, e.String()); err != nil {
+		if err := writeEnv(j.site.ID, fm, dir+"/.env", e.String()); err != nil {
 			return fmt.Errorf(".env: %w", err)
 		}
 	}
@@ -1100,7 +1099,7 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 	if err := j.prepare(ctx, dir, p.Vendor, true); err != nil {
 		return err
 	}
-	if fresh, err := j.checkAppDB(ctx, dir, e.DB()); err != nil {
+	if fresh, err := j.checkAppDB(ctx, dir, e, o.NewDB); err != nil {
 		return err
 	} else if fresh {
 		o.Migrate = true
@@ -1154,8 +1153,7 @@ func (j *laravelJob) extensions(p *laravel.Project) error {
 // newSQLite makes an empty database, as the site's user: PHP writes in it and
 // next to it.
 func (j *laravelJob) newSQLite(ctx context.Context, file string) error {
-	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-	return j.sh(ctx, ".", "mkdir -p "+q(path.Dir(file))+" && touch "+q(file))
+	return j.sh(ctx, ".", "mkdir -p "+shellQuote(path.Dir(file))+" && touch "+shellQuote(file))
 }
 
 // appDBScript prints the database that the application really uses: its
@@ -1192,10 +1190,69 @@ func (j *laravelJob) appDB(ctx context.Context, dir string) (*appDB, error) {
 	return &d, nil
 }
 
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// ownEnv deals with a project that reads its settings from another file than
+// .env (Application::loadEnvironmentFrom), which the panel writes. A missing
+// one becomes a link to .env; one that exists gets the new database. again:
+// something changed.
+func (j *laravelJob) ownEnv(ctx context.Context, dir string, d *appDB, e *laravel.Env, newDB bool) (again bool, err error) {
+	root := j.m.OLS.SiteRoot(j.site.Domain)
+	name, err := filepath.Rel(filepath.Join(root, dir), d.File)
+	if err != nil || !filepath.IsLocal(name) || name == ".env" || name == "." {
+		return false, nil // the usual one, or not in the project
+	}
+	file := path.Join(dir, name)
+	if _, err := j.fm.Stat(file); errors.Is(err, fs.ErrNotExist) {
+		link := strings.Repeat("../", strings.Count(name, "/")) + ".env"
+		if err := j.sh(ctx, dir, "mkdir -p "+shellQuote(path.Dir(name))+" && ln -sfn "+shellQuote(link)+" "+shellQuote(name)); err != nil {
+			return false, err
+		}
+		j.warn("proiectul își citește setările din %s, care lipsea: l-am legat de .env", name)
+		return true, nil
+	}
+	if !newDB || !d.Env || d.DB == e.DB().Name {
+		return false, nil
+	}
+	src, err := j.fm.ReadText(file)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+	own := laravel.ParseEnv(src)
+	if own.DB() == e.DB() {
+		return false, nil // the configuration does not follow it
+	}
+	copy := fmt.Sprintf("%s/env-%s-%s-%s", files.PrivateDir, j.t.host, path.Base(name), time.Now().Format("20060102-150405"))
+	if err := j.fm.WriteText(copy, src); err != nil {
+		return false, fmt.Errorf("copia %s: %w", name, err)
+	}
+	_ = j.fm.Chmod(copy, 0o640)
+	for _, k := range []string{"DB_CONNECTION", "DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD", "DB_SOCKET", "DB_URL", "DATABASE_URL"} {
+		if e.Has(k) || own.Has(k) {
+			own.Set(k, e.Get(k))
+		}
+	}
+	if err := writeEnv(j.site.ID, j.fm, file, own.String()); err != nil {
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+	j.warn("proiectul își citește setările din %s: am scris și acolo baza nouă", name)
+	return true, nil
+}
+
 // checkAppDB compares the application's database with the one in .env, and
 // makes a missing SQLite file, whatever chose it. fresh: it was made now.
-func (j *laravelJob) checkAppDB(ctx context.Context, dir string, want laravel.DB) (fresh bool, err error) {
+func (j *laravelJob) checkAppDB(ctx context.Context, dir string, e *laravel.Env, newDB bool) (fresh bool, err error) {
+	want := e.DB()
 	d, err := j.appDB(ctx, dir)
+	if err == nil {
+		again, oerr := j.ownEnv(ctx, dir, d, e, newDB)
+		if oerr != nil {
+			return false, oerr
+		}
+		if again {
+			d, err = j.appDB(ctx, dir)
+		}
+	}
 	if err != nil {
 		// Not a reason to stop: the next commands say what is wrong.
 		log.Printf("laravel %s: configurația bazei: %v", j.t.host, err)
@@ -1204,7 +1261,7 @@ func (j *laravelJob) checkAppDB(ctx context.Context, dir string, want laravel.DB
 	fmt.Fprintf(j.out, "Aplicația folosește conexiunea %s (%s).\n", d.Name, d.Driver)
 	if !d.Env {
 		// Shows which directory on the way is closed.
-		_ = j.sh(ctx, dir, `id; f="$(readlink -m .env)"; ls -ld .env "$f" "$(dirname "$f")" "$HOME/`+files.PrivateDir+`"`)
+		_ = j.sh(ctx, dir, `id; e=`+shellQuote(d.File)+`; f="$(readlink -m "$e")"; ls -ld "$e" "$f" "$(dirname "$f")" "$HOME/`+files.PrivateDir+`"`)
 		return false, fmt.Errorf("aplicația nu poate citi %s, deci nu vede baza de date aleasă: verifică drepturile fișierului", d.File)
 	}
 	if want.MySQL() && d.Driver != "mysql" && d.Driver != "mariadb" {
@@ -1392,6 +1449,11 @@ func (j *laravelJob) deployed(ctx context.Context, fm *files.FM) error {
 	if err := j.prepare(ctx, dir, false, true); err != nil {
 		return err
 	}
+	if src, err := fm.ReadText(dir + "/.env"); err == nil { // the deploy removed what setup added
+		if _, err := j.checkAppDB(ctx, dir, laravel.ParseEnv(src), false); err != nil {
+			return err
+		}
+	}
 	script := "php artisan optimize:clear --no-ansi || true\n"
 	if j.m.LaravelGitMigrate(j.site.ID) {
 		script += "php artisan migrate --force --no-ansi || exit 1\n"
@@ -1519,7 +1581,7 @@ func (m *Manager) importLaravel(ctx context.Context, site *store.Site, t wpTarge
 		e.Set("APP_DEBUG", "false")
 		w.Warnings = append(w.Warnings, "APP_DEBUG era pornit și arăta vizitatorilor parolele din .env la orice eroare: l-am oprit")
 	}
-	if err := writeEnv(site.ID, fm, p.Dir, e.String()); err != nil {
+	if err := writeEnv(site.ID, fm, p.Dir+"/.env", e.String()); err != nil {
 		return err
 	}
 	if back, err := fm.ReadText(p.Dir + "/.env"); err != nil {
@@ -1547,8 +1609,16 @@ func (m *Manager) importLaravel(ctx context.Context, site *store.Site, t wpTarge
 	if !p.Vendor {
 		m.wpStep(site.ID, w, "Instalez pachetele (composer install)")
 	}
-	if err := j.prepare(ctx, p.Dir, p.Vendor, false); err != nil {
+	if err := j.prepare(ctx, p.Dir, p.Vendor, true); err != nil {
 		return err
+	}
+	if _, err := j.checkAppDB(ctx, p.Dir, e, true); err != nil {
+		return err
+	}
+	if !p.Vendor {
+		if err := j.composerScripts(ctx, p.Dir); err != nil {
+			return err
+		}
 	}
 	m.openPrivate(site) // Composer's files belong to the site's user
 
