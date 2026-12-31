@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/siteusers"
@@ -39,10 +40,19 @@ type Request struct {
 	Slug   string `json:"slug"`
 	Cols   uint16 `json:"cols"`
 	Rows   uint16 `json:"rows"`
+	// Script runs instead of the interactive shell (see Run). It can do no
+	// more than what could be typed there.
+	Script string `json:"script,omitempty"`
 }
+
+// maxScript keeps a request within the daemon's one-line buffer.
+const maxScript = 2500
 
 // Validate checks the request (both sides).
 func (r Request) Validate() error {
+	if len(r.Script) > maxScript || strings.ContainsRune(r.Script, 0) {
+		return errors.New("comandă invalidă sau prea lungă")
+	}
 	return siteusers.Request{Op: "create", Domain: r.Domain, Slug: r.Slug}.Validate()
 }
 

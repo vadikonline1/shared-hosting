@@ -4,6 +4,7 @@
 # With an address, the name does not need to exist in DNS. The requests come
 # from this machine, which the protection may block after a few: put it on
 # the allow list first (Protecție → Lista albă).
+# A static page answers a POST without waiting for its body: use a PHP site.
 set -uo pipefail
 B="${1:?adresa site-ului}"; HP="${B#*://}"; P="${HP##*:}"; [[ $P == "$HP" ]] && { P=80; [[ $B == https* ]] && P=443; }
 C=(curl -k -s -o /dev/null -m 20 -w '%{http_code}' -A 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0' -H 'Accept: */*')
@@ -12,7 +13,8 @@ bad=0 n=0
 t() { # blocked|open, name, curl arguments...
   local want="$1" name="$2" got; shift 2
   got="$("${C[@]}" "$@")"; n=$((n + 1))
-  if [[ $want == blocked && $got == 403 || $want == open && $got != 403 && $got != 000 ]]; then return; fi
+  # The web server refuses some by itself with 400.
+  if [[ $want == blocked && ($got == 403 || $got == 400) || $want == open && $got != 403 && $got != 000 ]]; then return; fi
   bad=$((bad + 1)); echo "GREȘIT ($got, așteptat: $want): $name"
 }
 J=(-H 'Content-Type: application/json')

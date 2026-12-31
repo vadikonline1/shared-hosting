@@ -119,7 +119,7 @@ func (d *Daemon) handle(c net.Conn) {
 		fmt.Fprintln(c, err.Error())
 		return
 	}
-	cmd := exec.Command(d.Self, "term-child", req.Domain, u.Username)
+	cmd := exec.Command(d.Self, "term-child", req.Domain, u.Username, req.Script)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
 	cmd.Dir = "/"
 	size := &pty.Winsize{Cols: clamp(req.Cols, 80), Rows: clamp(req.Rows, 24)}
@@ -133,7 +133,11 @@ func (d *Daemon) handle(c net.Conn) {
 		fmt.Fprintln(c, "pornirea terminalului: "+err.Error())
 		return
 	}
-	log.Printf("terminal: %s (%s) deschis", req.Domain, u.Username)
+	what := "terminal"
+	if req.Script != "" {
+		what = "comandă din panel"
+	}
+	log.Printf("%s: %s (%s) deschis", what, req.Domain, u.Username)
 	if _, err := io.WriteString(c, "ok\n"); err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
@@ -173,7 +177,7 @@ func (d *Daemon) handle(c net.Conn) {
 	_ = cmd.Process.Kill() // PID 1 of the session: the whole namespace goes
 	_ = cmd.Wait()
 	f.Close()
-	log.Printf("terminal: %s închis", req.Domain)
+	log.Printf("%s: %s închis", what, req.Domain)
 }
 
 func clamp(v, def uint16) uint16 {

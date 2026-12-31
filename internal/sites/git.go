@@ -221,6 +221,15 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 	for _, k := range strings.Fields(g.Keep) {
 		keep[k] = true
 	}
+	lj := m.laravelTarget(site, g.Target)
+	if lj != nil {
+		for _, k := range laravelGitKeep {
+			keep[k] = true
+		}
+		if _, err := fm.Stat(stage + "/vendor/autoload.php"); err == nil {
+			delete(keep, "vendor") // the repository brings its own
+		}
+	}
 	if g.Target == files.PublicDir {
 		// Directories of the site's other domains, not of this code.
 		hosts, err := m.Store.SiteHosts(site.ID)
@@ -261,6 +270,11 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 	}
 	if public {
 		m.SweepSecretsLogged(site.ID) // the repository may hold a .env
+	}
+	if lj != nil {
+		if err := lj.deployed(ctx, fm); err != nil {
+			return "", "", fmt.Errorf("fișierele sunt aduse, dar pregătirea Laravel a eșuat: %w", err)
+		}
 	}
 	// New code: a new build for Docker sites from Git, fresh PHP processes
 	// (opcache) or a restarted container otherwise.

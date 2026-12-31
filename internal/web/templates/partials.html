@@ -1,8 +1,8 @@
 {{/* Shared pieces used by several pages. */}}
 
-{{define "kind"}}{{if eq .CMS "wordpress"}}WordPress · PHP {{.PHPVersion}}{{else if eq .Kind "php"}}PHP {{.PHPVersion}}{{else if eq .Kind "node"}}Node.js{{else if eq .Kind "python"}}Python{{else if eq .Kind "rust"}}Rust{{else if eq .Kind "docker"}}Docker{{else if eq .Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}{{end}}
+{{define "kind"}}{{if eq .CMS "wordpress"}}WordPress · PHP {{.PHPVersion}}{{else if eq .CMS "laravel"}}Laravel · PHP {{.PHPVersion}}{{else if eq .Kind "php"}}PHP {{.PHPVersion}}{{else if eq .Kind "node"}}Node.js{{else if eq .Kind "python"}}Python{{else if eq .Kind "rust"}}Rust{{else if eq .Kind "docker"}}Docker{{else if eq .Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}{{end}}
 
-{{define "kindicon"}}{{if .CMS}}cms{{else if eq .Kind "php"}}code{{else if eq .Kind "node"}}box{{else if eq .Kind "python"}}python{{else if eq .Kind "rust"}}rust{{else if eq .Kind "docker"}}layers{{else if eq .Kind "proxy"}}link-2{{else}}file-text{{end}}{{end}}
+{{define "kindicon"}}{{if eq .CMS "wordpress"}}cms{{else if eq .Kind "php"}}code{{else if eq .Kind "node"}}box{{else if eq .Kind "python"}}python{{else if eq .Kind "rust"}}rust{{else if eq .Kind "docker"}}layers{{else if eq .Kind "proxy"}}link-2{{else}}file-text{{end}}{{end}}
 
 {{define "sitesTable"}}
 <div class="table-wrap">
@@ -58,6 +58,7 @@
           {{if .Data.PyVersions}}<label><input type="radio" name="kind" value="python"><svg class="i"><use href="/static/icons.svg#python"/></svg>Python<small>Django, Flask, FastAPI</small></label>{{end}}
           {{if .Data.RustVersion}}<label><input type="radio" name="kind" value="rust"><svg class="i"><use href="/static/icons.svg#rust"/></svg>Rust<small>Axum, Actix, Rocket</small></label>{{end}}
           {{if .Data.CMSOn}}<label><input type="radio" name="kind" value="cms"><svg class="i"><use href="/static/icons.svg#cms"/></svg>CMS<small>WordPress gata instalat</small></label>{{end}}
+          {{if .Data.LaravelOn}}<label><input type="radio" name="kind" value="laravel"><svg class="i"><use href="/static/icons.svg#layers"/></svg>Laravel<small>gata instalat</small></label>{{end}}
           <label><input type="radio" name="kind" value="static"><svg class="i"><use href="/static/icons.svg#file-text"/></svg>HTML<small>static, fără PHP</small></label>
           {{if .Apps}}<label><input type="radio" name="kind" value="node"><svg class="i"><use href="/static/icons.svg#box"/></svg>Node.js<small>container</small></label>
           <label><input type="radio" name="kind" value="docker"><svg class="i"><use href="/static/icons.svg#layers"/></svg>Docker<small>orice imagine</small></label>{{end}}
@@ -72,6 +73,7 @@
         <label class="field span-all">Parolă administrator <input name="wp_password" type="password" autocomplete="new-password" minlength="10"><span class="hint">Cel puțin 10 caractere. Nu se salvează în panel.</span></label>
         <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Se creează baza de date, se descarcă WordPress, se scrie <code>wp-config.php</code> și se face instalarea. Durează în jur de un minut; starea apare pe pagina site-ului.</span></p>
       </div>{{end}}
+      {{if .Data.LaravelOn}}<div data-kinds="laravel"><p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Se instalează ultima versiune Laravel cu Composer, se creează baza de date, se scrie <code>.env</code> și se servește doar <code>public/</code>. Ai deja un proiect? Alege PHP, urcă-l, iar panoul îl găsește.</span></p></div>{{end}}
       {{if .Data.PyVersions}}<div class="form-grid" data-kinds="python">
         <label class="field">Versiune Python <select name="py_version">{{range .Data.PyVersions}}<option value="{{.}}">Python {{.}}</option>{{end}}</select></label>
         <label class="field">Pornește de la <select name="py_sample">{{range .Data.PySamples}}<option value="{{.Key}}">{{.Name}}</option>{{end}}</select></label>
@@ -148,7 +150,7 @@
     <span class="site-icon"><svg class="i i-lg"><use href="/static/icons.svg#{{template "kindicon" $s}}"/></svg></span>
     <div>
       <h1>{{$s.Domain}}</h1>
-      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if https $s}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if not $d.On}}<span class="badge warn">oprit</span>{{else if $d.Off}}<span class="badge warn" title="{{range $i, $h := $d.Off}}{{if $i}}, {{end}}{{$h.Host}}{{end}}">{{if eq (len $d.Off) 1}}un domeniu oprit{{else}}{{len $d.Off}} domenii oprite{{end}}</span>{{end}}{{if $s.CMS}}{{if eq $s.CMSStatus "installing"}}<span class="badge info">WordPress se instalează</span>{{else if ne $s.CMSStatus "ok"}}<span class="badge err">WordPress: eroare</span>{{end}}{{end}}</p>
+      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if https $s}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if not $d.On}}<span class="badge warn">oprit</span>{{else if $d.Off}}<span class="badge warn" title="{{range $i, $h := $d.Off}}{{if $i}}, {{end}}{{$h.Host}}{{end}}">{{if eq (len $d.Off) 1}}un domeniu oprit{{else}}{{len $d.Off}} domenii oprite{{end}}</span>{{end}}{{if eq $s.CMS "wordpress"}}{{if eq $s.CMSStatus "installing"}}<span class="badge info">WordPress se instalează</span>{{else if ne $s.CMSStatus "ok"}}<span class="badge err">WordPress: eroare</span>{{end}}{{end}}</p>
     </div>
   </div>
   <div class="actions">
@@ -234,6 +236,7 @@
         {{if .Data.Site.IsProxied}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
         {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}#php"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>PHP</a>
         <a href="/sites/{{$id}}#speed"><svg class="i i-sm"><use href="/static/icons.svg#zap"/></svg>Viteză</a>{{end}}
+        {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}/laravel"{{if eq .Path (printf "/sites/%d/laravel" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#layers"/></svg>Laravel</a>{{end}}
         {{if ne .Data.Site.Kind "proxy"}}<a href="/sites/{{$id}}#git"><svg class="i i-sm"><use href="/static/icons.svg#git"/></svg>Git</a>{{end}}
         <a href="/sites/{{$id}}#cron"><svg class="i i-sm"><use href="/static/icons.svg#clock"/></svg>Cron</a>
         <a href="/sites/{{$id}}/terminal"{{if eq .Path (printf "/sites/%d/terminal" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>Terminal</a>

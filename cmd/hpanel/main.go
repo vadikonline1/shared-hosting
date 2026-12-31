@@ -49,6 +49,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/gitsync"
 	"github.com/vadikonline1/shared-hosting/internal/services"
 	"github.com/vadikonline1/shared-hosting/internal/siteusers"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -75,6 +76,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/firewall"
 	"github.com/vadikonline1/shared-hosting/internal/guard"
 	"github.com/vadikonline1/shared-hosting/internal/health"
+	"github.com/vadikonline1/shared-hosting/internal/laravel"
 	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/malware"
 	"github.com/vadikonline1/shared-hosting/internal/monitor"
@@ -197,7 +199,7 @@ func main() {
 	}
 	if flag.Arg(0) == "term-child" {
 		// Started only by term-daemon, in new namespaces (PID 1 there).
-		if err := term.ChildMain("/home", flag.Arg(1), flag.Arg(2)); err != nil {
+		if err := term.ChildMain("/home", flag.Arg(1), flag.Arg(2), flag.Arg(3)); err != nil {
 			fmt.Fprintln(os.Stderr, "terminal:", err)
 			os.Exit(1)
 		}
@@ -428,6 +430,16 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		m.SiteUsers = &siteusers.Client{
 			Spool: filepath.Join(cfg.DataDir, "run", "siteusers"), Result: filepath.Join(stateDir, "siteusers.json"),
 			Root: cfg.SitesRoot,
+		}
+		m.Composer = &laravel.Composer{URL: laravel.ComposerURL, Dir: filepath.Join(cfg.DataDir, "composer")}
+		m.RunSite = func(ctx context.Context, s *store.Site, script string, out io.Writer) error {
+			return term.Run(ctx, term.Socket, term.Request{Domain: s.Domain, Slug: s.Slug, Script: script}, out)
+		}
+		m.RunSiteOff = func() string {
+			if _, err := os.Stat(term.Socket); err != nil {
+				return "Serviciul de terminal (hpanel-term), prin care rulează comenzile site-ului, nu e pornit."
+			}
+			return ""
 		}
 	}
 	if (cfg.Python.Enabled || cfg.Rust.Enabled) && cfg.SiteUsers {
@@ -760,7 +772,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		log.Printf("firewall la pornire: %v", err)
 	}
 	if m.SiteUsers != nil {
-		srv.TermSocket = "/run/hpanel-term/term.sock"
+		srv.TermSocket = term.Socket
 	}
 	if m.LocalDNS != nil {
 		srv.DNSStatus = filepath.Join(stateDir, "dns.json")
@@ -1037,7 +1049,7 @@ func confirmIPCmd(cfg *config.Config, cfgPath, user, ip string) {
 
 func termDaemon(args []string) {
 	fs := flag.NewFlagSet("term-daemon", flag.ExitOnError)
-	sock := fs.String("socket", "/run/hpanel-term/term.sock", "socket for the panel")
+	sock := fs.String("socket", term.Socket, "socket for the panel")
 	_ = fs.Parse(args)
 	if os.Geteuid() != 0 {
 		log.Fatal("term-daemon rulează doar ca root (hpanel-term.service)")

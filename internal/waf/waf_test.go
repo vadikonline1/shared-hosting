@@ -67,15 +67,15 @@ func TestSkips(t *testing.T) {
 	if FormatSkips(got) != "942100 /a.php\n920300" {
 		t.Fatalf("%q", FormatSkips(got))
 	}
-	r := SiteRules("a_ro", Block, append(got, Skip{941100, "/\" \"id:1,deny"}))
+	r := SiteRules("a_ro", Block, true, append(got, Skip{941100, "/\" \"id:1,deny"}))
 	if !strings.Contains(r, `@streq /a.php" "id:9901000,phase:1,pass,nolog,t:none,ctl:ruleRemoveById=942100"`) || !strings.Contains(r, "SecRuleRemoveById 920300\n") ||
 		!strings.Contains(r, "deny,status:403") || strings.Contains(r, "id:1,") {
 		t.Error(r)
 	}
-	if m := SiteRules("a_ro", Monitor, nil); strings.Contains(m, "deny") || !strings.Contains(m, "a_ro monitor") {
+	if m := SiteRules("a_ro", Monitor, true, nil); strings.Contains(m, "deny") || !strings.Contains(m, "a_ro monitor") {
 		t.Error(m)
 	}
-	for _, x := range []string{SiteRules("a_ro", Off, nil), SiteRules("a'b", Block, nil), SiteRules("a", "", nil)} {
+	for _, x := range []string{SiteRules("a_ro", Off, true, nil), SiteRules("a'b", Block, true, nil), SiteRules("a", "", true, nil)} {
 		if x != "" {
 			t.Error(x)
 		}

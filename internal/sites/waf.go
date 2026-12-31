@@ -183,3 +183,10 @@ func (m *Manager) WAFLoop(ctx context.Context, found func(waf.Hit)) {
 
 // cut keeps the start of a text, as valid UTF-8.
 func cut(s string, n int) string { return strings.ToValidUTF8(s[:min(n, len(s))], "") }
+
+// mayBeWordPress: a PHP site or an application the panel does not know (it can
+// be WordPress in a container). Files change without the panel, so a PHP site
+// without WordPress now still counts.
+func mayBeWordPress(s *store.Site) bool {
+	return s.CMS != "laravel" && (s.Kind == "php" || s.Kind == "docker" || s.Kind == "proxy")
+}

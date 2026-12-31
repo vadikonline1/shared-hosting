@@ -621,6 +621,21 @@ Pagina Backup a unui site PHP listează arhivele din `backup/` și `tmp/` (urcat
 - `.htaccess` se creează dacă lipsește (serverul vechi folosea nginx). `object-cache.php` (Redis/Memcached) se dezactivează.
 - Nu se importă: rețele multisite și WordPress instalat într-un subdirector.
 
+## Laravel
+
+Pagina Laravel a unui site PHP (`internal/laravel`, `internal/sites/laravel.go`) găsește proiectele, le instalează și le configurează.
+
+- Detectare: `artisan` lângă un `composer.json` care cere `laravel/framework`, în folderul domeniului sau cu un nivel mai jos. Un proiect găsit doar se anunță; servirea se schimbă la apăsarea butonului.
+- Se servește doar `public/`: coloana `web_dir` din `sites` și `site_hosts` spune ce parte din folderul domeniului e rădăcina vhost-ului. Golirea domeniului și importul unui WordPress peste el o șterg, împreună cu joburile cron ale proiectului.
+- Codul proiectului (Composer, `artisan`) rulează ca utilizatorul site-ului, în sesiunea închisă a terminalului web (`term.Run`), niciodată ca `hpanel`. Din panel se pot porni doar comenzile din lista `LaravelOps`. Parolele nu apar în comenzi: panelul le scrie direct în `.env`. Fără `hpanel-term` sau cu `--shared-sites-user`, pagina spune că Laravel nu e disponibil.
+- `composer.phar` se descarcă de la getcomposer.org, se verifică cu `.sha256sum` și se păstrează 7 zile; site-ul primește o copie temporară în `tmp/`.
+- Instalare nouă: doar într-un domeniu gol (cu pagina de bun venit). Proiectul se pregătește în `tmp/`, primește bază nouă, `.env` de producție și `APP_KEY`, apoi se mută, se rulează migrările și se cere prima pagină. O eroare înainte de mutare nu lasă nimic în urmă.
+- Configurarea unui proiect urcat: pornește extensiile PHP care lipsesc, completează `.env` (copia celui vechi rămâne în `private_html/`), oprește `APP_DEBUG`, rulează `composer install` dacă lipsește `vendor/`. Versiunea de PHP nu se schimbă singură. Bazele PostgreSQL, SQLite sau de pe alt server rămân cum sunt.
+- Programatorul și coada sunt joburi cron obișnuite, la un minut; cron nu pornește de două ori același job.
+- Deploy-ul Git într-un proiect configurat păstrează `.env`, `storage/` și `vendor/`, apoi rulează `composer install`, migrările (se pot opri) și golirea cache-urilor.
+- Importul din FastPanel recunoaște singur Laravel: bază nouă cu dump-ul importat, `.env` cu datele și adresa noi, `APP_KEY` neschimbată, Redis/Memcached local înlocuit cu fișiere. Migrările nu se rulează, iar adresele salvate de aplicație în baza de date nu se schimbă. Se refuză arhivele fără `.env` și bazele PostgreSQL.
+- Panelul nu compilează Vite (`npm run build`): `public/build` se urcă gata făcut.
+
 ## Încărcări și antivirus
 
 - Directoarele unui site: `public_html/`, `private_html/`, `tmp/`, `logs/`, `backup/` (plus `app/`, `data/` la aplicații). În rădăcina site-ului nu se pot încărca sau crea fișiere (nici din panel, nici prin SFTP).
@@ -685,6 +700,7 @@ internal/malware       Linux Malware Detect: cereri, rapoarte, partea root (malw
 internal/vulnscan      vulnerabilități: ce rulează un site și căutarea în bazele publice
 internal/outmail       limitele de trimitere ale site-urilor (outsites) și coada Exim pentru carantină
 internal/osupdate      actualizările de securitate ale sistemului (jumătatea root și fișierele comune)
+internal/laravel       detectarea proiectelor Laravel, .env, versiunea PHP cerută, composer.phar
 internal/web           handlere HTTP + șabloane
 internal/docker        client minimal pentru API-ul Docker (socket unix)
 internal/cloudflare    client DNS Cloudflare
@@ -797,6 +813,7 @@ Panel → Vulnerabilități (`internal/vulnscan`, `internal/sites/vulns.go`). Î
 - instalatorul complet și actualizările de securitate reale, în containere systemd cu Ubuntu 24.04, Rocky 9 și Rocky 10 (fără SELinux): pachete vechi aduse la zi, OpenLiteSpeed 1.9.1 → 1.9.6 pe Rocky, revenirea la versiunea veche pe Ubuntu cu o versiune stricată intenționat, panelul și un site PHP funcționale după aceea
 
 - extensii PHP și php.ini per site, cu instalatorul complet pe Rocky 10 (instalare nouă) și Ubuntu 24.04 (actualizare din versiunea dinainte), PHP 8.6: două site-uri cu extensii și limite diferite în același timp, valorile implicite, cron, terminal, revenirea la implicite; fiecare din cele 53 (Rocky) și 22 (Ubuntu) de extensii lsphp 8.5 pornită separat. **Neverificat:** SELinux;
+- Laravel 13 real, în stiva de dezvoltare, cu PHP 8.5 și un utilizator per site: instalare la site nou, comenzile din pagină, programatorul din cron, mentenanță, proiect urcat fără `vendor/`, import al unui backup în formatul FastPanel într-un subdomeniu nou. **Neverificate:** Rocky, SELinux, un backup FastPanel adevărat cu Laravel;
 - cache de pagini, cu OpenLiteSpeed 1.9.6 și WordPress reale: 37 de verificări în WordPress (autentificat, articole, comentarii, teme, meniuri, telefon) și 43 de cazuri PHP (sesiuni, cookie-uri, antete, erori, pagini trimise pe bucăți), HTTP și HTTPS, subdomenii, pornit și oprit de 6 ori sub 6.500 de cereri fără erori; cu instalatorul complet pe Rocky 10 (instalare nouă și actualizare) și Ubuntu 24.04 (actualizare din versiunea dinainte). **Neverificat:** SELinux, HTTP/3;
 - health check, cu OpenLiteSpeed real și un Cloudflare simulat: site bun, eroare 500, eroarea 522, revenire, e-mailurile, plus ruta prin routere în namespace-uri de rețea, fără privilegii. **Neverificat:** Cloudflare real;
 - alertele de atac, cu OpenLiteSpeed și nftables reale: 6 adrese atacatoare și un val de trafic de pe patru adrese aflate sub limită, mesajele către proprietar și administrator (server SMTP de test), pagina și banda din panel. **Neverificat:** Telegram real, trafic prin Cloudflare real;

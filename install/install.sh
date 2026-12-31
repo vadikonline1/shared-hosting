@@ -291,7 +291,7 @@ log "Pachete de bază"
 if [[ $FAMILY == debian ]]; then
   apt-get update -q
   pkg_install curl wget ca-certificates openssl git socat cron nftables acl mariadb-server \
-    tar uidmap dbus-user-session restic rclone
+    tar uidmap dbus-user-session restic rclone unzip
   CRON_SVC=cron
 else
   pkg_install dnf-plugins-core epel-release
@@ -299,7 +299,7 @@ else
   # Rocky 9 images come with curl-minimal, which conflicts with curl.
   command -v curl >/dev/null || pkg_install curl
   pkg_install wget ca-certificates openssl git socat cronie nftables acl mariadb-server tar \
-    shadow-utils policycoreutils-python-utils restic rclone
+    shadow-utils policycoreutils-python-utils restic rclone unzip
   CRON_SVC=crond
 fi
 systemctl enable --now "$CRON_SVC"

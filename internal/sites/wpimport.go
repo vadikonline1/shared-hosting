@@ -22,6 +22,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/backup"
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/laravel"
 	"github.com/vadikonline1/shared-hosting/internal/sqldump"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/wpimport"
@@ -35,6 +36,7 @@ import (
 // WPImport is the state of a site's last import, kept as a setting.
 type WPImport struct {
 	Domain  string    `json:"domain"`
+	App     string    `json:"app,omitempty"`      // "" = WordPress, or Laravel
 	Host    string    `json:"host,omitempty"`     // the domain it goes to: the site's own or another of its hosts
 	NewHost bool      `json:"new_host,omitempty"` // a subdomain made by this import
 	Running bool      `json:"running"`
@@ -55,6 +57,14 @@ type WPImport struct {
 	Config   string   `json:"config,omitempty"`   // path of wp-config.php
 	Checked  string   `json:"checked,omitempty"`  // the page that answered
 	Warnings []string `json:"warnings,omitempty"`
+}
+
+// Name is what the backup held.
+func (w *WPImport) Name() string {
+	if w.App == "" {
+		return "WordPress"
+	}
+	return w.App
 }
 
 // OK reports whether the import finished well.
@@ -131,7 +141,7 @@ func (m *Manager) StartWPImport(siteID int64, archive, dump, host string, add bo
 		return err
 	}
 	if !m.WPImportOn(site) {
-		return errors.New("importul WordPress merge doar în site-uri PHP, cu MariaDB pornit")
+		return errors.New("importul merge doar în site-uri PHP, cu MariaDB pornit")
 	}
 	if site.CMSStatus == "installing" {
 		return errors.New("WordPress se instalează acum: încearcă după ce se termină")
@@ -168,21 +178,21 @@ func (m *Manager) StartWPImport(siteID int64, archive, dump, host string, add bo
 		w.Running, w.Ended = false, time.Now()
 		if err != nil {
 			w.Error = err.Error()
-			log.Printf("import wordpress %s: %v", t.host, err)
+			log.Printf("import %s: %v", t.host, err)
 		}
 		m.wpSave(siteID, w)
 		if m.Notify == nil {
 			return
 		}
 		if err != nil {
-			m.Notify("Import WordPress eșuat: "+t.host, w.Error)
+			m.Notify("Import eșuat: "+t.host, w.Error)
 			return
 		}
 		body := fmt.Sprintf("Fișiere: %d\nBaza de date: %s (%d tabele)\nAdresa veche: %s\n", w.Files, w.DB, w.Tables, w.OldHost)
 		for _, x := range w.Warnings {
 			body += "\nAtenție: " + x
 		}
-		m.Notify("WordPress importat: "+t.host, body)
+		m.Notify(w.Name()+" importat: "+t.host, body)
 	}()
 	return nil
 }
@@ -289,10 +299,13 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, t wpTar
 	}
 	found, bad := findWordPress(fm, stage+"/new")
 	if len(found) == 0 {
+		if projects := laravel.FindDeep(fm, stage+"/new"); len(projects) > 0 {
+			return m.importLaravel(ctx, site, t, w, fm, stage, projects)
+		}
 		if bad != nil {
 			return bad
 		}
-		return errors.New("arhiva nu conține un site WordPress (wp-config.php lângă wp-includes)")
+		return errors.New("arhiva nu conține un site WordPress (wp-config.php lângă wp-includes) și nici un proiect Laravel (artisan lângă composer.json)")
 	}
 	dumpDB, err := dumpDatabase(fm, w.Dump)
 	if err != nil {
@@ -314,34 +327,16 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, t wpTar
 	}
 
 	m.wpStep(site.ID, w, "Creez baza de date")
-	dbs, err := m.Store.Databases(site.ID)
+	d, pass, drop, err := m.newSiteDB(ctx, site, t.host, "wp")
 	if err != nil {
 		return err
-	}
-	suffix := "wp"
-	for i := 2; slices.ContainsFunc(dbs, func(d store.Database) bool { return d.Name == site.Slug+"_"+suffix }); i++ {
-		suffix = fmt.Sprintf("wp%d", i)
-	}
-	d, pass, err := m.CreateDatabase(ctx, site.ID, suffix)
-	if err != nil {
-		return fmt.Errorf("baza de date: %w", err)
 	}
 	w.DB = d.Name
-	if err := m.Store.SetDatabaseHost(d.ID, t.host); err != nil {
-		return err
-	}
 	swapped := false
-	defer func() {
-		if err == nil || swapped {
-			return
+	defer func() { // the live site was not touched: leave nothing behind
+		if err != nil && !swapped {
+			err, w.DB = drop(err), ""
 		}
-		// The live site was not touched: leave nothing behind.
-		cctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		if derr := m.DeleteDatabase(cctx, site.ID, d.ID); derr != nil {
-			err = fmt.Errorf("%w (baza %s a rămas: șterge-o din tab-ul Baze de date)", err, d.Name)
-		}
-		w.DB = ""
 	}()
 
 	m.wpStep(site.ID, w, "Import baza de date")
@@ -388,11 +383,7 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, t wpTar
 	}
 
 	m.wpStep(site.ID, w, "Scriu wp-config.php și verific conexiunea")
-	dbHost := m.PHPDBHost
-	if dbHost == "" {
-		dbHost = "localhost"
-	}
-	src, err := wpimport.Rewrite(rep.Text(wp.src), wpimport.Settings{DBName: d.Name, DBUser: d.User, DBPassword: pass, DBHost: dbHost, Domain: t.host})
+	src, err := wpimport.Rewrite(rep.Text(wp.src), wpimport.Settings{DBName: d.Name, DBUser: d.User, DBPassword: pass, DBHost: m.dbHost(), Domain: t.host})
 	if err != nil {
 		return err
 	}
@@ -410,17 +401,8 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, t wpTar
 	}
 
 	if t.add { // only now, so that a bad backup leaves no empty subdomain
-		m.wpStep(site.ID, w, "Creez subdomeniul "+t.host)
-		h, err := m.AddHost(ctx, site.ID, t.host, false)
-		if h == nil {
-			return fmt.Errorf("subdomeniul %s: %w", t.host, err)
-		}
-		if err != nil {
-			w.Warnings = append(w.Warnings, err.Error())
-		}
-		t.ssl = m.SharedCert(t.host) != ""
-		if !t.off {
-			m.waitHost(ctx, fm, t)
+		if err := m.addImportHost(ctx, site, &t, fm, w); err != nil {
+			return err
 		}
 	}
 
@@ -433,6 +415,9 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, t wpTar
 	}
 	swapped = true
 	w.Config = t.pub + "/wp-config.php"
+	if err := m.clearWebDir(site, t.host); err != nil {
+		return err
+	}
 	if t.host == site.Domain {
 		_ = m.Store.SetSiteCMS(site.ID, "wordpress", "ok")
 	}
@@ -452,6 +437,23 @@ func (m *Manager) importWordPress(ctx context.Context, site *store.Site, t wpTar
 	}
 	m.purgeLogged(site)
 	m.checkWPPage(ctx, site, t, w)
+	return nil
+}
+
+// addImportHost makes the new subdomain of an import.
+func (m *Manager) addImportHost(ctx context.Context, site *store.Site, t *wpTarget, fm *files.FM, w *WPImport) error {
+	m.wpStep(site.ID, w, "Creez subdomeniul "+t.host)
+	h, err := m.AddHost(ctx, site.ID, t.host, false)
+	if h == nil {
+		return fmt.Errorf("subdomeniul %s: %w", t.host, err)
+	}
+	if err != nil {
+		w.Warnings = append(w.Warnings, err.Error())
+	}
+	t.ssl = m.SharedCert(t.host) != ""
+	if !t.off {
+		m.waitHost(ctx, fm, *t)
+	}
 	return nil
 }
 
@@ -480,6 +482,21 @@ func importDump(ctx context.Context, fm *files.FM, db *sql.DB, p string) error {
 	}
 	_, err = sqldump.Import(ctx, db, r, "SET SESSION sql_mode='NO_AUTO_VALUE_ON_ZERO'", "SET SESSION foreign_key_checks=0")
 	return err
+}
+
+// clearWebDir serves a domain's whole directory again, after WordPress took
+// the place of a Laravel project.
+func (m *Manager) clearWebDir(site *store.Site, host string) error {
+	for _, h := range m.Hosts(site) {
+		if h.Host != host || h.WebDir == "" {
+			continue
+		}
+		if err := m.setWebDir(site, h.ID, ""); err != nil {
+			return err
+		}
+		return m.Apply()
+	}
+	return nil
 }
 
 // oldRoot is the site's directory on the old server, when the archive kept
@@ -585,8 +602,14 @@ func (m *Manager) swapSite(site *store.Site, t wpTarget, fm *files.FM, from, old
 	}
 	var gone []string
 	for _, e := range cur {
-		// As at a Git deploy, the link of a moved secret stays.
-		if !keep[e.Name()] && !(public && fm.MovedLink(prefix+e.Name())) {
+		// As at a Git deploy, the link of a moved secret stays, unless the
+		// new site brings that file itself.
+		stays := public && fm.MovedLink(prefix+e.Name())
+		if stays {
+			_, err := fm.Stat(from + "/" + e.Name())
+			stays = err != nil
+		}
+		if !keep[e.Name()] && !stays {
 			gone = append(gone, e.Name())
 		}
 	}

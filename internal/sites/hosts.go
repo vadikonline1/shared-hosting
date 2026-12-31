@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log"
 	"net"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -203,6 +204,11 @@ func (m *Manager) DeleteHost(ctx context.Context, siteID, hostID int64, withFile
 	if g, err := m.Store.SiteGit(siteID); err == nil && g.Target == h.DocRoot() {
 		return fmt.Errorf("deploy-ul din Git scrie în %s: alege întâi alt director în tab-ul Git", g.Target)
 	}
+	if h.WebDir != "" {
+		if err := m.dropLaravelCron(siteID, path.Join(h.DocRoot(), path.Dir(h.WebDir))); err != nil {
+			return err
+		}
+	}
 	if err := m.Store.DeleteSiteHost(h.ID); err != nil {
 		return err
 	}
@@ -305,7 +311,7 @@ func (m *Manager) hostShared(h *store.SiteHost, isDomain bool) string {
 // hostOLS is a host's vhost; so is the site's own, with the same PHP.
 func (m *Manager) hostOLS(site *store.Site, hosts []store.SiteHost, h *store.SiteHost, so ols.Site) ols.Site {
 	o := ols.Site{
-		Domain: h.Host, SiteDomain: site.Domain, DocRoot: h.DocRoot(),
+		Domain: h.Host, SiteDomain: site.Domain, DocRoot: h.WebRoot(),
 		Slug: site.Slug + "-h" + strconv.FormatInt(h.ID, 10), Kind: "static",
 		NoWWW: parentOf(site, hosts, h.Host) != "", SSL: h.SSL,
 		User: so.User, Suspended: site.Suspended || h.Stopped, Restart: site.RestartGen + h.RestartGen, Secrets: so.Secrets, BotRules: so.BotRules,
@@ -319,7 +325,7 @@ func (m *Manager) hostOLS(site *store.Site, hosts []store.SiteHost, h *store.Sit
 	if by := m.hostShared(h, !o.NoWWW); by != "" {
 		o.SSL, o.CertDomain = true, by
 	}
-	o.DenyPaths = m.denyPaths(site, h.DocRoot())
+	o.DenyPaths = m.denyPaths(site, h.WebRoot())
 	return o
 }
 
@@ -357,6 +363,21 @@ func (m *Manager) ensureDocRoots(site *store.Site, hosts []store.SiteHost) {
 	for _, d := range dirs {
 		if err := fm.MakeDir(d); err != nil {
 			log.Printf("%s: %s: %v", site.Domain, d, err)
+		}
+	}
+	webs := []string{site.WebDir, site.WebRoot()}
+	for _, h := range hosts {
+		webs = append(webs, h.WebDir, h.WebRoot())
+	}
+	for i := 0; i < len(webs); i += 2 {
+		if webs[i] == "" {
+			continue
+		}
+		if _, err := fm.Stat(webs[i+1]); err == nil {
+			continue
+		}
+		if err := fm.Mkdir(webs[i+1]); err != nil {
+			log.Printf("%s: %s: %v", site.Domain, webs[i+1], err)
 		}
 	}
 }
@@ -464,10 +485,20 @@ func (m *Manager) UseDomainDir(siteID int64) (note string, err error) {
 		return "", err
 	}
 	undo = nil // the panel's records follow the files now
+	if site.WebDir != "" {
+		m.moveLaravelCron(siteID, path.Join(files.PublicDir, path.Dir(site.WebDir)), path.Join(dst, path.Dir(site.WebDir)))
+		note = "Pentru fișierele încărcate în Laravel, apasă „Leagă storage” în pagina Laravel"
+	}
 	jobs, _ := m.Store.CronJobs(siteID)
 	for _, j := range jobs {
+		if strings.HasPrefix(j.Command, "cd '"+dst) {
+			continue // Laravel's, just written
+		}
 		if strings.Contains(j.Command, files.PublicDir) {
-			note = "Verifică job-urile cron: comenzile care conțin public_html/ trebuie să folosească " + dst + "/"
+			if note != "" {
+				note += ". "
+			}
+			note += "Verifică job-urile cron: comenzile care conțin public_html/ trebuie să folosească " + dst + "/"
 			break
 		}
 	}
@@ -495,6 +526,8 @@ type HostInfo struct {
 	CFZone string
 	// Stopped: visitors see the suspended page. WordPress: found in Dir.
 	Stopped, WordPress bool
+	// WebDir is the part of Dir that is served ("" = all): Laravel's public/.
+	WebDir string
 }
 
 // HostState is one domain of a site, for the menus that open, restart or
@@ -535,7 +568,7 @@ func (m *Manager) HostStates(siteID int64) ([]HostState, error) {
 func (m *Manager) Hosts(site *store.Site) []HostInfo {
 	hosts, _ := m.Store.SiteHosts(site.ID)
 	out := []HostInfo{{Host: site.Domain, Names: ols.Hosts(ols.Site{Domain: site.Domain, Wildcard: site.Wildcard}),
-		Dir: site.DocRoot(), SSL: site.SSL, CFZone: site.CFZone, Stopped: site.Stopped(), WordPress: m.wordPressIn(site, site.DocRoot())}}
+		Dir: site.DocRoot(), SSL: site.SSL, CFZone: site.CFZone, Stopped: site.Stopped(), WordPress: m.wordPressIn(site, site.DocRoot()), WebDir: site.WebDir}}
 	if !site.SSL {
 		out[0].Shared = m.SharedCert(site.Domain)
 		out[0].SSL = out[0].Shared != ""
@@ -545,7 +578,7 @@ func (m *Manager) Hosts(site *store.Site) []HostInfo {
 		h := &hosts[i]
 		names := hostNames(site, hosts, h.Host)
 		x := HostInfo{ID: h.ID, Host: h.Host, Names: names, Dir: h.DocRoot(), SSL: h.SSL, CFZone: h.CFZone,
-			Stopped: site.Suspended || h.Stopped, WordPress: m.wordPressIn(site, h.DocRoot()),
+			Stopped: site.Suspended || h.Stopped, WordPress: m.wordPressIn(site, h.DocRoot()), WebDir: h.WebDir,
 			Sub: parentOf(site, hosts, h.Host) != "", Cert: m.cert(h.Host, site.ID, names, st)}
 		x.Shared = m.hostShared(h, !x.Sub)
 		x.SSL = x.SSL || x.Shared != ""

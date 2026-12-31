@@ -46,8 +46,8 @@ type Site struct {
 	DomainGen int
 	// SPFInclude: extra "include:" domains for the SPF record, space separated.
 	SPFInclude string
-	// CMS: platform installed at creation ("wordpress"), and the result of
-	// that installation ("installing", "ok" or the error).
+	// CMS: platform of the site's own domain ("wordpress", "laravel"), and
+	// the result of its installation ("installing", "ok" or the error).
 	CMS       string
 	CMSStatus string
 	// AppSource: "git" for Docker sites built from their repository
@@ -64,6 +64,9 @@ type Site struct {
 	SecretsManual bool
 	// DomainDir: the domain is served from public_html/<domain> (see DocRoot).
 	DomainDir bool
+	// WebDir is the part of DocRoot that the web server serves: "public" for
+	// a Laravel project ("" = all of it).
+	WebDir string
 
 	// Apps (kind "node", "docker", "python", "rust") and reverse proxies (kind
 	// "proxy"). Python and Rust settings are in SitePython.
@@ -593,11 +596,13 @@ func migrate(db *sql.DB) error {
 		"domain_dir":        "INTEGER NOT NULL DEFAULT 0",
 		"domain_off":        "INTEGER NOT NULL DEFAULT 0",
 		"domain_gen":        "INTEGER NOT NULL DEFAULT 0",
+		"web_dir":           "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
 	if err := addColumns(db, "site_hosts", map[string]string{
 		"stopped":     "INTEGER NOT NULL DEFAULT 0",
+		"web_dir":     "TEXT NOT NULL DEFAULT ''",
 		"restart_gen": "INTEGER NOT NULL DEFAULT 0",
 	}); err != nil {
 		return err
@@ -752,7 +757,7 @@ func (s *Store) DeleteSession(tokenHash string) error {
 
 // --- sites ---
 
-const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service, secrets_manual, domain_dir, php_ext, php_ini, page_cache, bots, waf, waf_skip, domain_off, domain_gen`
+const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service, secrets_manual, domain_dir, php_ext, php_ini, page_cache, bots, waf, waf_skip, domain_off, domain_gen, web_dir`
 
 type scanner interface{ Scan(...any) error }
 
@@ -760,7 +765,7 @@ func scanSite(r scanner) (*Site, error) {
 	var st Site
 	var created int64
 	err := r.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created,
-		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService, &st.SecretsManual, &st.DomainDir, &st.PHPExt, &st.PHPIni, &st.PageCache, &st.Bots, &st.WAF, &st.WAFSkip, &st.DomainOff, &st.DomainGen)
+		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService, &st.SecretsManual, &st.DomainDir, &st.PHPExt, &st.PHPIni, &st.PageCache, &st.Bots, &st.WAF, &st.WAFSkip, &st.DomainOff, &st.DomainGen, &st.WebDir)
 	if err != nil {
 		return nil, err
 	}

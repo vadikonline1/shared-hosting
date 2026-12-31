@@ -161,7 +161,11 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 		back(w, r, "/", err, "")
 		return
 	}
-	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Site creat: "+site.Domain)
+	to := fmt.Sprintf("/sites/%d", site.ID)
+	if r.FormValue("kind") == "laravel" { // shows the installation
+		to += "/laravel"
+	}
+	back(w, r, to, err, "Site creat: "+site.Domain)
 }
 
 // pickedHost is the domain chosen in the menus of a site's header: its state,
@@ -277,6 +281,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 		data["VulnBlock"] = b
 	}
 	data["MalwareOn"] = s.Sites.MalwareOn()
+	data["LaravelFound"] = s.Sites.LaravelFound(site)
 	data["MalwareOpen"] = s.Store.OpenMalwareCount(site.ID)
 	s.gitData(r, site, data)
 	s.dnsData(r, site, data)
