@@ -163,6 +163,8 @@
       const ask = () => fetch(el.dataset.poll).then((r) => r.json()).then((j) => {
         if (!j.running) { location.reload(); return; }
         $("[data-step]", el).textContent = j.step;
+        const out = $("#poll-output");
+        if (out && j.output) { out.textContent = j.output; out.hidden = false; out.scrollTop = out.scrollHeight; }
         setTimeout(ask, 2000);
       }).catch(() => setTimeout(ask, 10000));
       setTimeout(ask, 1500);

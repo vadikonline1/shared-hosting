@@ -1,0 +1,92 @@
+{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Laravel</span>{{end}}
+{{define "content"}}
+{{$s := .Data.Site}}{{$busy := false}}
+{{template "siteHead" .}}
+{{template "siteTabs" .}}
+{{if .Data.Off}}
+<section class="card"><div class="empty-state"><span class="stat-icon"><svg class="i i-lg"><use href="/static/icons.svg#layers"/></svg></span><h3>Laravel nu e disponibil</h3><p>{{.Data.Off}}</p></div></section>
+{{else}}
+{{with .Data.Run}}
+{{if .Running}}{{$busy = true}}<section class="card">
+  <div class="alert info" data-poll="/sites/{{$s.ID}}/laravel/state"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>{{.Title}} în {{.Host}}: <span data-step>{{.Step}}</span>…</div></div>
+  <pre class="log" id="poll-output" {{if not $.Data.Output}}hidden{{end}}>{{$.Data.Output}}</pre>
+</section>
+{{else}}
+{{if .Error}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.Title}} în {{.Host}} din {{time .Started}} a eșuat: {{.Error}}</div></div>
+{{else}}<div class="alert {{if .Warnings}}warn{{else}}ok{{end}}"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>{{.Title}} în {{.Host}}: gata la {{time .Ended}}.{{if .DB}} Baza de date: {{.DB}}.{{end}}{{if .Checked}} Prima pagină: {{.Checked}}.{{end}}{{range .Warnings}}
+Atenție: {{.}}.{{end}}</div></div>{{end}}
+{{if .Output}}<details class="fold gap"><summary>Ce au afișat comenzile</summary><pre class="log">{{.Output}}</pre></details>{{end}}
+{{end}}{{end}}
+{{range $hi, $h := .Data.Hosts}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>{{.Host}}</h2><p>{{if .WebDir}}Vizitatorii ajung doar în <code>{{.Dir}}/{{.WebDir}}</code>{{else if .Projects}}Proiect găsit, dar neconfigurat{{else}}Niciun proiect Laravel în <code>{{.Dir}}</code>{{end}}</p></div>
+  {{if .WebDir}}<a class="btn ghost sm" href="http{{if .SSL}}s{{end}}://{{.Host}}/" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#globe"/></svg>Deschide</a>{{end}}</div>
+  {{if .Lost}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Proiectul servit din <code>{{.WebDir}}</code> nu mai există. Urcă-l din nou sau servește tot directorul.</div></div>
+  <form method="post" action="/sites/{{$s.ID}}/laravel/off" class="inline" data-confirm="Vizitatorii vor putea ajunge la toate fișierele din {{$h.Dir}}, inclusiv codul aplicației. Continui?">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{$h.Host}}">
+      <button class="ghost sm" {{if $busy}}disabled{{end}}><svg><use href="/static/icons.svg#x"/></svg>Servește tot directorul</button></form>{{end}}
+  {{range $pi, $p := .Projects}}
+  <div class="stack">
+  <dl class="kv">
+    <dt>Laravel</dt><dd>{{.Version}}{{if not .Installed}} <span class="mute">(cerut, neinstalat încă)</span>{{end}}, în <code>{{.Dir}}</code></dd>
+    <dt>PHP</dt><dd>{{$s.PHPVersion}}{{if .PHPOK}} <span class="badge on">potrivit</span>{{else}} <span class="badge err">proiectul cere {{.PHP}}</span> <a href="/sites/{{$s.ID}}#php">Schimbă versiunea</a>{{end}}{{range .Missing}} <span class="badge err">lipsește {{.}}</span>{{end}}{{range .Enable}} <span class="badge warn">{{.}} oprit</span>{{end}}</dd>
+    <dt>Pachete</dt><dd>{{if .Vendor}}<span class="badge on">instalate</span>{{else}}<span class="badge warn">neinstalate</span>{{end}}{{if .NoAssets}} <span class="badge info" title="Vite: npm run build pe calculatorul tău, apoi urcă public/build">fără public/build</span>{{end}}</dd>
+    <dt>.env</dt><dd>{{if .Env}}{{if .Key}}<span class="badge on">complet</span>{{else}}<span class="badge warn">fără APP_KEY</span>{{end}}{{if .Debug}} <span class="badge err">APP_DEBUG pornit</span>{{end}} <a href="/sites/{{$s.ID}}/files/edit?p={{.Dir}}/.env">Editează</a>{{else}}<span class="badge warn">lipsește</span>{{end}}</dd>
+    {{if .Env}}<dt>Bază de date</dt><dd>{{if .DB.MySQL}}<code>{{.DB.Name}}</code>{{if not .DB.Local}} pe {{.DB.Host}}{{else if .DBOK}} <span class="badge on">conectat</span>{{else}} <span class="badge err">nu se conectează</span>{{end}}{{else if .DB.Driver}}{{.DB.Driver}}{{else}}<span class="badge warn">nealeasă</span>{{end}}</dd>{{end}}
+  </dl>
+  {{if .On}}
+  <div class="row">
+    {{range $.Data.Ops}}<form method="post" action="/sites/{{$s.ID}}/laravel/{{.Key}}" class="inline"{{if .Confirm}} data-confirm="{{.Confirm}}"{{end}}>
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{$h.Host}}">
+      <button class="ghost sm" title="{{.Help}}" {{if $busy}}disabled{{end}}><svg><use href="/static/icons.svg#{{.Icon}}"/></svg>{{.Name}}</button></form>{{end}}
+  </div>
+  <div class="table-wrap"><table><tbody>
+    <tr><td>Sarcini programate<div class="cell-sub">php artisan schedule:run, în fiecare minut</div></td><td>{{if .Sched}}<span class="badge on">pornit</span>{{else}}<span class="badge">oprit</span>{{end}}</td><td class="actions">
+      <form method="post" action="/sites/{{$s.ID}}/laravel/schedule" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{$h.Host}}"><input type="hidden" name="on" value="{{if .Sched}}0{{else}}1{{end}}"><button class="ghost sm">{{if .Sched}}Oprește{{else}}Pornește{{end}}</button></form></td></tr>
+    <tr><td>Coada (queue)<div class="cell-sub">php artisan queue:work, pornită din cron</div></td><td>{{if .Work}}<span class="badge on">pornit</span>{{else}}<span class="badge">oprit</span>{{end}}</td><td class="actions">
+      <form method="post" action="/sites/{{$s.ID}}/laravel/queue-worker" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{$h.Host}}"><input type="hidden" name="on" value="{{if .Work}}0{{else}}1{{end}}"><button class="ghost sm">{{if .Work}}Oprește{{else}}Pornește{{end}}</button></form></td></tr>
+  </tbody></table></div>
+  {{end}}
+  <div class="row">
+    <button type="button" class="{{if .On}}ghost {{end}}sm" data-open="lv-{{$hi}}-{{$pi}}" {{if or $busy (not .PHPOK)}}disabled{{end}}><svg><use href="/static/icons.svg#settings"/></svg>{{if .On}}Configurează din nou{{else}}Configurează{{end}}</button>
+    {{if .On}}<form method="post" action="/sites/{{$s.ID}}/laravel/off" class="inline" data-confirm="Vizitatorii vor putea ajunge la toate fișierele din {{$h.Dir}}, inclusiv codul aplicației. Continui?">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{$h.Host}}">
+      <button class="ghost sm" {{if $busy}}disabled{{end}}><svg><use href="/static/icons.svg#x"/></svg>Servește tot directorul</button></form>{{end}}
+  </div>
+  </div>
+  {{end}}
+  {{if .Fresh}}
+  <form method="post" action="/sites/{{$s.ID}}/laravel/install" class="row">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Host}}">
+    <button {{if $busy}}disabled{{end}}><svg><use href="/static/icons.svg#download"/></svg>Instalează Laravel</button>
+    <span class="mute">ultima versiune, cu bază de date nouă; durează un minut sau două</span>
+  </form>
+  {{else if not .Projects}}<p class="mute">{{if .WordPress}}Aici e un site WordPress.{{else}}Domeniul are alte fișiere. Urcă proiectul în <code>{{.Dir}}</code> (tot, nu doar <code>public/</code>) sau golește domeniul din <a href="/sites/{{$s.ID}}#domains">Domenii</a> ca să instalezi unul nou.{{end}}</p>{{end}}
+</section>
+{{range $pi, $p := .Projects}}
+  <dialog id="lv-{{$hi}}-{{$pi}}" aria-labelledby="lv-{{$hi}}-{{$pi}}-title">
+    <form method="post" action="/sites/{{$s.ID}}/laravel/setup">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{$h.Host}}"><input type="hidden" name="sub" value="{{.Sub}}">
+      <div class="dialog-head"><h2 id="lv-{{$hi}}-{{$pi}}-title">Configurează Laravel în {{$h.Host}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+      <div class="dialog-body stack">
+        <p>Panoul servește doar <code>{{.Dir}}/public</code>, completează <code>.env</code>, instalează pachetele dacă lipsesc și verifică prima pagină.</p>
+        <label class="check"><input type="checkbox" name="newdb" value="1" {{if .NewDB}}checked{{end}}{{if not .Env}} disabled{{end}}> Creează o bază de date nouă și scrie datele ei în <code>.env</code></label>
+        {{if .DBErr}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#alert"/></svg><span>Baza din <code>.env</code> nu răspunde: {{.DBErr}}</span></p>{{end}}
+        <label class="check"><input type="checkbox" name="migrate" value="1" {{if .NewDB}}checked{{end}}> Rulează migrările (creează tabelele)</label>
+        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>O copie a fișierului <code>.env</code> dinainte rămâne în <code>private_html/</code>.</span></p>
+      </div>
+      <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#check-circle"/></svg>Configurează</button></div>
+    </form>
+  </dialog>
+{{end}}
+{{end}}
+{{if .Data.HasGit}}<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#git"/></svg>Deploy din Git</h2><p>Într-un proiect configurat, deploy-ul păstrează <code>.env</code> și <code>storage/</code>, apoi rulează composer install și golește cache-urile.</p></div></div>
+  <form method="post" action="/sites/{{$s.ID}}/laravel/git-migrate" class="row">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="check"><input type="checkbox" name="on" value="1" {{if .Data.GitMigrate}}checked{{end}}> Rulează și migrările după fiecare deploy</label>
+    <button class="ghost sm">Salvează</button>
+  </form>
+</section>{{end}}
+{{end}}
+{{end}}

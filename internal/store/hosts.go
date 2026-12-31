@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"path"
 	"strings"
 	"time"
 )
@@ -19,14 +20,32 @@ type SiteHost struct {
 	Stopped   bool // it alone serves the suspended page (see Site.DomainOff)
 	// RestartGen changes on every restart of this host alone.
 	RestartGen int
+	WebDir     string // see Site.WebDir
 }
 
-// DocRoot is the served directory, relative to the site.
+// DocRoot is the host's directory, relative to the site.
 func (h SiteHost) DocRoot() string { return "public_html/" + h.Host }
 
-// DocRoot is what the web server serves for the site's own domain, relative
-// to the site: public_html/<domain>, or public_html itself for sites made
-// before every domain had its own directory.
+// WebRoot is what the web server serves: DocRoot, or the part of it in WebDir.
+func (h SiteHost) WebRoot() string { return path.Join(h.DocRoot(), h.WebDir) }
+
+// WebRoot is SiteHost.WebRoot for the site's own domain.
+func (s *Site) WebRoot() string { return path.Join(s.DocRoot(), s.WebDir) }
+
+// SetWebDir records which part of a domain's directory is served (host 0 =
+// the site's own domain).
+func (s *Store) SetWebDir(siteID, hostID int64, dir string) error {
+	q, args := `UPDATE site_hosts SET web_dir=? WHERE site_id=? AND id=?`, []any{dir, siteID, hostID}
+	if hostID == 0 {
+		q, args = `UPDATE sites SET web_dir=? WHERE id=?`, args[:2]
+	}
+	_, err := s.db.Exec(q, args...)
+	return err
+}
+
+// DocRoot is the directory of the site's own domain, relative to the site:
+// public_html/<domain>, or public_html itself for sites made before every
+// domain had its own directory.
 func (s *Site) DocRoot() string {
 	if s.DomainDir {
 		return "public_html/" + s.Domain
@@ -34,12 +53,12 @@ func (s *Site) DocRoot() string {
 	return "public_html"
 }
 
-const hostCols = `id, site_id, host, ssl, cf_zone, created_at, stopped, restart_gen`
+const hostCols = `id, site_id, host, ssl, cf_zone, created_at, stopped, restart_gen, web_dir`
 
 func scanHost(r scanner) (*SiteHost, error) {
 	var h SiteHost
 	var created int64
-	if err := r.Scan(&h.ID, &h.SiteID, &h.Host, &h.SSL, &h.CFZone, &created, &h.Stopped, &h.RestartGen); err != nil {
+	if err := r.Scan(&h.ID, &h.SiteID, &h.Host, &h.SSL, &h.CFZone, &created, &h.Stopped, &h.RestartGen, &h.WebDir); err != nil {
 		return nil, err
 	}
 	h.CreatedAt = time.Unix(created, 0)

@@ -28,8 +28,8 @@ var Hidden = []string{
 
 // ChildMain runs inside the new namespaces as root (PID 1): it builds the
 // session's view of the file system, drops to the site user and runs the
-// shell. It never returns on success.
-func ChildMain(root, domain, name string) error {
+// shell, or script when there is one. It never returns on success.
+func ChildMain(root, domain, name, script string) error {
 	if os.Getpid() != 1 {
 		return errors.New("term-child rulează doar din hpanel-term")
 	}
@@ -126,6 +126,13 @@ func ChildMain(root, domain, name string) error {
 	env = append(env, rust...)
 	if phpIni != "" {
 		env = append(env, "PHP_INI_SCAN_DIR="+phpIni)
+	}
+	if script != "" {
+		args := []string{shell, "--norc", "--noprofile", "-c", script}
+		if argc(shell) == 1 {
+			args = []string{shell, "-c", script}
+		}
+		return syscall.Exec(shell, args, env)
 	}
 	return syscall.Exec(shell, []string{"-" + filepath.Base(shell), "--norc", "--noprofile"}[:argc(shell)], env)
 }

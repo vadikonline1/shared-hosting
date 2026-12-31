@@ -29,6 +29,7 @@ func (s *Server) visibleSites(r *http.Request) ([]store.Site, error) {
 
 // siteFormData is what the "new site" dialog needs.
 func (s *Server) siteFormData(r *http.Request, data map[string]any) map[string]any {
+	data["LaravelOn"] = s.Sites.LaravelOff(&store.Site{Kind: "php"}) == ""
 	data["CMSOn"] = s.Sites.WordPress != nil && s.Sites.DB != nil
 	if u := user(r); u != nil {
 		data["MyEmail"] = u.Email
