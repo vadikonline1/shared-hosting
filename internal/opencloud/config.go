@@ -56,6 +56,8 @@ type Config struct {
 	// BackupLive: not stopped during a backup.
 	BackupLive bool   `json:"backup_live"`
 	Extra      string `json:"extra"` // KEY=VALUE lines
+	// ManualUpdate: new versions are installed only when somebody asks.
+	ManualUpdate bool `json:"manual_update,omitempty"`
 }
 
 // S3Config is the bucket that holds the contents of the files.

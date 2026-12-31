@@ -81,7 +81,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Filtru web pentru site-uri: SQL injection, XSS și alte atacuri oprite înainte să ajungă la site, cu alegere pe server și pe site și excepții din panel
 - [x] Logurile site-urilor: rotire pe zile și după mărime, ultimele 100/300/500 de rânduri în pagină, restul prin descărcare
 - [x] Laravel: detectare, instalare, configurare, comenzi, programator și coadă, deploy din Git și import din backup FastPanel (site → Laravel)
-- [x] OpenCloud (fișiere și partajare): instalat doar la cerere, toate setările din panel, preluarea unui `opencloud.env`, S3 sau disc local, actualizare, parola admin, backup și restaurare (site → OpenCloud)
+- [x] OpenCloud (fișiere și partajare): instalat doar la cerere, toate setările din panel, preluarea unui `opencloud.env`, S3 sau disc local, actualizare automată cu revenire, parola admin, backup și restaurare (site → OpenCloud)
 - [x] Cache de pagini per site, cu golire automată la modificări și măsurarea vitezei (site → Viteză); pornit implicit la WordPress nou
 - [x] PHP fără memorie ocupată de site-urile nevizitate
 - [x] Comparație OpenLiteSpeed cu NGINX + PHP-FPM: rămâne OpenLiteSpeed (măsurători în ARCHITECTURE.md)

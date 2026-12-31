@@ -92,13 +92,17 @@ func (c *Client) Ping(ctx context.Context) error {
 	return nil
 }
 
-// Pull downloads image (name[:tag]) and waits for the pull to finish.
+// Pull downloads image (name[:tag] or name@digest) and waits for the pull to finish.
 func (c *Client) Pull(ctx context.Context, image string) error {
 	name, tag := image, "latest"
 	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
 		name, tag = image[:i], image[i+1:]
 	}
-	resp, err := c.do(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {name}, "tag": {tag}}, nil)
+	q := url.Values{"fromImage": {name}, "tag": {tag}}
+	if strings.Contains(image, "@") {
+		q = url.Values{"fromImage": {image}}
+	}
+	resp, err := c.do(ctx, http.MethodPost, "/images/create", q, nil)
 	if err != nil {
 		return err
 	}
@@ -117,6 +121,35 @@ func (c *Client) Pull(ctx context.Context, image string) error {
 			return fmt.Errorf("docker pull %s: %s", image, m.Error)
 		}
 	}
+}
+
+// ImageDigest returns the exact version (name@digest) that a downloaded
+// image (name:tag) points to now, "" when it is not from a registry.
+func (c *Client) ImageDigest(ctx context.Context, image string) (string, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/images/"+image+"/json", nil, nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var out struct{ RepoDigests []string }
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", err
+	}
+	name := image
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		name = image[:i]
+	}
+	for _, d := range out.RepoDigests {
+		if strings.HasPrefix(strings.TrimPrefix(d, "docker.io/"), name+"@") {
+			return strings.TrimPrefix(d, "docker.io/"), nil
+		}
+	}
+	return "", nil
+}
+
+// RemoveImage deletes an image that no container uses.
+func (c *Client) RemoveImage(ctx context.Context, image string) error {
+	return c.simple(ctx, http.MethodDelete, "/images/"+image, nil)
 }
 
 // Spec describes the container of one app site.

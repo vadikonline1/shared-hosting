@@ -2,6 +2,7 @@ package web
 
 import (
 	"archive/tar"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -78,6 +79,9 @@ type fakeApps struct {
 	pulled  []string
 	built   map[string][]string // tag -> files in the build context
 	noImage bool                // Create finds no image until it is pulled
+	newest  string              // digest that every tag points to
+	broken  string              // containers of this image keep stopping
+	dropped []string            // RemoveImage
 	dead    bool                // the containers keep stopping
 	once    []docker.Spec       // RunOnce
 	typed   []string            // answers given in RunOnce
@@ -120,6 +124,14 @@ func (f *fakeApps) Pull(_ context.Context, image string) error {
 	f.pulled = append(f.pulled, image)
 	return nil
 }
+func (f *fakeApps) ImageDigest(_ context.Context, image string) (string, error) {
+	name, _, _ := strings.Cut(image, ":")
+	return name + "@sha256:" + cmp.Or(f.newest, "a1"), nil
+}
+func (f *fakeApps) RemoveImage(_ context.Context, image string) error {
+	f.dropped = append(f.dropped, image)
+	return nil
+}
 func (f *fakeApps) Create(_ context.Context, s docker.Spec) (string, error) {
 	if f.noImage {
 		return "", docker.ErrNoImage
@@ -152,7 +164,7 @@ func (f *fakeApps) Inspect(_ context.Context, n string) (docker.State, error) {
 		st = "running"
 	}
 	restarts := 0
-	if f.dead {
+	if f.dead || f.broken != "" && f.specs[n].Image == f.broken {
 		restarts = 5
 	}
 	return docker.State{Exists: true, Status: st, Restarts: restarts}, nil

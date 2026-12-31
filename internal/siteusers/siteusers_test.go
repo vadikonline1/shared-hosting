@@ -54,6 +54,7 @@ func TestApplyReal(t *testing.T) {
 		}
 	}
 	d := t.TempDir()
+	os.Chmod(filepath.Dir(d), 0o755) // the site's user must get through, like through /home
 	os.Chmod(d, 0o755)
 	root, legacy, spool := filepath.Join(d, "home"), filepath.Join(d, "home", "hpsites"), filepath.Join(d, "spool")
 	os.MkdirAll(legacy, 0o755)

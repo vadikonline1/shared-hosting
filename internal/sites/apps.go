@@ -21,6 +21,8 @@ import (
 // Containers is the part of the Docker client the manager uses.
 type Containers interface {
 	Pull(ctx context.Context, image string) error
+	ImageDigest(ctx context.Context, image string) (string, error)
+	RemoveImage(ctx context.Context, image string) error
 	Create(ctx context.Context, s docker.Spec) (string, error)
 	Start(ctx context.Context, name string) error
 	Stop(ctx context.Context, name string) error
