@@ -335,6 +335,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/secrets/{op}", s.secretsOp)
 	authed.HandleFunc("GET /sites/{id}/files", s.files)
 	authed.HandleFunc("GET /sites/{id}/files/edit", s.editFile)
+	authed.HandleFunc("GET /sites/{id}/files/dirs", s.fileDirs)
 	authed.HandleFunc("GET /sites/{id}/files/download", s.download)
 	authed.HandleFunc("POST /sites/{id}/files/{op}", s.fileOp)
 	mux.HandleFunc(dbAdminPrefix+"{db}/{path...}", s.dbAdmin)

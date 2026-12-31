@@ -99,6 +99,51 @@
     });
     if (location.hash === "#new") { const d = $("#new-site"); if (d && d.showModal) d.showModal(); }
 
+    // Checkboxes of a list: "select all", and buttons that need a selection.
+    $$("[data-needs-check]").forEach((b) => {
+      const id = b.dataset.needsCheck, all = $('[data-check-all="' + id + '"]');
+      const boxes = $$('input[type=checkbox][form="' + id + '"]');
+      const sync = () => {
+        const n = boxes.filter((x) => x.checked).length;
+        b.disabled = !n;
+        $("[data-check-count]", b).textContent = n ? "(" + n + ")" : "";
+        if (all) { all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; }
+      };
+      boxes.forEach((x) => x.addEventListener("change", sync));
+      if (all) all.addEventListener("change", () => { boxes.forEach((x) => { x.checked = all.checked; }); sync(); });
+      window.addEventListener("pageshow", sync); // the browser may restore them
+      sync();
+    });
+
+    // Directory picker: buttons that go up or into a directory and fill the
+    // text field before them.
+    $$("[data-dirs]").forEach((box) => {
+      const input = $("input[name=to]", box.closest("form"));
+      let last = 0;
+      const load = async (dir) => {
+        const turn = ++last;
+        let j;
+        try {
+          const r = await fetch(box.dataset.dirs + "?p=" + encodeURIComponent(dir));
+          if (!r.ok) throw new Error();
+          j = await r.json();
+        } catch { if (turn === last) box.replaceChildren(); return; }
+        if (turn !== last) return;
+        const go = (label, to, icon) => {
+          const b = document.createElement("button");
+          b.type = "button"; b.className = "ghost sm";
+          b.innerHTML = '<svg><use href="/static/icons.svg#' + icon + '"/></svg>';
+          b.append(label);
+          b.addEventListener("click", () => { input.value = to === "." ? "" : to; load(to); });
+          return b;
+        };
+        const up = j.dir === "." ? [] : [go("Sus", j.dir.includes("/") ? j.dir.slice(0, j.dir.lastIndexOf("/")) : ".", "arrow-up")];
+        box.replaceChildren(...up, ...j.dirs.map((d) => go(d, j.dir === "." ? d : j.dir + "/" + d, "folder")));
+      };
+      input.addEventListener("change", () => load(input.value));
+      $$('[data-open="' + box.closest("dialog").id + '"]').forEach((b) => b.addEventListener("click", () => load(input.value)));
+    });
+
     // Theme toggle.
     $$("[data-theme-toggle]").forEach((b) => b.addEventListener("click", () => {
       setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");

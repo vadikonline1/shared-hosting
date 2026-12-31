@@ -16,12 +16,16 @@
   </div>
   {{if and (eq $dir "public_html") (or $s.DomainDir (gt (len .Data.AllHosts) 1))}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#link-2"/></svg><span>Fiecare domeniu are folderul lui: {{range $i, $h := .Data.AllHosts}}{{if $i}}, {{end}}{{if eq .Dir "public_html"}}{{.Host}} (direct aici){{else}}<a href="/sites/{{$s.ID}}/files?p={{.Dir}}">{{.Host}}</a>{{end}}{{end}}.{{if $s.DomainDir}} Fișierele puse direct în <code>public_html/</code> nu apar pe niciun site.{{end}} <a href="/sites/{{$s.ID}}#domains">Domenii și subdomenii</a></span></p>{{end}}
   {{if .Data.InPrivate}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg><span>Fișierele de aici nu pot fi deschise din browser, doar citite de aplicația site-ului. <a href="/sites/{{$s.ID}}#secrets">Cum le citește</a></span></p>{{end}}
+  {{if .Data.Entries}}<div class="toolbar">
+    <label class="check"><input type="checkbox" data-check-all="fm-move-form"> Selectează tot</label>
+    <button type="button" class="ghost sm" data-open="fm-move" data-needs-check="fm-move-form" disabled><svg><use href="/static/icons.svg#folder"/></svg>Mută <span data-check-count></span></button>
+  </div>{{end}}
   <div class="table-wrap"><table>
     <thead><tr><th>Nume</th><th>Mărime</th><th>Permisiuni</th><th class="hide-sm">Modificat</th><th></th></tr></thead>
     <tbody>
     {{range .Data.Entries}}
     <tr>
-      <td><span class="fm-name">{{if .IsDir}}<svg class="i dir"><use href="/static/icons.svg#folder"/></svg><a href="/sites/{{$s.ID}}/files?p={{.Path}}">{{.Name}}</a>{{else}}<svg class="i"><use href="/static/icons.svg#file"/></svg><a href="/sites/{{$s.ID}}/files/edit?p={{.Path}}">{{.Name}}</a>{{end}}{{if .IsLink}} <span class="mute" title="link simbolic">↪</span>{{end}}</span></td>
+      <td><span class="fm-name"><input type="checkbox" name="path" value="{{.Path}}" form="fm-move-form" aria-label="Selectează {{.Name}}">{{if .IsDir}}<svg class="i dir"><use href="/static/icons.svg#folder"/></svg><a href="/sites/{{$s.ID}}/files?p={{.Path}}">{{.Name}}</a>{{else}}<svg class="i"><use href="/static/icons.svg#file"/></svg><a href="/sites/{{$s.ID}}/files/edit?p={{.Path}}">{{.Name}}</a>{{end}}{{if .IsLink}} <span class="mute" title="link simbolic">↪</span>{{end}}</span></td>
       <td class="mute nowrap">{{if not .IsDir}}{{size .Size}}{{else}}—{{end}}</td>
       <td>
         <form method="post" action="/sites/{{$s.ID}}/files/chmod" class="inline-form">
@@ -70,6 +74,18 @@
     <div class="dialog-head"><h2 id="fm-rename-t">Redenumește</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
     <div class="dialog-body"><label class="field">Nume nou<input name="name" data-fill="name" autocomplete="off" spellcheck="false" required></label></div>
     <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button>Redenumește</button></div>
+  </form>
+</dialog>
+<dialog id="fm-move" aria-labelledby="fm-move-t">
+  <form method="post" action="/sites/{{$s.ID}}/files/move" id="fm-move-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
+    <div class="dialog-head"><h2 id="fm-move-t">Mută în alt director</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <label class="field">Destinație<input name="to" value="{{if ne $dir "."}}{{parent $dir}}{{end}}" placeholder="public_html/{{$s.Domain}}" autocomplete="off" spellcheck="false" required></label>
+      <div class="dir-pick" data-dirs="/sites/{{$s.ID}}/files/dirs" role="group" aria-label="Alege directorul"></div>
+      <p class="hint">Dacă în destinație există deja ceva cu același nume, nu se mută nimic.</p>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button>Mută aici</button></div>
   </form>
 </dialog>
 <dialog id="fm-newfile" aria-labelledby="fm-newfile-t">

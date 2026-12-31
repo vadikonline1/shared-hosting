@@ -131,6 +131,13 @@ func TestApplyReal(t *testing.T) {
 		os.Chmod(filepath.Join(home, x), 0o700)
 		os.Chmod(filepath.Join(home, x, "f"), 0o400)
 	}
+	// Made with mode 0755 by the site: the panel may read it, not empty it.
+	pub := filepath.Join(home, "pub")
+	os.Mkdir(pub, 0o755)
+	os.Lchown(pub, uid, uid)
+	if out, err := exec.Command("setfacl", "-m", "u:nobody:rwX,u:daemon:rX,m::rx", pub).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
 	c.Submit(Request{Op: "access", Domain: domain, Slug: slug})
 	a.Apply()
 	if rs := readResults(a.Result); rs[len(rs)-1].Error != "" || rs[len(rs)-1].Op != "access" {
@@ -145,6 +152,10 @@ func TestApplyReal(t *testing.T) {
 		if strings.Contains(s, "user:"+UserName(slug)+":rwx\nuser:nobody") {
 			t.Errorf("%s opened for others:\n%s", f, s)
 		}
+	}
+	out, _ = exec.Command("getfacl", "-pc", pub).Output()
+	if s := string(out); !strings.Contains(s, "user:nobody:rwx\n") || !strings.Contains(s, "user:daemon:r-x\n") {
+		t.Errorf("pub:\n%s", s)
 	}
 	if fi, _ := os.Stat(filepath.Join(d, "secret")); fi.Mode().Perm() != 0o600 {
 		t.Fatal("symlink target changed")

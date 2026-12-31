@@ -245,7 +245,8 @@ func (a *Applier) acls(home, name string) error {
 }
 
 // Access gives the panel, and nobody else, access to the site's files that
-// their owner made private. It runs as the site's user, who may change only
+// their owner made private, and to change the directories that only their
+// owner may. It runs as the site's user, who may change only
 // its own files: as root, a file swapped for a link would be a way out.
 func (a *Applier) Access(r Request) error {
 	name, home := r.User(), filepath.Join(a.Root, r.Domain)
@@ -270,7 +271,10 @@ func (a *Applier) Access(r Request) error {
 	args = append(args, ")", "-prune", "-o", "-user", name,
 		// --set would drop nothing else: a directory keeps its default ACL.
 		"-type", "d", "!", "-perm", "-g=rx", "-exec", "setfacl", "--set", "u::rwx,o::-,"+acl, "--", "{}", "+", "-o",
-		"-user", name, "-type", "f", "!", "-perm", "-g=r", "-exec", "setfacl", "-b", "-m", acl, "--", "{}", "+")
+		"-user", name, "-type", "f", "!", "-perm", "-g=r", "-exec", "setfacl", "-b", "-m", acl, "--", "{}", "+", "-o",
+		// Made with mode 0755: everyone reads it, but the panel could not
+		// move or delete what is inside. The other entries stay.
+		"-user", name, "-type", "d", "!", "-perm", "-g=w", "-exec", "setfacl", "-m", "u:"+a.PanelUser+":rwx", "--", "{}", "+")
 	if a.Run != nil {
 		return a.Run("find", args...)
 	}
