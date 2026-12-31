@@ -31,6 +31,7 @@ type laravelEnv struct {
 	mu      sync.Mutex
 	scripts []string
 	fail    string // scripts with this text fail
+	appDB   string // what the application answers about its database
 }
 
 func (l *laravelEnv) ran() string {
@@ -83,6 +84,9 @@ func newLaravelEnv(t *testing.T) *laravelEnv {
 			return errors.New("cod 1")
 		}
 		fmt.Fprintln(out, "gata")
+		if strings.Contains(script, "hpanel-db:") {
+			fmt.Fprintln(out, l.appDB)
+		}
 		switch {
 		case strings.Contains(script, "create-project"):
 			l.project(dir+"/app", "")
@@ -343,10 +347,29 @@ func TestLaravelSQLite(t *testing.T) {
 		t.Error("made a MariaDB database too")
 	}
 
+	// The application does not follow .env, whatever that says.
+	file := filepath.Join(l.root, dir, "database/other.sqlite")
+	for _, c := range []struct{ answer, want string }{
+		{`{"env":true,"name":"sqlite","driver":"sqlite","db":"` + file + `"}`, "am creat unul gol, public_html/app.ro/database/other.sqlite"},
+		{`{"env":true,"name":"sqlite","driver":"sqlite","db":"app_ro_app"}`, "a eșuat: .env cere MariaDB, dar aplicația folosește conexiunea"},
+		{`{"env":false,"file":"/x/.env","name":"sqlite","driver":"sqlite","db":"` + file + `"}`, "aplicația nu poate citi /x/.env"},
+	} {
+		l.reset("")
+		l.appDB = "hpanel-db:" + c.answer
+		l.op("setup", url.Values{"newdb": {"1"}})
+		if body := l.wait(); !strings.Contains(body, c.want) {
+			t.Errorf("%s: %s", c.answer, body)
+		}
+		if made := strings.Contains(l.ran(), "touch 'public_html/app.ro/database/other.sqlite'"); made != strings.Contains(c.want, "am creat") || made && !strings.Contains(l.ran(), "migrate --force") {
+			t.Errorf("%s:\n%s", c.answer, l.ran())
+		}
+	}
+	l.appDB = ""
+
 	// A new database instead.
 	l.op("setup", url.Values{"newdb": {"1"}, "migrate": {"1"}})
 	l.wait()
-	if d := l.envFile("app.ro").DB(); d.Driver != "mysql" || d.Name != "app_ro_app" {
+	if d := l.envFile("app.ro").DB(); d.Driver != "mysql" || !strings.HasPrefix(d.Name, "app_ro_app") {
 		t.Errorf("%+v", d)
 	}
 }

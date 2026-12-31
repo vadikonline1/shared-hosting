@@ -662,6 +662,7 @@ Pagina Laravel a unui site PHP (`internal/laravel`, `internal/sites/laravel.go`)
 - Deploy-ul Git într-un proiect configurat păstrează `.env`, `storage/` și `vendor/`, apoi rulează `composer install`, migrările (se pot opri) și golirea cache-urilor.
 - Configurarea și deploy-ul rulează `composer install --no-scripts`, apoi migrările, apoi scripturile Composer ale proiectului. Scripturile pornesc aplicația, iar multe aplicații (de exemplu cu Filament) citesc o tabelă la fiecare pornire.
 - SQLite (`internal/laravel/sqlite.go`): fișierul bazei lipsește de obicei din Git și din arhive. Pagina spune că lipsește și propune o bază MariaDB nouă; fără ea, configurarea creează un fișier gol, rulează migrările și corectează o cale `DB_DATABASE` de pe alt calculator. Un deploy din Git păstrează fișierul, chiar dacă e în `database/`, care se înlocuiește.
+- Înainte de migrări, configurarea întreabă aplicația ce bază folosește de fapt (`checkAppDB`: încarcă doar `.env` și `config/`). Dacă `.env` nu poate fi citit sau proiectul nu ține cont de `DB_CONNECTION`, pagina spune asta, iar un fișier SQLite lipsă e creat.
 - Importul din FastPanel recunoaște singur Laravel: bază nouă cu dump-ul importat, `.env` cu datele și adresa noi, `APP_KEY` neschimbată, Redis/Memcached local înlocuit cu fișiere. Migrările nu se rulează, iar adresele salvate de aplicație în baza de date nu se schimbă. Se refuză arhivele fără `.env` și bazele PostgreSQL.
 - Panelul nu compilează Vite (`npm run build`): `public/build` se urcă gata făcut.
 
