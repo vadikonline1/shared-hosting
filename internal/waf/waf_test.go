@@ -1,6 +1,8 @@
 package waf
 
 import (
+	"bytes"
+	"debug/elf"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,7 +21,7 @@ func TestFiles(t *testing.T) {
 		return i
 	}
 	if strings.Contains(main, "%!") || !(at("SecAuditLog /x/waf.log") < at("WORDPRESS-EXCLUSIONS") && at("Include /x/waf/REQUEST-901") < at("id:9900110") &&
-		at("id:9900110") < at("REQUEST-920") && at("REQUEST-942") < at("REQUEST-949")) {
+		at("id:9900110") < at("REQUEST-920") && at("REQUEST-942") < at("SecMarker \"HPANEL-SEARCHED\"") && at("SecMarker \"HPANEL-SEARCHED\"") < at("REQUEST-949")) {
 		t.Error(main)
 	}
 	data := regexp.MustCompile(`@(?:pmFromFile|pmf|ipMatchFromFile) ([^"]+)"`)
@@ -72,6 +74,9 @@ func TestSkips(t *testing.T) {
 		!strings.Contains(r, "deny,status:403") || strings.Contains(r, "id:1,") {
 		t.Error(r)
 	}
+	if strings.Contains(r, "9507") || !strings.Contains(SiteRules("a_ro", Block, false, nil), "SecRuleRemoveById 9507000-9507999\n") {
+		t.Error("the exceptions for WordPress")
+	}
 	if m := SiteRules("a_ro", Monitor, true, nil); strings.Contains(m, "deny") || !strings.Contains(m, "a_ro monitor") {
 		t.Error(m)
 	}
@@ -121,5 +126,48 @@ func TestSync(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(d, "b")); err == nil {
 		t.Error("b stays")
+	}
+}
+
+// The module for each architecture is the one built from the source: it has
+// the name the web server looks for and asks for nothing but its functions.
+func TestBodyModule(t *testing.T) {
+	for arch, m := range map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64} {
+		b, err := bodyFS.ReadFile("body/hpanel_body_" + arch + ".so")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := elf.NewFile(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if libs, _ := f.ImportedLibraries(); f.Machine != m || len(libs) != 0 {
+			t.Errorf("%s: %v needs %v", arch, f.Machine, libs)
+		}
+		syms, _ := f.DynamicSymbols()
+		var own bool
+		for _, s := range syms {
+			switch {
+			case s.Name == "hpanel_body" && s.Section != elf.SHN_UNDEF:
+				own = true
+			case s.Name != "g_api" && s.Name != "__tls_get_addr":
+				t.Errorf("%s: %s", arch, s.Name)
+			}
+		}
+		if !own {
+			t.Errorf("%s: no hpanel_body", arch)
+		}
+	}
+	d := t.TempDir()
+	for range 2 {
+		if err := InstallBody(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(d, BodyModule)); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Fatal(fi, err)
+	}
+	if l, _ := os.ReadDir(d); len(l) != 1 {
+		t.Error(l)
 	}
 }
