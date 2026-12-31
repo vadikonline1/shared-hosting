@@ -83,7 +83,7 @@ func TestLocalDNS(t *testing.T) {
 		t.Fatalf("mail: %s", body)
 	}
 	z = zone()
-	for _, want := range []string{"MX\t10 panel.host.ro.", "v=spf1", "hpanel._domainkey.local.ro.", "_dmarc.local.ro."} {
+	for _, want := range []string{"MX\t10 mail.local.ro.", "v=spf1 mx a:mail.local.ro ", "hpanel._domainkey.local.ro.", "_dmarc.local.ro."} {
 		if !strings.Contains(z, want) {
 			t.Fatalf("zone missing %q:\n%s", want, z)
 		}

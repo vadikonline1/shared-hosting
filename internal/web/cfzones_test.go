@@ -141,7 +141,7 @@ func TestCFImportLinkedWithMail(t *testing.T) {
 	e.wantAt("ex.ro", "A 203.0.113.7", "A", "AAAA")
 	e.wantAt("www.ex.ro", "A 203.0.113.7", "A", "AAAA", "CNAME")
 	e.wantAt("mail.ex.ro", "A 203.0.113.7", "A", "AAAA", "CNAME")
-	e.wantAt("ex.ro", "MX panel.host.ro", "MX")
+	e.wantAt("ex.ro", "MX mail.ex.ro", "MX")
 	if txt := e.at("ex.ro", "TXT"); !strings.Contains(txt, "ip4:203.0.113.7") || strings.Contains(txt, "v=spf1 a mx") || !strings.Contains(txt, "google-site") {
 		t.Fatalf("TXT %s", txt)
 	}

@@ -674,15 +674,15 @@ func TestMail(t *testing.T) {
 	if read("domains") != "posta.ro\n" || read("dkim_domains") != "posta.ro: posta.ro\n" {
 		t.Fatalf("domains=%q dkim=%q", read("domains"), read("dkim_domains"))
 	}
-	for _, k := range []string{"MX posta.ro panel.host.ro", "TXT posta.ro v=spf1", "TXT hpanel._domainkey.posta.ro v=DKIM1;", "TXT _dmarc.posta.ro v=DMARC1;"} {
+	for _, k := range []string{"MX posta.ro mail.posta.ro", "TXT posta.ro v=spf1", "TXT hpanel._domainkey.posta.ro v=DKIM1;", "TXT _dmarc.posta.ro v=DMARC1;"} {
 		if _, ok := e.dns.typed[k]; !ok {
 			t.Fatalf("missing DNS %q in %v", k, e.dns.typed)
 		}
 	}
-	if r := e.dns.typed["TXT posta.ro v=spf1"]; r.Content != "v=spf1 mx a:panel.host.ro ip4:203.0.113.7 ~all" {
+	if r := e.dns.typed["TXT posta.ro v=spf1"]; r.Content != "v=spf1 mx a:mail.posta.ro ip4:203.0.113.7 ~all" {
 		t.Fatalf("spf = %q", r.Content)
 	}
-	if r := e.dns.typed["MX posta.ro panel.host.ro"]; r.Priority == nil || *r.Priority != 10 {
+	if r := e.dns.typed["MX posta.ro mail.posta.ro"]; r.Priority == nil || *r.Priority != 10 {
 		t.Fatalf("mx = %+v", r)
 	}
 
