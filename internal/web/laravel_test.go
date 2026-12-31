@@ -364,6 +364,24 @@ func TestLaravelSQLite(t *testing.T) {
 			t.Errorf("%s:\n%s", c.answer, l.ran())
 		}
 	}
+
+	// Its settings are in a file of its own.
+	own := func(db string) string {
+		return `hpanel-db:{"env":true,"file":"` + filepath.Join(l.root, dir, "runtime/apc.env") + `","name":"mysql","driver":"mysql","db":"` + db + `"}`
+	}
+	l.reset("")
+	l.appDB = own("")
+	l.op("setup", url.Values{"newdb": {"1"}, "migrate": {"1"}})
+	if body := l.wait(); !strings.Contains(body, "l-am legat de .env") || !strings.Contains(l.ran(), "mkdir -p 'runtime' && ln -sfn '../.env' 'runtime/apc.env'") {
+		t.Error(body, l.ran())
+	}
+	l.put(dir+"/runtime/apc.env", "APP_KEY=mine\nDB_CONNECTION=mysql\nDB_DATABASE=old\n")
+	l.appDB = own("old")
+	l.op("setup", url.Values{"newdb": {"1"}, "migrate": {"1"}})
+	l.wait()
+	if e := laravel.ParseEnv(l.read(dir + "/runtime/apc.env")); e.DB() != l.envFile("app.ro").DB() || e.DB().Name == "old" || e.Get("APP_KEY") != "mine" {
+		t.Errorf("%s", e)
+	}
 	l.appDB = ""
 
 	// A new database instead.
