@@ -29,7 +29,12 @@ type Entry struct {
 	ModTime time.Time
 }
 
-type FM struct{ root *os.Root }
+type FM struct {
+	root *os.Root
+	// Large lets Extract write this many bytes, in any number of files
+	// (0 = MaxExtractBytes and MaxExtractFiles).
+	Large int64
+}
 
 func Open(dir string) (*FM, error) {
 	r, err := os.OpenRoot(dir)

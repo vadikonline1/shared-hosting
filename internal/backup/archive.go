@@ -76,9 +76,9 @@ func ArchiveName(domain string, t time.Time) string {
 
 // WriteArchive packs the site files (under files/, without the top-level
 // entries in exclude) and the database dumps (under databases/) into dst.
-// Symlinks are skipped, except those left in public_html by moved secrets:
-// without them a restored site would not find its .env. The archive is written to a temporary name and
-// renamed only when complete.
+// Symlinks are skipped, except those left in public_html by moved secrets and
+// those of an OpenCloud (files.KeptLink): a restored site needs them. The
+// archive is written to a temporary name and renamed only when complete.
 // It returns the files that could not be read: they are left out.
 func WriteArchive(dst, siteDir string, exclude []string, dumpDir string) (unread []string, err error) {
 	tmp := filepath.Join(filepath.Dir(dst), ".partial-"+filepath.Base(dst))
@@ -124,7 +124,7 @@ func WriteArchive(dst, siteDir string, exclude []string, dumpDir string) (unread
 				// base is the site, or a directory in its public_html (backup
 				// before a deploy): the whole path tells how deep p is.
 				to, err := os.Readlink(p)
-				if err != nil || !files.IsMovedLink(filepath.ToSlash(p), to) {
+				if err != nil || !files.KeptLink(filepath.ToSlash(p), to) {
 					return nil
 				}
 				info, err := d.Info()
@@ -244,6 +244,12 @@ func PruneArchives(dir string, keep int) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// FreeSpace is what is free on the filesystem holding path (0 = unknown).
+func FreeSpace(path string) uint64 {
+	free, _, _ := diskSpace(path)
+	return free
 }
 
 // DiskLow reports whether the filesystem holding path has less than 10% or

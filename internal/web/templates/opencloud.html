@@ -1,0 +1,146 @@
+{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>OpenCloud</span>{{end}}
+{{define "content"}}
+{{$s := .Data.Site}}{{$c := .Data.C}}{{$has := .Data.Has}}{{$on := .Data.Installed}}{{$busy := false}}
+{{template "siteHead" .}}
+{{template "siteTabs" .}}
+{{if .Data.Off}}<section class="card"><div class="empty-state"><span class="stat-icon"><svg class="i i-lg"><use href="/static/icons.svg#cloud"/></svg></span><h3>OpenCloud nu e disponibil</h3><p>Are nevoie de Docker, care nu e instalat pe acest server.</p></div></section>{{else}}
+{{with .Data.Run}}
+{{if .Running}}{{$busy = true}}<section class="card"><div class="alert info" data-poll="/sites/{{$s.ID}}/opencloud/state"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>{{.Title}}: <span data-step>{{.Step}}</span>…</div></div></section>
+{{else if .Error}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div class="wrap-any">{{.Title}} din {{time .Started}} a eșuat: {{.Error}}</div></div>
+{{else}}<div class="alert {{if .Warnings}}warn{{else}}ok{{end}}"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div class="wrap-any">{{.Title}}: gata la {{time .Ended}}.{{range .Warnings}}
+Atenție: {{.}}.{{end}}</div></div>{{end}}
+{{end}}
+{{if .Data.Notes}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div class="wrap-any">Din fișier:{{range .Data.Notes}}
+• {{.}}.{{end}}</div></div>{{end}}
+{{if not .Data.HTTPS}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{$s.Domain}} nu are încă certificat SSL. OpenCloud se poate folosi doar prin HTTPS: verifică DNS-ul, apoi emite certificatul din <a href="/sites/{{$s.ID}}#domains">Domenii</a>.</div></div>{{end}}
+
+{{if $on}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>OpenCloud</h2><p>{{if .Data.Cloud.Version}}Versiunea {{.Data.Cloud.Version}}, {{end}}canalul {{if eq $c.Channel "stable"}}stabil{{else}}rolling{{end}}. Fișierele stau {{if eq $c.Storage "s3"}}în S3, bucketul <code>{{$c.S3.Bucket}}</code>{{else}}pe acest server{{end}}.</p></div>
+    <div>{{if .Data.StateErr}}<span class="badge err">{{.Data.StateErr}}</span>{{else if eq .Data.State.Status "running"}}<span class="badge on">rulează</span> <span class="mute small">din {{time .Data.State.StartedAt}}</span>{{else}}<span class="badge warn">oprit</span>{{end}}</div></div>
+  <div class="stack">
+  <div class="row">
+    {{if ne .Data.State.Status "running"}}<form method="post" action="/sites/{{$s.ID}}/app/start" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="from" value="opencloud">
+      <button class="sm" {{if $busy}}disabled{{end}}><svg><use href="/static/icons.svg#play"/></svg>Pornește</button></form>{{end}}
+    <button type="button" class="ghost sm" data-open="oc-update" {{if $busy}}disabled{{end}}><svg><use href="/static/icons.svg#download"/></svg>Actualizează</button>
+    <button type="button" class="ghost sm" data-open="oc-password" {{if $busy}}disabled{{end}}><svg><use href="/static/icons.svg#key"/></svg>Parola admin</button>
+    <a class="btn ghost sm" href="/sites/{{$s.ID}}/logs"><svg><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
+    <a class="btn ghost sm" href="/sites/{{$s.ID}}/backups"><svg><use href="/static/icons.svg#archive"/></svg>Backup</a>
+  </div>
+  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Utilizatorii și spațiile se administrează în OpenCloud, cu contul <code>admin</code>.{{if eq $c.Storage "s3"}} Backup-ul panoului conține utilizatorii, structura și drepturile, nu și conținutul fișierelor: acela e doar în S3, deci fă copii ale bucketului la furnizor. Una fără cealaltă nu ajunge.{{end}}</span></p>
+  </div>
+</section>
+
+{{if .Data.Backups}}<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#archive"/></svg>Restaurare din copie</h2><p>Copiile extrase din pagina Backup. Fișierele de acum rămân alături până le ștergi.</p></div></div>
+  <form method="post" action="/sites/{{$s.ID}}/opencloud/restore" class="row" data-confirm="OpenCloud revine la starea din copie; ce s-a schimbat de atunci nu se mai vede. Continui?">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <select name="backup" aria-label="Copia">{{range .Data.Backups}}<option>{{.Dir}}</option>{{end}}</select>
+    <button class="sm" {{if $busy}}disabled{{end}}><svg><use href="/static/icons.svg#refresh"/></svg>Restaurează OpenCloud</button>
+  </form>
+</section>{{end}}
+
+<dialog id="oc-update" aria-labelledby="oc-update-title">
+  <form method="post" action="/sites/{{$s.ID}}/opencloud/update">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="dialog-head"><h2 id="oc-update-title">Actualizează OpenCloud</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <div class="form-grid">{{template "ocVersion" $c}}</div>
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#alert"/></svg><span>Fă întâi un <a href="/sites/{{$s.ID}}/backups">backup</a>: versiunea nouă poate schimba datele, iar întoarcerea la una mai veche se face doar din copie. OpenCloud e oprit cam un minut.</span></p>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#download"/></svg>Actualizează</button></div>
+  </form>
+</dialog>
+<dialog id="oc-password" aria-labelledby="oc-password-title">
+  <form method="post" action="/sites/{{$s.ID}}/opencloud/password">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="dialog-head"><h2 id="oc-password-title">Parola contului admin</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <label class="field">Parola nouă <input name="password" type="password" autocomplete="new-password" minlength="8" required><span class="hint">Cel puțin 8 caractere. Panoul nu o păstrează. OpenCloud repornește.</span></label>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#key"/></svg>Schimbă parola</button></div>
+  </form>
+</dialog>
+{{else}}
+<section class="card">
+  <details class="fold"><summary>Ai deja un fișier opencloud.env? Lipește-l aici</summary>
+  <form method="post" action="/sites/{{$s.ID}}/opencloud/import" class="stack gap">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="field">Conținutul fișierului <textarea name="env" class="code" rows="8" spellcheck="false" autocomplete="off" required placeholder="STORAGE_USERS_DRIVER=decomposeds3"></textarea>
+      <span class="hint">Panoul completează câmpurile de mai jos și îți spune ce nu a preluat. Adresa vine de la site: {{$s.Domain}}. Nu instalează încă nimic.</span></label>
+    <div class="form-actions"><button class="ghost" {{if $busy}}disabled{{end}}>Completează câmpurile</button></div>
+  </form></details>
+</section>
+{{end}}
+
+<form method="post" action="/sites/{{$s.ID}}/opencloud/{{if $on}}save{{else}}install{{end}}" class="stack-lg" autocomplete="off">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#database"/></svg>Unde stau fișierele</h2>{{if $on}}<p>Se alege la instalare: OpenCloud nu poate muta fișierele dintr-un loc în altul.</p>{{end}}</div></div>
+  <div class="stack">
+  {{if $on}}{{if eq $c.Storage "local"}}<p>Pe acest server, în <code>opencloud/data/</code>.</p>{{end}}{{else}}
+  <div class="kinds" role="radiogroup" aria-label="Unde stau fișierele">
+    <label><input type="radio" name="kind" value="local" {{if ne $c.Storage "s3"}}checked{{end}}><svg class="i"><use href="/static/icons.svg#hard-drive"/></svg>Pe acest server<small>pe disc</small></label>
+    <label><input type="radio" name="kind" value="s3" {{if eq $c.Storage "s3"}}checked{{end}}><svg class="i"><use href="/static/icons.svg#cloud"/></svg>S3<small>orice furnizor compatibil</small></label>
+  </div>{{end}}
+  {{if or (not $on) (eq $c.Storage "s3")}}<div class="form-grid" {{if not $on}}data-kinds="s3"{{end}}>
+    <label class="field">Adresa S3 <input name="s3_endpoint" value="{{$c.S3.Endpoint}}" placeholder="https://s3.exemplu.ro" spellcheck="false"></label>
+    <label class="field">Bucket <input name="s3_bucket" value="{{$c.S3.Bucket}}" spellcheck="false"></label>
+    <label class="field">Regiune <input name="s3_region" value="{{$c.S3.Region}}" spellcheck="false"></label>
+    <label class="field">Cheie de acces <input name="s3_key" value="{{$c.S3.AccessKey}}" autocomplete="off" spellcheck="false"></label>
+    <label class="field span-all">Cheie secretă <input name="s3_secret" type="password" autocomplete="new-password" {{if index $has "s3"}}placeholder="salvată; lasă gol ca să rămână"{{end}}></label>
+    <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Panoul scrie și șterge un fișier de probă în bucket înainte să aplice. Bucketul trebuie să existe și să fie doar pentru acest OpenCloud.</span></p>
+  </div>{{end}}
+  </div>
+</section>
+
+{{if not $on}}<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#key"/></svg>Administrator și versiune</h2></div>
+  <div class="form-grid">
+    <label class="field span-all">Parola contului admin <input name="admin_password" type="password" autocomplete="new-password" minlength="8" {{if index $has "admin"}}placeholder="salvată; lasă gol ca să rămână"{{else}}required{{end}}><span class="hint">Cel puțin 8 caractere. După instalare panoul o uită; o poți schimba oricând de aici.</span></label>
+    {{template "ocVersion" $c}}
+  </div>
+</section>{{end}}
+
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>Notificări pe e-mail (SMTP)</h2><p>Partajări, spații, comentarii. Poți folosi o cutie poștală din panou.</p></div></div>
+  <div class="stack">
+    <label class="check"><input type="checkbox" name="smtp" value="1" {{if $c.SMTP.On}}checked{{end}}> Trimite notificări</label>
+    <div class="form-grid">
+      <label class="field">Server <input name="smtp_host" value="{{$c.SMTP.Host}}" placeholder="mail.exemplu.ro" spellcheck="false"></label>
+      <label class="field">Port <input name="smtp_port" value="{{$c.SMTP.Port}}" inputmode="numeric"></label>
+      <label class="field">Criptare <select name="smtp_enc"><option value="starttls" {{if eq $c.SMTP.Encryption "starttls"}}selected{{end}}>STARTTLS (587)</option><option value="ssltls" {{if eq $c.SMTP.Encryption "ssltls"}}selected{{end}}>SSL/TLS (465)</option><option value="none" {{if eq $c.SMTP.Encryption "none"}}selected{{end}}>fără</option></select></label>
+      <label class="field">Expeditor <input name="smtp_sender" value="{{$c.SMTP.Sender}}" placeholder="OpenCloud &lt;noreply@exemplu.ro&gt;" spellcheck="false"></label>
+      <label class="field">Utilizator <input name="smtp_user" value="{{$c.SMTP.User}}" autocomplete="off" spellcheck="false"></label>
+      <label class="field">Parolă <input name="smtp_password" type="password" autocomplete="new-password" {{if index $has "smtp"}}placeholder="salvată; lasă gol ca să rămână"{{end}}></label>
+    </div>
+    <label class="check"><input type="checkbox" name="smtp_insecure" value="1" {{if $c.SMTP.Insecure}}checked{{end}}> Acceptă un certificat self-signed al serverului de e-mail</label>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Alte setări</h2></div>
+  <div class="stack">
+    <div class="form-grid">
+      <label class="field">Limba implicită <select name="language">{{range .Data.Languages}}<option value="{{.Key}}" {{if eq .Key $c.Language}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+      <label class="field">Memorie maximă (GB) <input name="memory_gb" value="{{$c.MemoryGB}}" inputmode="numeric"></label>
+      <label class="field">Coșul personal (zile) <input name="trash_personal" value="{{$c.TrashPersonal}}" inputmode="numeric"><span class="hint">0 = nu se golește singur</span></label>
+      <label class="field">Coșul spațiilor (zile) <input name="trash_project" value="{{$c.TrashProject}}" inputmode="numeric"><span class="hint">0 = nu se golește singur</span></label>
+      <label class="field">Descărcare ca arhivă (GB) <input name="archive_gb" value="{{$c.ArchiveGB}}" inputmode="numeric"><span class="hint">cel mai mare folder care se poate descărca odată</span></label>
+    </div>
+    <label class="check"><input type="checkbox" name="backup_stop" value="1" {{if not $c.BackupLive}}checked{{end}}> Oprește OpenCloud cât se face backup-ul (recomandat: altfel copia poate fi inutilizabilă)</label>
+    <label class="check"><input type="checkbox" name="basic_auth" value="1" {{if $c.BasicAuth}}checked{{end}}> Permite utilizator și parolă la WebDAV (doar pentru programe vechi)</label>
+    <label class="check"><input type="checkbox" name="insecure" value="1" {{if $c.Insecure}}checked{{end}}> Acceptă certificate self-signed (doar pe un server de test, fără certificat valid)</label>
+    <label class="field">Variabile suplimentare <textarea name="extra" class="code" rows="4" spellcheck="false" placeholder="STORAGE_USERS_DECOMPOSEDS3_PUT_OBJECT_NUM_THREADS=4">{{$c.Extra}}</textarea><span class="hint">Câte una pe linie, pentru opțiuni OpenCloud care nu au câmp aici.</span></label>
+  </div>
+</section>
+<div class="form-actions"><button {{if $busy}}disabled{{end}}>{{if $on}}<svg><use href="/static/icons.svg#check"/></svg>Salvează și repornește{{else}}<svg><use href="/static/icons.svg#download"/></svg>Instalează OpenCloud{{end}}</button></div>
+</form>
+{{end}}
+{{end}}
+
+{{define "ocVersion"}}
+    <label class="field">Canal <select name="channel"><option value="rolling" {{if ne .Channel "stable"}}selected{{end}}>Rolling, cu toate reparațiile</option><option value="stable" {{if eq .Channel "stable"}}selected{{end}}>Stabil</option></select><span class="hint">Din aprilie 2027 versiunile stabile noi cer abonament la OpenCloud; rolling rămâne gratuit.</span></label>
+    <label class="field">Versiune <input name="version" value="{{.Version}}" spellcheck="false" required><span class="hint"><code>latest</code> sau un număr, de ex. <code>9</code></span></label>
+{{end}}

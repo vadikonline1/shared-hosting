@@ -667,6 +667,22 @@ Pagina Laravel a unui site PHP (`internal/laravel`, `internal/sites/laravel.go`)
 - Importul din FastPanel recunoaște singur Laravel: bază nouă cu dump-ul importat, `.env` cu datele și adresa noi, `APP_KEY` neschimbată, Redis/Memcached local înlocuit cu fișiere. Migrările nu se rulează, iar adresele salvate de aplicație în baza de date nu se schimbă. Se refuză arhivele fără `.env` și bazele PostgreSQL.
 - Panelul nu compilează Vite (`npm run build`): `public/build` se urcă gata făcut.
 
+## OpenCloud
+
+Un site OpenCloud (`internal/opencloud`, `internal/sites/opencloud.go`) e un site Docker al cărui container îl configurează panelul. Crearea site-ului nu descarcă și nu pornește nimic; asta face abia butonul Instalează.
+
+- Containerul rulează în Docker rootless, fără capabilități în afară de `DAC_OVERRIDE` și `FOWNER`, cu limită de memorie. Root din container e `hpapps` pe server. Configurația și datele stau în `<site>/opencloud/{config,data}`, iar portul e publicat doar pe 127.0.0.1.
+- Setările se țin în baza panelului și devin variabile de mediu la fiecare pornire. Parolele nu se întorc în pagină. Parola admin se uită după prima pornire, pentru că OpenCloud o are în baza lui.
+- `opencloud.env` lipit în pagină completează câmpurile și spune ce nu a preluat. `START_ADDITIONAL_SERVICES` nu e citit de OpenCloud, ci de proiectul compose oficial: notificările pornesc cu `OC_ADD_RUN_SERVICES`, pe care îl pune panelul.
+- Cheile S3 se verifică prin scrierea și ștergerea unui obiect de probă, SMTP prin conectare și autentificare. OpenCloud pornește și cu chei S3 greșite, dar se oprește la un expeditor invalid.
+- Setările noi cu care OpenCloud nu pornește se retrag, iar cele vechi revin. După o actualizare nu există întoarcere: versiunea nouă poate schimba datele. Pagina cere întâi un backup.
+- Fișierele locale folosesc driverul `decomposed`, nu `posix` (implicit în OpenCloud): `posix` ține date în atribute extinse, pe care arhivele le pierd. Între S3 și disc nu se poate muta nimic după instalare.
+- Backup: OpenCloud e oprit cât se copiază și repornit la sfârșit, chiar dacă panelul a fost repornit între timp. Arhivele păstrează legăturile dintre folderele lui (`files.KeptLink`), fără de care ar părea goale. Conținutul fișierelor din S3 nu intră în backup. Restaurarea lasă fișierele dinainte în `restore-inainte-<data>`.
+- Coșul se golește doar la comanda `trash-bin purge-expired`, pe care panelul o dă o dată pe zi.
+- OpenCloud își cere cheile de login de la adresa publică. În container, domeniul duce direct la adresa serverului, ca să meargă și din spatele unui NAT. Dacă adresa serverului se schimbă, „Salvează și repornește” o pune pe cea nouă. O adresă din 172.17.0.0/16 (rețeaua Docker) nu merge.
+- Protecția: cererile acceptate de OpenCloud la fișiere (sute de cereri de sincronizare, fișiere numite `.env`) nu se numără ca atacuri. O parolă greșită (204 la `/signin/v1/identifier/_/logon`) se numără. Filtrul web e oprit implicit pe aceste site-uri.
+- Canalul implicit e `rolling`: din aprilie 2027, versiunile stabile noi cer abonament.
+
 ## Încărcări și antivirus
 
 - Directoarele unui site: `public_html/`, `private_html/`, `tmp/`, `logs/`, `backup/` (plus `app/`, `data/` la aplicații). În rădăcina site-ului nu se pot încărca sau crea fișiere (nici din panel, nici prin SFTP).
@@ -731,6 +747,7 @@ internal/malware       Linux Malware Detect: cereri, rapoarte, partea root (malw
 internal/vulnscan      vulnerabilități: ce rulează un site și căutarea în bazele publice
 internal/outmail       limitele de trimitere ale site-urilor (outsites) și coada Exim pentru carantină
 internal/osupdate      actualizările de securitate ale sistemului (jumătatea root și fișierele comune)
+internal/opencloud     setările OpenCloud, citirea opencloud.env, verificarea S3 și SMTP
 internal/laravel       detectarea proiectelor Laravel, .env, versiunea PHP cerută, composer.phar
 internal/web           handlere HTTP + șabloane
 internal/docker        client minimal pentru API-ul Docker (socket unix)
@@ -851,6 +868,8 @@ Panel → Vulnerabilități (`internal/vulnscan`, `internal/sites/vulns.go`). Î
 - alertele de atac, cu OpenLiteSpeed și nftables reale: 6 adrese atacatoare și un val de trafic de pe patru adrese aflate sub limită, mesajele către proprietar și administrator (server SMTP de test), pagina și banda din panel. **Neverificat:** Telegram real, trafic prin Cloudflare real;
 
 - testul complet dinaintea producției, cu instalatorul complet pe Rocky 10 și Ubuntu 24.04 (containere systemd): 8 site-uri (HTML, PHP, WordPress, Flask, Rust, Node.js, Docker, reverse proxy), 20 de feluri de atac de la adrese diferite, vulnerabilitate reală oprită automat, malware, backup și restaurare după dezastru, deploy din Git, e-mail cu Exim real, carantină, 2FA, toate notificările (SMTP și Telegram de test), dezinstalare.
+
+- OpenCloud 9.3.0 real, prin OpenLiteSpeed. Cu instalatorul complet pe Ubuntu 24.04 (container systemd, Docker rootless, un utilizator per site): instalare, login în browser, backup și restaurare din restic și din arhivă, parola admin, repornire după un backup întrerupt, golirea coșului, ștergere. În stiva de dezvoltare: WebDAV, încărcări TUS de 150 MB, fișiere numite `.env` și `wp-login.php`, S3 (rclone), notificare prin SMTP de test, actualizare 8.0.0 → 9.3.0. **Neverificate:** Rocky cu SELinux, un furnizor S3 real, aplicațiile de desktop și telefon, certificat real, mutarea datelor dintr-o instalare OpenCloud existentă;
 
 - filtrul web, cu OpenLiteSpeed 1.9.6 și ModSecurity reale (Ubuntu 26.04, stiva de dezvoltare): 24 de atacuri și 17 cereri obișnuite, corpuri trimise în bucăți, mari și chunked, HTTP/1.1 și HTTP/2, reverse proxy, WordPress real (instalare, editor, media, pluginuri, setări, comentarii), modurile, excepțiile, blocarea IP-ului; pe Rocky 9, pachetele și ambele module. **Neverificate:** instalatorul complet cu acest pas, `arm64`, HTTP/3, SELinux, trafic prin Cloudflare real;
 

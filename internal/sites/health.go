@@ -138,7 +138,7 @@ func (m *Manager) healthDue(now time.Time) ([]HealthHost, error) {
 	}
 	m.pruneHealth(all)
 	return slices.DeleteFunc(all, func(h HealthHost) bool {
-		if h.Off || h.Stopped || now.Sub(h.Site.CreatedAt) < healthGrace {
+		if h.Off || h.Stopped || m.cloudQuiet(&h.Site) || now.Sub(h.Site.CreatedAt) < healthGrace {
 			return true
 		}
 		wait := every

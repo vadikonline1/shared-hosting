@@ -154,6 +154,11 @@ func (m *Manager) backupSite(ctx context.Context, tgt *store.BackupTarget, site 
 		}
 	}
 	m.openPrivate(site)
+	resume, err := m.pauseCloud(ctx, site)
+	defer resume()
+	if err != nil {
+		return "", nil, fmt.Errorf("OpenCloud: %w", err)
+	}
 	if t.Kind == "site" {
 		return m.archiveSite(t, site, dumpDir)
 	}
@@ -393,6 +398,9 @@ func (m *Manager) RestoreSnapshot(ctx context.Context, targetID int64, site *sto
 			return "", err
 		}
 		defer fm.Close()
+		if IsCloud(site) { // the users' files can be many
+			fm.Large = max(1, int64(backup.FreeSpace(dir)/10*9))
+		}
 		if _, err := fm.Extract("backup/"+snapshot, rel); err != nil {
 			os.RemoveAll(dir)
 			return "", err

@@ -43,6 +43,11 @@ func (m *Manager) WAFMode(s *store.Site) string {
 	if v := waf.Mode(s.WAF); v != "" {
 		return v
 	}
+	if IsCloud(s) {
+		// People upload any file here, and OpenCloud's API is not a form: the
+		// rules would stop good uploads, and it has no PHP or SQL to protect.
+		return waf.Off
+	}
 	return m.WAFDefault()
 }
 

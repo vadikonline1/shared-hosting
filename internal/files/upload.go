@@ -87,7 +87,7 @@ const (
 // Extract unpacks the archive at src (inside the site) into dir. Entries
 // are written through the site's os.Root: absolute paths and ".." are
 // cleaned to stay under dir, links and devices are skipped, except the links
-// of moved secrets (IsMovedLink).
+// of KeptLink.
 func (f *FM) Extract(src, dir string) (int, error) {
 	dir = Clean(dir)
 	in, err := f.root.Open(Clean(src))
@@ -120,11 +120,17 @@ func (f *FM) Extract(src, dir string) (int, error) {
 	return 0, errors.New("format de arhivă necunoscut (zip, tar, tar.gz)")
 }
 
-type budget struct{ bytes, files int64 }
+type budget struct{ bytes, files, large int64 }
 
 func (b *budget) take(n int64) error {
 	b.files++
 	b.bytes += n
+	if b.large > 0 {
+		if b.bytes > b.large {
+			return errors.New("nu e loc pe disc pentru tot ce e în arhivă")
+		}
+		return nil
+	}
 	if b.files > MaxExtractFiles || b.bytes > MaxExtractBytes {
 		return errors.New("arhiva e prea mare pentru dezarhivare (max 10 GiB / 200000 fișiere)")
 	}
@@ -161,7 +167,7 @@ func (f *FM) writeEntry(p string, mode os.FileMode, r io.Reader, limit int64) er
 }
 
 func (f *FM) extractZip(zr *zip.Reader, dir string) (int, error) {
-	var b budget
+	b := budget{large: f.Large}
 	n := 0
 	for _, e := range zr.File {
 		p := target(dir, e.Name)
@@ -196,7 +202,7 @@ func (f *FM) extractZip(zr *zip.Reader, dir string) (int, error) {
 }
 
 func (f *FM) extractTar(tr *tar.Reader, dir string) (int, error) {
-	var b budget
+	b := budget{large: f.Large}
 	n := 0
 	for {
 		h, err := tr.Next()
@@ -224,7 +230,7 @@ func (f *FM) extractTar(tr *tar.Reader, dir string) (int, error) {
 			}
 			n++
 		case tar.TypeSymlink:
-			if !IsMovedLink(p, h.Linkname) {
+			if !KeptLink(p, h.Linkname) {
 				continue
 			}
 			if err := b.take(0); err != nil {

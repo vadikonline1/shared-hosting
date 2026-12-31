@@ -77,6 +77,22 @@ type fakeApps struct {
 	running map[string]bool
 	pulled  []string
 	built   map[string][]string // tag -> files in the build context
+	noImage bool                // Create finds no image until it is pulled
+	dead    bool                // the containers keep stopping
+	once    []docker.Spec       // RunOnce
+	typed   []string            // answers given in RunOnce
+	onOnce  func(docker.Spec) (string, error)
+}
+
+func (f *fakeApps) RunOnce(_ context.Context, s docker.Spec, answers ...docker.Answer) (string, error) {
+	f.once = append(f.once, s)
+	for _, a := range answers {
+		f.typed = append(f.typed, a.Reply)
+	}
+	if f.onOnce != nil {
+		return f.onOnce(s)
+	}
+	return "Password for user 'uid=admin' updated.", nil
 }
 
 func (f *fakeApps) Build(_ context.Context, r io.Reader, tag string) error {
@@ -100,10 +116,14 @@ func (f *fakeApps) Build(_ context.Context, r io.Reader, tag string) error {
 }
 
 func (f *fakeApps) Pull(_ context.Context, image string) error {
+	f.noImage = false
 	f.pulled = append(f.pulled, image)
 	return nil
 }
 func (f *fakeApps) Create(_ context.Context, s docker.Spec) (string, error) {
+	if f.noImage {
+		return "", docker.ErrNoImage
+	}
 	f.specs[s.Name] = s
 	return s.Name, nil
 }
@@ -131,7 +151,11 @@ func (f *fakeApps) Inspect(_ context.Context, n string) (docker.State, error) {
 	if f.running[n] {
 		st = "running"
 	}
-	return docker.State{Exists: true, Status: st}, nil
+	restarts := 0
+	if f.dead {
+		restarts = 5
+	}
+	return docker.State{Exists: true, Status: st, Restarts: restarts}, nil
 }
 func (f *fakeApps) Logs(_ context.Context, n string, _ int) (string, error) {
 	return "ascult pe 20000\n", nil

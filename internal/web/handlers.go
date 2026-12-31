@@ -165,6 +165,9 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("kind") == "laravel" { // shows the installation
 		to += "/laravel"
 	}
+	if sites.IsCloud(site) { // is configured and installed there
+		to += "/opencloud"
+	}
 	back(w, r, to, err, "Site creat: "+site.Domain)
 }
 
@@ -303,7 +306,11 @@ func (s *Server) appAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.Sites.AppAction(r.Context(), site.ID, action)
-	back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, "Aplicație: "+action+" efectuat")
+	to := fmt.Sprintf("/sites/%d#app", site.ID)
+	if r.FormValue("from") == "opencloud" {
+		to = fmt.Sprintf("/sites/%d/opencloud", site.ID)
+	}
+	back(w, r, to, err, "Aplicație: "+action+" efectuat")
 }
 
 func (s *Server) appUpdate(w http.ResponseWriter, r *http.Request) {

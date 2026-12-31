@@ -184,3 +184,37 @@ func BenchmarkWebLine(b *testing.B) {
 		r.Events()
 	}
 }
+
+func TestCloudRules(t *testing.T) {
+	const ua = "Mozilla/5.0 (Windows NT 10.0)"
+	for line, want := range map[string]string{
+		"207|PROPFIND /dav/spaces/a/.env":             "user",
+		"201|PUT /dav/spaces/a/wp-login.php":          "user",
+		"404|GET /dav/spaces/a/.git/config":           "user",
+		"401|GET /dav/spaces/a/.env":                  "",
+		"404|GET /.env":                               "web_probe,web_scan",
+		"401|GET /graph/v1.0/me":                      "",
+		"404|GET /pagina":                             "web_scan",
+		"200|GET /?id=1%20UNION%20ALL%20SELECT%201,2": "web_attack",
+	} {
+		st, req, _ := strings.Cut(line, "|")
+		r, ok := ParseWeb(`"203.0.113.5|` + st + `|site_a|` + req + ` HTTP/1.1|` + ua + `|"`)
+		if !ok {
+			t.Fatal(line)
+		}
+		got := "user"
+		if !r.cloudUser() {
+			var out []string
+			for _, e := range r.cloudEvents(r.Events()) {
+				if e.Rule == "web_flood" {
+					continue
+				}
+				out = append(out, e.Rule)
+			}
+			got = strings.Join(out, ",")
+		}
+		if got != want {
+			t.Errorf("%s: got %q, want %q", line, got, want)
+		}
+	}
+}

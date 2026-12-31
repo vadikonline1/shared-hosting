@@ -37,6 +37,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/malware"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
+	"github.com/vadikonline1/shared-hosting/internal/opencloud"
 	"github.com/vadikonline1/shared-hosting/internal/outmail"
 	"github.com/vadikonline1/shared-hosting/internal/siteusers"
 	"github.com/vadikonline1/shared-hosting/internal/ssl"
@@ -71,7 +72,9 @@ type Manager struct {
 	PortMin     int
 	PortMax     int
 	AppsUser    string // Unix user the rootless daemon runs as, for ACLs on app dirs
-	HostSites   string // SitesRoot as the Docker daemon sees it (dev); empty = same
+	// CloudReady asks an OpenCloud at host:port for its version (nil = over HTTP).
+	CloudReady func(ctx context.Context, addr string) (version string, ok bool)
+	HostSites  string // SitesRoot as the Docker daemon sees it (dev); empty = same
 
 	// Backups is nil when restic is not available.
 	Backups *Backups
@@ -211,7 +214,7 @@ func (m *Manager) upstream(s *store.Site) string {
 
 func (m *Manager) toOLS(s store.Site) ols.Site {
 	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, Webmail: m.ownWebmail(&s), SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard,
-		Suspended: s.Stopped(), Restart: s.RestartGen + s.DomainGen, User: m.siteUser(&s), Secrets: !s.SecretsManual,
+		Cloud: IsCloud(&s), Suspended: s.Stopped(), Restart: s.RestartGen + s.DomainGen, User: m.siteUser(&s), Secrets: !s.SecretsManual,
 		BotRules: bots.Rules(m.BotSet(&s)), DocRoot: s.WebRoot(), DenyPaths: m.denyPaths(&s, s.WebRoot())}
 	if !o.SSL {
 		if by := m.SharedCert(s.Domain); by != "" {
@@ -426,8 +429,17 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 	if o.Kind == "laravel" {
 		o.Kind, o.CMS = "php", "laravel"
 	}
-	if !kinds[o.Kind] {
+	if !kinds[o.Kind] && o.Kind != cmsOpenCloud {
 		return nil, errors.New("tip de site necunoscut")
+	}
+	cloud := o.Kind == cmsOpenCloud
+	if cloud {
+		if m.Apps == nil {
+			return nil, ErrNoApps
+		}
+		// Only the site: OpenCloud is installed from its page.
+		o = CreateOpts{Domain: o.Domain, Kind: "docker", PanelAlias: o.PanelAlias, Cloudflare: o.Cloudflare, CFProxied: o.CFProxied,
+			Image: opencloud.Defaults().Image(), ContainerPort: opencloud.Port}
 	}
 	install := o.CMS == "laravel" // cms is set once it is installed
 	if install {
@@ -530,6 +542,12 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 		}
 	}
 	err = m.Store.CreateSite(site)
+	if err == nil && cloud {
+		site.CMS, site.CMSStatus = cmsOpenCloud, cloudNew
+		if err = m.Store.SetSiteCMS(site.ID, site.CMS, site.CMSStatus); err != nil {
+			_ = m.Store.DeleteSite(site.ID)
+		}
+	}
 	if err == nil && site.IsNative() {
 		py.SiteID = site.ID
 		if err = m.Store.SaveSitePython(&py); err != nil {
@@ -562,7 +580,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 				}
 			}()
 		}
-	} else if site.IsApp() {
+	} else if site.IsApp() && !cloud {
 		if err := m.Deploy(ctx, site.ID); err != nil {
 			problems = append(problems, "pornirea aplicației: "+err.Error())
 		}
@@ -683,9 +701,19 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 		if err := m.composeAction(ctx, site, "down"); err != nil {
 			log.Printf("compose down %s: %v", site.Domain, err)
 		}
+	} else if IsCloud(site) && !CloudInstalled(site) {
+		// Nothing runs, and Docker may be off. A failed attempt left files.
+		if _, busy := cloudRuns.Load(id); busy {
+			return errors.New("OpenCloud se instalează acum: încearcă după ce se termină")
+		}
 	} else if site.IsApp() && m.Apps != nil {
 		if err := m.Apps.Remove(ctx, containerName(site)); err != nil {
 			return fmt.Errorf("oprire container: %w", err)
+		}
+	}
+	if IsCloud(site) && m.Cloud(site).Run != nil && m.SiteUsers == nil {
+		if err := m.openCloudFiles(ctx, site); err != nil { // or the panel can't delete them
+			log.Printf("opencloud %s: %v", site.Domain, err)
 		}
 	}
 	m.deleteSiteMail(ctx, site)
@@ -709,6 +737,11 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	}
 	if err := m.Store.DeleteSite(id); err != nil {
 		return err
+	}
+	if IsCloud(site) { // it holds passwords
+		if err := m.Store.SetSetting(cloudKey(id), ""); err != nil {
+			log.Printf("opencloud %s: %v", site.Domain, err)
+		}
 	}
 	dropDNS(ctx)
 	if err := m.WriteCron(); err != nil {
@@ -773,7 +806,7 @@ func (m *Manager) EnsureSiteUsers() (redeploy []int64) {
 			continue
 		}
 		log.Printf("site %s: utilizator %s, director %s", s.Domain, name, m.OLS.SiteRoot(s.Domain))
-		if s.IsApp() {
+		if s.IsApp() && (!IsCloud(&s) || CloudInstalled(&s)) {
 			redeploy = append(redeploy, s.ID)
 		}
 	}
@@ -839,6 +872,9 @@ func (m *Manager) suspend(ctx context.Context, id int64, on bool) error {
 // runApp starts or stops the containers of a site; other kinds follow the
 // configuration that Apply writes.
 func (m *Manager) runApp(ctx context.Context, site *store.Site, run bool) error {
+	if IsCloud(site) && !CloudInstalled(site) {
+		return nil
+	}
 	if site.BuildKind == "compose" {
 		action := "start"
 		if !run {
@@ -917,7 +953,7 @@ func (m *Manager) ServiceNeeds() map[string]bool {
 		"dns": m.Store.LocalDNSCount() > 0}
 	all, _ := m.Store.Sites()
 	for _, s := range all {
-		if s.IsApp() {
+		if s.IsApp() && (!IsCloud(&s) || CloudInstalled(&s)) {
 			need["apps"] = true
 		}
 	}
@@ -951,6 +987,9 @@ func (m *Manager) Restart(ctx context.Context, id int64) error {
 func (m *Manager) restartApp(ctx context.Context, site *store.Site) error {
 	if site.BuildKind == "compose" {
 		return m.composeAction(ctx, site, "restart")
+	}
+	if IsCloud(site) && !CloudInstalled(site) {
+		return nil
 	}
 	if site.IsApp() && m.Apps != nil {
 		return m.Apps.Restart(ctx, containerName(site))

@@ -1,8 +1,8 @@
 {{/* Shared pieces used by several pages. */}}
 
-{{define "kind"}}{{if eq .CMS "wordpress"}}WordPress · PHP {{.PHPVersion}}{{else if eq .CMS "laravel"}}Laravel · PHP {{.PHPVersion}}{{else if eq .Kind "php"}}PHP {{.PHPVersion}}{{else if eq .Kind "node"}}Node.js{{else if eq .Kind "python"}}Python{{else if eq .Kind "rust"}}Rust{{else if eq .Kind "docker"}}Docker{{else if eq .Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}{{end}}
+{{define "kind"}}{{if eq .CMS "opencloud"}}OpenCloud{{else if eq .CMS "wordpress"}}WordPress · PHP {{.PHPVersion}}{{else if eq .CMS "laravel"}}Laravel · PHP {{.PHPVersion}}{{else if eq .Kind "php"}}PHP {{.PHPVersion}}{{else if eq .Kind "node"}}Node.js{{else if eq .Kind "python"}}Python{{else if eq .Kind "rust"}}Rust{{else if eq .Kind "docker"}}Docker{{else if eq .Kind "proxy"}}Reverse proxy{{else}}HTML static{{end}}{{end}}
 
-{{define "kindicon"}}{{if eq .CMS "wordpress"}}cms{{else if eq .Kind "php"}}code{{else if eq .Kind "node"}}box{{else if eq .Kind "python"}}python{{else if eq .Kind "rust"}}rust{{else if eq .Kind "docker"}}layers{{else if eq .Kind "proxy"}}link-2{{else}}file-text{{end}}{{end}}
+{{define "kindicon"}}{{if eq .CMS "opencloud"}}cloud{{else if eq .CMS "wordpress"}}cms{{else if eq .Kind "php"}}code{{else if eq .Kind "node"}}box{{else if eq .Kind "python"}}python{{else if eq .Kind "rust"}}rust{{else if eq .Kind "docker"}}layers{{else if eq .Kind "proxy"}}link-2{{else}}file-text{{end}}{{end}}
 
 {{define "sitesTable"}}
 <div class="table-wrap">
@@ -61,7 +61,8 @@
           {{if .Data.LaravelOn}}<label><input type="radio" name="kind" value="laravel"><svg class="i"><use href="/static/icons.svg#layers"/></svg>Laravel<small>gata instalat</small></label>{{end}}
           <label><input type="radio" name="kind" value="static"><svg class="i"><use href="/static/icons.svg#file-text"/></svg>HTML<small>static, fără PHP</small></label>
           {{if .Apps}}<label><input type="radio" name="kind" value="node"><svg class="i"><use href="/static/icons.svg#box"/></svg>Node.js<small>container</small></label>
-          <label><input type="radio" name="kind" value="docker"><svg class="i"><use href="/static/icons.svg#layers"/></svg>Docker<small>orice imagine</small></label>{{end}}
+          <label><input type="radio" name="kind" value="docker"><svg class="i"><use href="/static/icons.svg#layers"/></svg>Docker<small>orice imagine</small></label>
+          <label><input type="radio" name="kind" value="opencloud"><svg class="i"><use href="/static/icons.svg#cloud"/></svg>OpenCloud<small>fișiere și partajare</small></label>{{end}}
           <label><input type="radio" name="kind" value="proxy"><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Proxy<small>upstream</small></label>
         </div>
       </div>
@@ -83,6 +84,7 @@
         <label class="field">Pornește de la <select name="rs_sample">{{range .Data.RustSamples}}<option value="{{.Key}}">{{.Name}}</option>{{end}}</select></label>
         <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Proiectul din <code>app/</code> se compilează pe server cu Rust {{.Data.RustVersion}} și rulează direct, ca utilizatorul site-ului. Aplicația trebuie să asculte pe <code>127.0.0.1:$PORT</code>. Prima compilare durează câteva minute.</span></p>
       </div>{{end}}
+      {{if .Apps}}<div data-kinds="opencloud"><p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Acum se creează doar site-ul. Pe pagina care se deschide completezi setările (S3, SMTP, parola) sau lipești un <code>opencloud.env</code>; nimic nu se descarcă și nu pornește până nu apeși Instalează. Un subdomeniu e potrivit, de ex. <code>cloud.exemplu.ro</code>.</span></p></div>{{end}}
       <div class="form-grid" data-kinds="node">
         <label class="field">Versiune Node.js <select name="node_version">{{range .Data.NodeVersions}}<option>{{.}}</option>{{end}}</select></label>
         <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Fișierele aplicației merg în <code>app/</code>; aplicația ascultă pe <code>$PORT</code>.</span></p>
@@ -233,6 +235,7 @@
       <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-dev"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>Dezvoltare<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
       <div class="grp-title">Dezvoltare</div>
       <div class="grp-items" id="site-dev">
+        {{if eq .Data.Site.CMS "opencloud"}}<a href="/sites/{{$id}}/opencloud"{{if eq .Path (printf "/sites/%d/opencloud" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg>OpenCloud</a>{{end}}
         {{if .Data.Site.IsProxied}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
         {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}#php"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>PHP</a>
         <a href="/sites/{{$id}}#speed"><svg class="i i-sm"><use href="/static/icons.svg#zap"/></svg>Viteză</a>{{end}}

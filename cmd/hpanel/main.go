@@ -645,6 +645,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	go m.CFSyncLoop(ctx)
 	m.Health = &health.Prober{PublicIP: m.PublicIP, CFRanges: func() []netip.Prefix { return shield.Cloudflare(shieldPaths(cfg)) }}
 	go m.HealthLoop(ctx)
+	go m.CloudLoop(ctx)
 	m.CertReport, m.CertRequest = filepath.Join(stateDir, "certs.json"), filepath.Join(cfg.DataDir, "run", "cert-scan-request")
 	go m.CertLoop(ctx)
 	src := vulnscan.DefaultSources()
@@ -702,6 +703,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		sh = &shield.Engine{
 			Store: m.Store, Paths: shieldPaths(cfg), WebLog: cfg.Shield.WebLog, EximLog: cfg.Shield.EximLog,
 			Journal: true, Notify: m.Notify, ApplyWeb: m.Apply, PanelURL: m.PanelURL,
+			Clouds:     m.CloudSites,
 			NotifySite: func(id int64, subject, body string) { m.TellOwners(id, subject, body, "/attacks") },
 		}
 		go sh.Run(ctx)
