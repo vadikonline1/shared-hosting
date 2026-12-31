@@ -133,6 +133,14 @@ type Spec struct {
 	Labels        map[string]string
 	MemoryBytes   int64
 	PidsLimit     int64
+
+	User       string
+	Entrypoint []string
+	DropCaps   bool     // keep only the capabilities in CapAdd
+	CapAdd     []string // with DropCaps
+	ExtraHosts []string // name:address
+	Once       bool     // not started again when it ends
+	TTY        bool     // with an input, for programs that ask for a password
 }
 
 func (c *Client) Create(ctx context.Context, s Spec) (string, error) {
@@ -149,6 +157,15 @@ func (c *Client) Create(ctx context.Context, s Spec) (string, error) {
 	if s.PidsLimit > 0 {
 		hc["PidsLimit"] = s.PidsLimit
 	}
+	if s.Once {
+		delete(hc, "RestartPolicy")
+	}
+	if s.DropCaps {
+		hc["CapDrop"], hc["CapAdd"] = []string{"ALL"}, s.CapAdd
+	}
+	if len(s.ExtraHosts) > 0 {
+		hc["ExtraHosts"] = s.ExtraHosts
+	}
 	body := map[string]any{
 		"Image":      s.Image,
 		"Env":        s.Env,
@@ -157,6 +174,16 @@ func (c *Client) Create(ctx context.Context, s Spec) (string, error) {
 	}
 	if len(s.Cmd) > 0 {
 		body["Cmd"] = s.Cmd
+	}
+	if len(s.Entrypoint) > 0 {
+		body["Entrypoint"] = s.Entrypoint
+	}
+	if s.User != "" {
+		body["User"] = s.User
+	}
+	if s.TTY {
+		body["Tty"], body["OpenStdin"], body["StdinOnce"] = true, true, true
+		body["AttachStdin"], body["AttachStdout"], body["AttachStderr"] = true, true, true
 	}
 	if s.WorkingDir != "" {
 		body["WorkingDir"] = s.WorkingDir
@@ -168,6 +195,9 @@ func (c *Client) Create(ctx context.Context, s Spec) (string, error) {
 		hc["PortBindings"] = map[string]any{port: []map[string]string{{"HostIp": "127.0.0.1", "HostPort": fmt.Sprint(s.HostPort)}}}
 	}
 	resp, err := c.do(ctx, http.MethodPost, "/containers/create", url.Values{"name": {s.Name}}, body)
+	if errors.Is(err, ErrNoSuchContainer) { // what create does not find is the image
+		return "", ErrNoImage
+	}
 	if err != nil {
 		return "", err
 	}
@@ -211,6 +241,7 @@ type State struct {
 	Status    string // created, running, exited, restarting...
 	StartedAt time.Time
 	Image     string
+	Restarts  int // times Docker started it again after it stopped by itself
 }
 
 func (c *Client) Inspect(ctx context.Context, name string) (State, error) {
@@ -227,12 +258,13 @@ func (c *Client) Inspect(ctx context.Context, name string) (State, error) {
 			Status    string
 			StartedAt time.Time
 		}
-		Config struct{ Image string }
+		RestartCount int
+		Config       struct{ Image string }
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return State{}, err
 	}
-	return State{Exists: true, Status: out.State.Status, StartedAt: out.State.StartedAt, Image: out.Config.Image}, nil
+	return State{Exists: true, Status: out.State.Status, StartedAt: out.State.StartedAt, Image: out.Config.Image, Restarts: out.RestartCount}, nil
 }
 
 // Logs returns the last lines of stdout+stderr.

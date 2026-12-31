@@ -184,3 +184,24 @@ func TestPreparePrivate(t *testing.T) {
 		t.Fatal("followed a link")
 	}
 }
+
+func TestKeptLink(t *testing.T) {
+	for _, c := range []struct {
+		p, to string
+		want  bool
+	}{
+		{"opencloud/data/storage/users/spaces/a/nodes/b/c", "../../../x/-e6bb", true},
+		{"restore-1/files/opencloud/data/a/b", "../c.mpk", true},
+		{"opencloud/data/a/b", "c", true},
+		{"opencloud/data/a", "../config/opencloud.yaml", false},
+		{"opencloud/data/a/b", "../../../x", false},
+		{"opencloud/data/a/b", "c/../../../../x", false},
+		{"opencloud/data/a/b", "..", false},
+		{"opencloud/data/a/b", "/etc/passwd", false},
+		{"public_html/data/a", "b", false},
+	} {
+		if got := KeptLink(c.p, c.to); got != c.want {
+			t.Errorf("%s -> %s: %v", c.p, c.to, got)
+		}
+	}
+}

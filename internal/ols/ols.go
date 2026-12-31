@@ -53,6 +53,9 @@ type Site struct {
 	// PHPIniDir holds the site's extensions and php.ini values ("" = the
 	// server's); PHPIniHash changes with them.
 	PHPIniDir, PHPIniHash string
+	// Cloud is a file sharing application (OpenCloud): the names in its
+	// addresses are those of the users' files.
+	Cloud bool
 	// Suspended sites serve only the suspended page (Renderer.SuspendedDir).
 	Suspended bool
 	// Restart is bumped to start a fresh lsphp process.
@@ -688,7 +691,7 @@ accesslog {{.R.ShieldLog}} {
 // Moved secrets leave a link in public_html. With a user per site the web
 // server cannot read what it leads to; with the shared user it could, so
 // their paths are refused one by one (OLS never matches the -l test).
-const hideFiles = `{{if .Hide}}
+const hideFiles = `{{if and .Hide (not .S.Cloud)}}
 RewriteCond %{REQUEST_URI} !^/\.well-known/
 RewriteCond %{REQUEST_URI} /\.(env|git|svn|hg|aws|ssh|docker|kube|npmrc|htpasswd|htaccess|bash_history|DS_Store) [NC]
 RewriteRule ^ - [F,L]
@@ -914,7 +917,7 @@ module hpanel_body {
 rewrite {
   enable                  1
   autoLoadHtaccess        1
-{{- if or .S.SSL .Hide .S.DenyDirs .S.BotRules .S.Cache.Rules (and .S.Secrets (not .S.Upstream))}}
+{{- if or .S.SSL (and .Hide (not .S.Cloud)) .S.DenyDirs .S.BotRules .S.Cache.Rules (and .S.Secrets (not .S.Upstream))}}
   rules                   <<<END_rules{{if .S.BotRules}}
 {{.S.BotRules}}{{end}}{{if .S.Cache.Rules}}
 {{.S.Cache.Rules}}{{end}}` + hideFiles + `

@@ -33,6 +33,8 @@ type Engine struct {
 	// ApplyWeb renders OpenLiteSpeed's configuration again (visitors
 	// behind Cloudflare are refused there).
 	ApplyWeb func() error
+	// Clouds lists the slugs of the file sharing sites (nil = none).
+	Clouds func() map[string]bool
 	// NotifySite tells the owners of a site about an attack on it; PanelURL
 	// is the panel's address in messages.
 	NotifySite func(siteID int64, subject, body string)
@@ -64,6 +66,10 @@ type Engine struct {
 	webAt    time.Time // zero: apply the next change at once
 	refresh  chan bool
 	robots   map[store.BotHit]store.BotCount // seen since the last minute
+
+	cloudMu sync.Mutex
+	clouds  map[string]bool // Clouds' last answer
+	cloudAt time.Time
 
 	watches map[string]*siteWatch // by slug
 	news    []attackNews          // for the administrator, not sent yet
@@ -776,6 +782,12 @@ func (e *Engine) webLine(l string) {
 		return
 	}
 	evs := r.Events()
+	if e.isCloud(r.Site()) {
+		if r.cloudUser() {
+			return
+		}
+		evs = r.cloudEvents(evs)
+	}
 	for _, ev := range evs {
 		e.Observe(ev)
 	}

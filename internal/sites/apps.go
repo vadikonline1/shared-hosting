@@ -30,6 +30,7 @@ type Containers interface {
 	Logs(ctx context.Context, name string, tail int) (string, error)
 	CopyLogs(ctx context.Context, name string, w io.Writer) error
 	Build(ctx context.Context, contextTar io.Reader, tag string) error
+	RunOnce(ctx context.Context, s docker.Spec, answers ...docker.Answer) (string, error)
 }
 
 var (
@@ -224,6 +225,12 @@ func (m *Manager) Deploy(ctx context.Context, id int64) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
+	if IsCloud(site) { // not a new version: that needs the steps of an update
+		if !CloudInstalled(site) {
+			return errors.New("OpenCloud nu e instalat încă")
+		}
+		return m.startCloud(ctx, site, m.Cloud(site).Config, func(string) {})
+	}
 	built := false
 	if site.AppSource == "git" {
 		done, err := m.buildFromGit(ctx, site)
@@ -261,6 +268,14 @@ func (m *Manager) AppAction(ctx context.Context, id int64, action string) error 
 	}
 	if site.BuildKind == "compose" {
 		return m.composeAction(ctx, site, action)
+	}
+	if IsCloud(site) {
+		if !CloudInstalled(site) {
+			return errors.New("OpenCloud nu e instalat încă")
+		}
+		if _, busy := cloudRuns.Load(id); busy {
+			return errors.New("o operație rulează acum: încearcă după ce se termină")
+		}
 	}
 	name := containerName(site)
 	switch action {
@@ -316,6 +331,9 @@ func (m *Manager) UpdateApp(ctx context.Context, id int64, u AppUpdate) error {
 	site, err := m.Store.Site(id)
 	if err != nil {
 		return err
+	}
+	if IsCloud(site) {
+		return errors.New("setările se schimbă din pagina OpenCloud")
 	}
 	switch site.Kind {
 	case "proxy":

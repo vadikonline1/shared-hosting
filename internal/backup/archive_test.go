@@ -106,6 +106,8 @@ func TestArchiveKeepsSecretLinks(t *testing.T) {
 	os.WriteFile(filepath.Join(site, "private_html/din_public/a/.env"), []byte("K=1"), 0o600)
 	os.Symlink(files.LinkTarget("a/.env"), filepath.Join(site, "public_html/a/.env"))
 	os.Symlink("/etc/passwd", filepath.Join(site, "public_html/pw"))
+	os.MkdirAll(filepath.Join(site, "opencloud/data/n/b"), 0o755)
+	os.Symlink("../b", filepath.Join(site, "opencloud/data/n/b/dir"))
 	if _, err := WriteArchive(filepath.Join(site, "x.tar.gz"), site, []string{"restore", "*.gz", ".partial-*"}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +124,9 @@ func TestArchiveKeepsSecretLinks(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(site, "restore/files/public_html/pw")); err == nil {
 		t.Fatal("foreign link restored")
+	}
+	if to, err := os.Readlink(filepath.Join(site, "restore/files/opencloud/data/n/b/dir")); err != nil || to != "../b" {
+		t.Fatal("OpenCloud's link not restored", err)
 	}
 	// Backup of public_html alone (before a Git deploy).
 	if _, err := WriteArchive(filepath.Join(site, "y.tar.gz"), filepath.Join(site, "public_html"), nil, ""); err != nil {

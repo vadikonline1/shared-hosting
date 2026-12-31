@@ -154,6 +154,21 @@ func IsMovedLink(p, target string) bool {
 	return false
 }
 
+// cloudLinkRe is a link that OpenCloud makes between two of its own files.
+var cloudLinkRe = regexp.MustCompile(`^((?:\.\./)*)([\w.\-]*[\w\-][\w.\-]*(?:/[\w.\-]*[\w\-][\w.\-]*)*)$`)
+
+// KeptLink reports whether archives keep the link at p: those of moved
+// secrets, and those in the data directory of an OpenCloud that stay in it.
+// Without them it would not find its folders again.
+func KeptLink(p, target string) bool {
+	if IsMovedLink(p, target) {
+		return true
+	}
+	_, rel, ok := strings.Cut("/"+Clean(p), "/opencloud/data/")
+	m := cloudLinkRe.FindStringSubmatch(target)
+	return ok && m != nil && len(m[1])/3 <= strings.Count(rel, "/")
+}
+
 // MovedLink reports whether PublicDir/<rel> is the link of a moved secret.
 func (f *FM) MovedLink(rel string) bool {
 	t, err := f.root.Readlink(path.Join(PublicDir, rel))
