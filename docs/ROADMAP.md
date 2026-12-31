@@ -78,6 +78,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Atacuri asupra site-urilor: notificare la început și la sfârșit pentru admin și proprietar, pagina Atacuri și avertizare în tot panelul
 - [x] Vulnerabilități: scanare în fiecare noapte, versiunea curentă și cea necesară, notificări pentru admin și proprietar, oprirea site-urilor care pot fi preluate până la remedierea confirmată
 - [x] Boți răi și crawlere AI refuzate după nume, cu alegere pe server și pe fiecare site, și lista roboților văzuți
+- [x] Logurile site-urilor: rotire pe zile și după mărime, ultimele 100/300/500 de rânduri în pagină, restul prin descărcare
 - [x] Cache de pagini per site, cu golire automată la modificări și măsurarea vitezei (site → Viteză); pornit implicit la WordPress nou
 - [x] PHP fără memorie ocupată de site-urile nevizitate
 - [x] Comparație OpenLiteSpeed cu NGINX + PHP-FPM: rămâne OpenLiteSpeed (măsurători în ARCHITECTURE.md)

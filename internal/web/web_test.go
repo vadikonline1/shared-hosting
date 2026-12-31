@@ -137,6 +137,11 @@ func (f *fakeApps) Logs(_ context.Context, n string, _ int) (string, error) {
 	return "ascult pe 20000\n", nil
 }
 
+func (f *fakeApps) CopyLogs(_ context.Context, n string, w io.Writer) error {
+	_, err := io.WriteString(w, "toate liniile\n")
+	return err
+}
+
 type fakeDNS struct {
 	noZone    []string          // domains outside the Cloudflare account
 	records   map[string]string // name -> ip
@@ -513,6 +518,9 @@ func TestNodeAppProxyAndCloudflare(t *testing.T) {
 	}
 	if _, body := e.get("/sites/1/logs"); !strings.Contains(body, "ascult pe 20000") {
 		t.Fatal("app logs not shown")
+	}
+	if _, body := e.get("/sites/1/logs/download?f=app"); body != "toate liniile\n" {
+		t.Fatal("app logs not downloaded: " + body)
 	}
 	if _, body := e.post("/sites/1/app", url.Values{"env": {"BAD KEY=1"}}); !strings.Contains(body, "invalid") {
 		t.Fatal("bad env accepted")

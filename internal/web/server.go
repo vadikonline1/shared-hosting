@@ -247,6 +247,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/dns/restore", adminOnly(s.dnsRestore))
 	authed.HandleFunc("POST /dns/sync", adminOnly(s.dnsSyncAll))
 	authed.HandleFunc("GET /sites/{id}/logs", s.logs)
+	authed.HandleFunc("GET /sites/{id}/logs/download", s.logDownload)
 	authed.HandleFunc("POST /sites/{id}/cron", s.cronAdd)
 	authed.HandleFunc("POST /sites/{id}/cron/{job}/{op}", s.cronOp)
 	authed.HandleFunc("POST /sites/{id}/sftp", s.sftpAdd)

@@ -146,6 +146,9 @@ type Renderer struct {
 	// attack detection (package shield). It is outside the site
 	// directories, so a site cannot forge it. Empty = none.
 	ShieldLog string
+	// Logs returns when the sites' logs are rotated, in MB, and how many days
+	// the old ones stay (nil = 10 MB, 30 days). Package sitelogs does the rest.
+	Logs func() (mb, days int)
 	// Shield returns the current rules of the attack protection (nil = none).
 	Shield func() ShieldRules
 }
@@ -173,6 +176,24 @@ func (s ShieldRules) Allow() string {
 // ShieldLogFormat is read by shield.ParseWeb. What a visitor controls comes
 // last, so it cannot pass for another field.
 const ShieldLogFormat = `%a|%>s|%v|%r|%{User-Agent}i|%{CF-Connecting-IP}i`
+
+// LogMB is the size above which the web server starts a new log file.
+func (r *Renderer) LogMB() int {
+	if r.Logs == nil {
+		return 10
+	}
+	mb, _ := r.Logs()
+	return mb
+}
+
+// LogDays is how long the web server keeps the old files.
+func (r *Renderer) LogDays() int {
+	if r.Logs == nil {
+		return 30
+	}
+	_, days := r.Logs()
+	return days
+}
 
 // WebmailOn reports whether the webmail is installed.
 func (r *Renderer) WebmailOn() bool { return r.WebmailRoot != "" && r.WebmailUser != "" }
@@ -702,13 +723,13 @@ enableGzip                1
 errorlog $VH_ROOT/logs/{{.S.LogPrefix}}error.log {
   useServer               0
   logLevel                ERROR
-  rollingSize             10M
+  rollingSize             {{.R.LogMB}}M
 }
 
 accesslog $VH_ROOT/logs/{{.S.LogPrefix}}access.log {
   useServer               0
-  rollingSize             10M
-  keepDays                30
+  rollingSize             {{.R.LogMB}}M
+  keepDays                {{.R.LogDays}}
 }
 ` + shieldLog + `
 {{if .S.Upstream}}

@@ -712,6 +712,16 @@ Diferența arată unde se rupe: DNS → Cloudflare → legătura Cloudflare–se
 - Cererile pleacă doar spre acest server și spre rețelele Cloudflare: altă adresă pusă în DNS sau într-o redirecționare nu e contactată (SSRF).
 - **Limite:** pentru site-urile fără Cloudflare verificarea pornește tot de pe server, deci nu vede un firewall al furnizorului sau o cădere a legăturii lui la Internet; dacă serverul întreg e oprit, nu pleacă nicio notificare. Ruta e cea de ieșire, iar cea de întoarcere poate fi alta.
 
+## Logurile site-urilor
+
+`logs/` din fiecare site: `access.log`, `error.log` (plus `<gazdă>-access.log` și `<gazdă>-error.log` la celelalte domenii) și `cron.log`. Codul: `internal/sitelogs`, `internal/sites/logs.go`, `internal/web/logs.go`.
+
+- **Pagina** arată ultimele 100, 300 sau 500 de rânduri. Citește cel mult 512 KB de la sfârșitul fiecărui fișier și taie rândurile peste 2000 de caractere, deci durează la fel pentru orice mărime. Restul se descarcă, trimis pe bucăți, fără să fie ținut în memorie. Imediat după rotire, rândurile care lipsesc vin din ultima arhivă.
+- **Rotirea** se face în fiecare zi după miezul nopții și când un fișier trece de limită (Setări → Loguri, implicit 10 MB). Mărimea o verifică OpenLiteSpeed la 30 de secunde, iar panelul la 5 minute, pentru toate logurile. Arhivele au numele date de OpenLiteSpeed (`access.log.2026_12_31`, apoi `.01`, `.02`). Panelul doar redenumește fișierul: OpenLiteSpeed observă singur și deschide unul nou, fără reload și fără cereri pierdute.
+- **Arhivele** se comprimă cu gzip, în afară de cea mai nouă, și se descarcă necomprimate. Se șterg după 30 de zile (se poate alege) sau când trec împreună de 500 MB pe site.
+- Site-ul poate scrie în `logs/`, deci panelul umblă acolo doar prin `os.Root` și deschide numai fișiere obișnuite: un link spre baza panelului nu poate fi citit sau descărcat.
+- Protecția la atacuri citește alt log (`/var/log/hpanel-web/access.log`), care nu e atins de această rotire. Logurile aplicațiilor Python/Rust (5 MB și o copie) și Docker (3 fișiere de 10 MB) au rotirea lor.
+
 ## Expirarea certificatelor SSL
 
 Panel → Health check → „Certificate SSL” (`internal/sites/certwatch.go`, `internal/certscan`). Se urmăresc:

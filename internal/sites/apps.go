@@ -28,6 +28,7 @@ type Containers interface {
 	Remove(ctx context.Context, name string) error
 	Inspect(ctx context.Context, name string) (docker.State, error)
 	Logs(ctx context.Context, name string, tail int) (string, error)
+	CopyLogs(ctx context.Context, name string, w io.Writer) error
 	Build(ctx context.Context, contextTar io.Reader, tag string) error
 }
 
@@ -289,11 +290,19 @@ func (m *Manager) AppState(ctx context.Context, site *store.Site) (docker.State,
 	return m.Apps.Inspect(ctx, containerName(site))
 }
 
-func (m *Manager) AppLogs(ctx context.Context, site *store.Site) (string, error) {
+func (m *Manager) AppLogs(ctx context.Context, site *store.Site, lines int) (string, error) {
 	if m.Apps == nil || !site.IsApp() {
 		return "", nil
 	}
-	return m.Apps.Logs(ctx, containerName(site), 300)
+	return m.Apps.Logs(ctx, containerName(site), lines)
+}
+
+// CopyAppLogs writes all the container's logs to w.
+func (m *Manager) CopyAppLogs(ctx context.Context, site *store.Site, w io.Writer) error {
+	if m.Apps == nil || !site.IsApp() {
+		return errors.New("site-ul nu are container")
+	}
+	return m.Apps.CopyLogs(ctx, containerName(site), w)
 }
 
 // AppUpdate is the editable part of an app or proxy site.
