@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
 	"net"
 	"os/exec"
 	"path/filepath"
@@ -72,5 +74,35 @@ func TestRun(t *testing.T) {
 	defer cancel()
 	if err := Run(ctx, sock, Request{Domain: "a.ro", Slug: "a_ro", Script: "sleep 2"}, &bytes.Buffer{}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("timeout: %v", err)
+	}
+}
+
+// An update restarts the service while a job of several commands runs.
+func TestRunWaitsForService(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "s")
+	req := Request{Domain: "a.ro", Slug: "a_ro", Script: "true"}
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			return
+		}
+		defer ln.Close()
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		bufio.NewReader(c).ReadString('\n')
+		io.WriteString(c, "utilizator lipsă\n")
+	}()
+	if err := Run(context.Background(), sock, req, io.Discard); err == nil || err.Error() != "utilizator lipsă" {
+		t.Errorf("did not wait for the service: %v", err)
+	}
+	old := restartWait
+	restartWait = 0
+	defer func() { restartWait = old }()
+	if err := Run(context.Background(), sock+"x", req, io.Discard); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("no service: %v", err)
 	}
 }
