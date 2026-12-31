@@ -278,14 +278,14 @@ func (m *Manager) DeleteSiteKey(ctx context.Context, siteID, id int64) error {
 	}
 	defer fm.Close()
 	if k.Kind == "file" {
-		p := path.Join(site.DocRoot(), k.Name)
+		p := path.Join(site.WebRoot(), k.Name)
 		if b, err := fm.ReadText(p); err != nil || b != k.Value {
 			return nil // gone, or somebody else's by now
 		}
 		return fm.RemoveOne(p)
 	}
 	if m.tagPlace(site) == "index.html" {
-		p := path.Join(site.DocRoot(), "index.html")
+		p := path.Join(site.WebRoot(), "index.html")
 		b, err := fm.ReadText(p)
 		if err != nil {
 			return err
@@ -339,7 +339,7 @@ func (m *Manager) putKey(ctx context.Context, site *store.Site, k *store.SiteKey
 	defer fm.Close()
 	defer m.purgeLogged(site)
 	if k.Kind == "file" {
-		p := path.Join(site.DocRoot(), k.Name)
+		p := path.Join(site.WebRoot(), k.Name)
 		if b, err := fm.ReadText(p); err == nil && b != k.Value {
 			return fmt.Errorf("%s există deja, cu alt conținut", k.Name)
 		}
@@ -349,7 +349,7 @@ func (m *Manager) putKey(ctx context.Context, site *store.Site, k *store.SiteKey
 	case "wordpress":
 		return m.writeKeyPlugin(site, fm)
 	case "index.html":
-		p := path.Join(site.DocRoot(), "index.html")
+		p := path.Join(site.WebRoot(), "index.html")
 		b, err := fm.ReadText(p)
 		if err != nil {
 			return err
@@ -375,7 +375,7 @@ func (m *Manager) tagPlace(site *store.Site) string {
 	if m.wordPressIn(site, site.DocRoot()) {
 		return "wordpress"
 	}
-	dir := filepath.Join(m.OLS.SiteRoot(site.Domain), site.DocRoot())
+	dir := filepath.Join(m.OLS.SiteRoot(site.Domain), site.WebRoot())
 	if _, err := os.Stat(filepath.Join(dir, "index.php")); err == nil && site.Kind == "php" {
 		return ""
 	}

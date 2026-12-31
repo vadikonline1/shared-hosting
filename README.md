@@ -25,6 +25,8 @@ Extensii PHP și php.ini: fiecare site le are pe ale lui, în tab-ul PHP al site
 
 Viteză: tab-ul Viteză al unui site PHP pornește cache-ul de pagini. Paginile gata făcute pleacă direct din serverul web, iar cache-ul se golește singur când modifici site-ul. La site-urile WordPress noi e pornit din start.
 
+Laravel: la „Site nou” alegi Laravel și primești un proiect gata instalat. Un proiect urcat de tine sau adus din Git e găsit singur; îl configurezi din pagina Laravel a site-ului.
+
 PHP: se instalează doar ultima versiune, iar patch-urile ei vin automat în fiecare noapte. Trecerea la o versiune nouă se face manual, cu `sudo ./install/install.sh --php-upgrade`. Se face singură doar dacă versiunea instalată dispare din repo și nu mai primește patch-uri.
 
 Opțiuni (se păstrează la rulările următoare; `--with-X` anulează un `--no-X`): `--ssh-port 22`, `--sftp-port 2222`, `--open-ports 8080`, `--no-mail`, `--no-antispam`, `--no-webmail`, `--no-antivirus`, `--no-postgres`, `--no-phpmyadmin`, `--no-pgadmin`, `--python 3.14,3.13` (versiunile Python pentru site-uri; implicit cele mai noi două) sau `--no-python`, `--no-rust` (fără compilatorul Rust și site-urile Rust), `--no-dns`, `--shared-sites-user`, `--firewall auto|nftables|firewalld|none`, `--no-docker`, `--no-auto-update`, `--php-extra 8.5` (și alte versiuni PHP, alese per site din panel; doar dacă ai site-uri care nu merg pe ultima).

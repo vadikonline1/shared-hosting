@@ -14,8 +14,10 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/docker"
 	"github.com/vadikonline1/shared-hosting/internal/files"
 	"github.com/vadikonline1/shared-hosting/internal/gitsync"
+	"github.com/vadikonline1/shared-hosting/internal/laravel"
 	"github.com/vadikonline1/shared-hosting/internal/services"
 	"html"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -105,6 +107,13 @@ type Manager struct {
 	// SiteDB opens a MariaDB database with its own account, as the site
 	// does; nil disables the import of WordPress backups.
 	SiteDB func(name, user, password string) (*sql.DB, error)
+
+	// RunSite runs a script as the site's Linux user, in the web terminal's
+	// closed session; RunSiteOff says why it can't now ("" = it can). nil
+	// disables Laravel, whose commands need it. Composer is its installer.
+	RunSite    func(ctx context.Context, site *store.Site, script string, out io.Writer) error
+	RunSiteOff func() string
+	Composer   *laravel.Composer
 
 	// AV scans uploaded files (ClamAV); nil or empty = off.
 	AV *av.Scanner
@@ -202,7 +211,7 @@ func (m *Manager) upstream(s *store.Site) string {
 func (m *Manager) toOLS(s store.Site) ols.Site {
 	o := ols.Site{Domain: s.Domain, Slug: s.Slug, Kind: s.Kind, PanelAlias: s.PanelAlias, Webmail: m.ownWebmail(&s), SSL: s.SSL, Upstream: m.upstream(&s), Wildcard: s.Wildcard,
 		Suspended: s.Stopped(), Restart: s.RestartGen + s.DomainGen, User: m.siteUser(&s), Secrets: !s.SecretsManual,
-		BotRules: bots.Rules(m.BotSet(&s)), DocRoot: s.DocRoot(), DenyPaths: m.denyPaths(&s, s.DocRoot())}
+		BotRules: bots.Rules(m.BotSet(&s)), DocRoot: s.WebRoot(), DenyPaths: m.denyPaths(&s, s.WebRoot())}
 	if !o.SSL {
 		if by := m.SharedCert(s.Domain); by != "" {
 			o.SSL, o.CertDomain = true, by
@@ -412,8 +421,21 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 			o.CMS = "wordpress"
 		}
 	}
+	if o.Kind == "laravel" {
+		o.Kind, o.CMS = "php", "laravel"
+	}
 	if !kinds[o.Kind] {
 		return nil, errors.New("tip de site necunoscut")
+	}
+	install := o.CMS == "laravel" // cms is set once it is installed
+	if install {
+		if o.Kind != "php" {
+			return nil, errors.New("Laravel merge doar în site-uri PHP")
+		}
+		if off := m.LaravelOff(&store.Site{Kind: "php"}); off != "" {
+			return nil, errors.New(off)
+		}
+		o.CMS = ""
 	}
 	if o.CMS != "" {
 		if o.CMS != "wordpress" || o.Kind != "php" {
@@ -555,6 +577,11 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 		site.CMS, site.CMSStatus = o.CMS, "installing"
 		_ = m.Store.SetSiteCMS(site.ID, site.CMS, site.CMSStatus)
 		go m.installWordPress(site.ID, o.CMSAdmin)
+	}
+	if install {
+		if err := m.StartLaravel(site.ID, site.Domain, "install", LaravelOpts{}); err != nil {
+			problems = append(problems, "Laravel: "+err.Error())
+		}
 	}
 	if len(problems) > 0 {
 		return site, fmt.Errorf("site creat, dar: %s", strings.Join(problems, "; "))

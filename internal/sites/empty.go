@@ -264,6 +264,7 @@ func (m *Manager) EmptyHost(ctx context.Context, siteID, hostID int64, dbIDs []i
 
 	// From here on there is no way back.
 	problems = append(problems, fm.Remove(stage), m.forgetSecrets(site, fm, dir, keep), fm.WriteText(dir+"/index.html", welcomePage(host)))
+	problems = append(problems, m.setWebDir(site, hostID, "")) // Laravel's public/ is gone
 	if hostID == 0 && site.CMS != "" {
 		problems = append(problems, m.Store.SetSiteCMS(siteID, "", ""))
 	}

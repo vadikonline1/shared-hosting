@@ -68,6 +68,7 @@ code,pre,kbd{font-family:var(--mono);font-size:.84em}
 code{background:var(--code-bg);padding:.1rem .4rem;border-radius:5px;color:var(--text-2)}
 code.wrap{word-break:break-all;white-space:pre-wrap;font-variant-ligatures:none}
 pre{background:var(--code-bg);padding:var(--sp-3) var(--sp-4);border-radius:var(--r);overflow:auto;margin:0 0 var(--sp-3)}
+pre.log{max-height:360px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8rem}
 strong{font-weight:600}
 [hidden]{display:none!important}
 .mute{color:var(--muted)}
@@ -344,6 +345,7 @@ details.more > summary::-webkit-details-marker{display:none}
 details.more[open] > summary{background:var(--surface-3)}
 details.more > .pop{position:absolute;right:0;top:calc(100% + 6px);z-index:15;width:min(380px,85vw);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);padding:var(--sp-4);text-align:left;white-space:normal}
 details.fold{border:1px solid var(--border);border-radius:var(--r);background:var(--surface-2)}
+details.fold.gap{margin-bottom:var(--sp-5)}
 details.fold > summary{cursor:pointer;padding:10px 14px;font-weight:500;font-size:.875rem}
 details.fold > :not(summary){padding:0 14px 14px}
 
