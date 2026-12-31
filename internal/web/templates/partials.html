@@ -189,6 +189,31 @@
   </table></div>{{else}}<p class="muted">Niciunul până acum.</p>{{end}}
 </section>{{end}}
 
+{{define "wafModes"}}
+      <label class="check"><input type="radio" name="mode" value="block" {{if eq . "block"}}checked{{end}}> <span><b>Blochează</b> atacurile (eroare 403)</span></label>
+      <label class="check"><input type="radio" name="mode" value="monitor" {{if eq . "monitor"}}checked{{end}}> <span><b>Doar înregistrează</b>: cererile ajung la site, dar apar în jurnal</span></label>
+      <label class="check"><input type="radio" name="mode" value="off" {{if eq . "off"}}checked{{end}}> <span><b>Oprit</b></span></label>{{end}}
+
+{{define "wafSeen"}}<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Atacuri în ultimele 7 zile</h2></div></div>
+  {{if .Data.WAFSums}}<div class="table-wrap"><table>
+    <thead><tr><th>Fel</th><th>Cereri</th><th>Blocate</th></tr></thead>
+    <tbody>{{range .Data.WAFSums}}<tr><td><b>{{.Name}}</b></td><td>{{.Hits}}</td><td>{{if .Blocked}}<span class="badge on">{{.Blocked}}</span>{{else}}0{{end}}</td></tr>{{end}}</tbody>
+  </table></div>{{else}}<p class="muted">Niciunul până acum.</p>{{end}}
+</section>
+{{if .Data.WAFEvents}}<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Ultimele cereri oprite</h2>
+    <p>Fără ce a trimis vizitatorul, pentru că poate conține parole.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Cerere</th><th class="hide-sm">Când și de unde</th><th></th></tr></thead>
+    <tbody>{{range .Data.WAFEvents}}<tr>
+      <td><b>{{.KindName}}</b> {{if .Blocked}}<span class="badge err">blocată</span>{{else}}<span class="badge">doar înregistrată</span>{{end}}<div class="cell-sub wrap-any"><code>{{.Method}} {{.Path}}</code>{{if .Domain}} · {{.Domain}}{{end}}</div><div class="cell-sub wrap-any">{{.Where}}</div><div class="cell-sub show-sm">{{time .At}} · {{.IP}}</div></td>
+      <td class="nowrap hide-sm">{{time .At}}<div class="cell-sub"><code>{{.IP}}</code></div></td>
+      <td class="actions">{{if .SiteID}}{{if .Allowed}}<span class="mute small">permisă acum</span>{{else}}<form method="post" action="/sites/{{.SiteID}}/waf/allow" class="inline" data-confirm="Era o cerere bună? Regulile care au oprit-o nu se vor mai aplica pe pagina {{.Path}}."><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="event" value="{{.ID}}"><button class="ghost sm">Permite</button></form>{{end}}{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>
+</section>{{end}}{{end}}
+
 {{define "siteTabs"}}
 {{$id := .Data.Site.ID}}
 <nav class="sitenav" aria-label="Secțiuni site">
@@ -233,6 +258,7 @@
       <div class="grp-title">Trafic și securitate</div>
       <div class="grp-items" id="site-traffic">
         {{if .ShieldOn}}<a href="/attacks?site={{$id}}"{{if hasPrefix .Path "/attacks"}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#shield"/></svg>Atacuri</a>{{end}}
+        {{if .WAFOn}}<a href="/sites/{{$id}}#waf"><svg class="i i-sm"><use href="/static/icons.svg#shield-check"/></svg>Filtru web</a>{{end}}
         <a href="/sites/{{$id}}#bots"><svg class="i i-sm"><use href="/static/icons.svg#cpu"/></svg>Boți și AI</a>
         <a href="/sites/{{$id}}/logs"{{if eq .Path (printf "/sites/%d/logs" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
       </div>

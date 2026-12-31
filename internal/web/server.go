@@ -224,6 +224,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/cache", s.pageCacheSave)
 	authed.HandleFunc("POST /sites/{id}/cache/{op}", s.pageCacheOp)
 	authed.HandleFunc("POST /sites/{id}/bots", s.siteBotsSave)
+	authed.HandleFunc("POST /sites/{id}/waf", s.siteWAFSave)
+	authed.HandleFunc("POST /sites/{id}/waf/allow", s.siteWAFAllow)
+	authed.HandleFunc("POST /sites/{id}/waf/forget", s.siteWAFForget)
 	authed.HandleFunc("POST /settings/cache", adminOnly(s.pageCacheDefaults))
 	authed.HandleFunc("POST /sites/{id}/wildcard", adminOnly(s.siteWildcard))
 	authed.HandleFunc("POST /sites/{id}/suspend", s.siteSuspend)
@@ -454,6 +457,8 @@ type page struct {
 	AskConfirm bool
 	// ShieldOn: the panel watches for attacks.
 	ShieldOn bool
+	// WAFOn: the web server has the web filter.
+	WAFOn bool
 }
 
 // https reports whether a site's domain is on HTTPS, with its own certificate
@@ -509,7 +514,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 			p.Attacks = s.attacksNow(u)
 		}
 	}
-	if err := s.pages[name].Execute(w, page{Limited: p.Limited, AskConfirm: p.AskConfirm, Attacks: p.Attacks, ShieldOn: s.Shield != nil, Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
+	if err := s.pages[name].Execute(w, page{Limited: p.Limited, AskConfirm: p.AskConfirm, Attacks: p.Attacks, ShieldOn: s.Shield != nil, WAFOn: s.Sites != nil && s.Sites.WAFOn(), Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }

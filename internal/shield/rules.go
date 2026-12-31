@@ -52,6 +52,7 @@ var Rules = []RuleDef{
 	{Key: "web_login", Name: "Login pe site-uri", Desc: "wp-login.php și webmail: parole greșite", Max: 10, Window: 600, On: true, Unit: "încercări"},
 	{Key: "web_xmlrpc", Name: "WordPress xmlrpc.php", Desc: "cereri POST repetate (ghicire de parole, pingback)", Max: 30, Window: 600, On: true, Unit: "cereri"},
 	{Key: "web_attack", Name: "Atacuri web", Desc: "SQL injection, path traversal, execuție de cod, Log4Shell, folosire ca proxy", Max: 2, Window: 600, On: true, Unit: "cereri"},
+	{Key: "web_waf", Name: "Cereri oprite de filtrul web", Desc: "formulare, date JSON și cookie-uri cu SQL injection, XSS sau alt atac, recunoscute de filtrul web", Max: 8, Window: 600, On: true, Unit: "cereri"},
 	{Key: "web_probe", Name: "Căutare de fișiere sensibile", Desc: ".env, .git, copii de bază de date, phpMyAdmin, webshell-uri, exploit-uri cunoscute", Max: 3, Window: 600, On: true, Unit: "cereri"},
 	{Key: "web_scan", Name: "Scanare de site", Desc: "multe adrese diferite care nu există (404/403)", Max: 40, Window: 300, On: true, Unit: "adrese diferite"},
 	{Key: "web_tool", Name: "Unelte de atac", Desc: "sqlmap, nikto, nuclei, wpscan, zgrab și altele, după User-Agent", Max: 1, Window: 60, On: true, Unit: "cereri"},

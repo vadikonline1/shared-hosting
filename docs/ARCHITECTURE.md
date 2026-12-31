@@ -418,6 +418,7 @@ Are două jumătăți:
 |---|---|
 | Scanări de porturi (nmap, masscan), pachete TCP malformate, flood de conexiuni pe 80/443 | direct în kernel, seturi dinamice nftables |
 | SQL injection, path traversal, execuție de cod, căutare de `.env`/`.git`/copii de bază de date, scanare de site (404), unelte de atac, flood de cereri, parole pe WordPress și webmail | jurnalul comun OLS `/var/log/hpanel-web/access.log`, scris de workeri și citit doar de panel |
+| SQL injection, XSS și alte atacuri trimise prin formulare, JSON sau cookie-uri | filtrul web (mai jos) |
 | Parole ghicite pe SMTP, relay, adrese inexistente | jurnalul Exim (ACL pentru `hpanel`) |
 | Parole ghicite pe SSH, IMAP și POP3 | `journalctl -f`, doar mesajele unităților sshd și dovecot (`_SYSTEMD_UNIT`, pe care un alt proces nu îl poate falsifica) |
 | Parole ghicite în panel și SFTP | `internal/guard` |
@@ -443,6 +444,32 @@ Panel → Atacuri (`internal/shield/attacks.go`), vizibil și pentru proprietar,
 - Un atac mare s-a oprit după 30 de minute de liniște, unul mic după 15. Starea e în SQLite, deci o repornire nu repetă mesajele. Istoricul se păstrează 90 de zile.
 - 404-urile obișnuite și adresele de pe lista albă nu contează ca atac; traficul adreselor de pe lista albă intră totuși în pragul de trafic.
 - **Limite:** floodul de conexiuni oprit în kernel nu se știe pentru ce site era, deci apare doar în Protecție. O creștere reală și bruscă de vizitatori poate semăna cu un DDoS.
+
+## Filtru web (ModSecurity și OWASP CRS)
+
+Panel → Protecție → Filtru web (alegerea serverului) și site → Filtru web (alegerea site-ului, și pentru clienți). Codul e în `internal/waf` și `internal/sites/waf.go`.
+
+Protecția de mai sus vede doar jurnalul web: adresa cererii, după ce site-ul a răspuns. Filtrul citește cererea întreagă (adresa, formularele, JSON, XML, cookie-urile, antetele, numele fișierelor încărcate) **înainte** să ajungă la site și răspunde cu 403 la un atac: SQL injection, XSS, execuție de comenzi, Log4Shell, path traversal, includere de cod, cod PHP injectat, SSRF, session fixation, cereri HTTP trucate, unelte de scanare.
+
+- **Cum:** modulul ModSecurity al OpenLiteSpeed (pachetul `ols-modsecurity`, aceeași versiune ca serverul) cu regulile [OWASP CRS](https://coreruleset.org/) 4.25 LTS, incluse în binarul panelului (`internal/waf/crs`). Regulile dau puncte, iar la 5 puncte cererea e oprită. Se folosește nivelul de strictețe 1, gândit să nu oprească vizitatori obișnuiți.
+- **Moduri:** blochează (implicit, pe toate site-urile), doar înregistrează, oprit. Setarea serverului e `waf`; coloana `sites.waf` e goală cât timp site-ul o urmează.
+- **O cerere oprită din greșeală** apare în pagina site-ului cu butonul „Permite”: regulile care au oprit-o nu se mai aplică pe acea pagină a acelui site (`sites.waf_skip`). Celelalte reguli rămân.
+- **WordPress** are excepțiile lui oficiale (editor, comentarii, personalizare, pluginuri), numai pe site-urile PHP, Docker și reverse proxy. Pentru Laravel, Node.js, Python, Rust și site-uri statice sunt scoase, pentru că acolo ar fi doar găuri.
+- **Regulile** se încarcă o singură dată pe server (`<conf>/waf/main.conf`), iar fiecare site are un fișier mic cu modul și excepțiile lui. Măsurat: 200 de site-uri adaugă aproximativ 28 MB pe worker; o cerere obișnuită ține cu 3–5 ms mai mult (paginile fără filtru: 0,4 ms).
+- **Jurnalul** `waf.log` e scris de OLS, citit de panel și golit la 1 MB sau după un minut de liniște. Panelul păstrează 30 de zile numărătorile și cel mult 500 de cereri pe site: regula, pagina și numele câmpului, **niciodată valoarea trimisă**, care poate fi o parolă.
+- **IP-ul:** 8 cereri oprite în 10 minute (regula „Cereri oprite de filtrul web”) blochează IP-ul după treptele din Protecție. Cererile contează și la alertele de atac.
+- **`hpanel_body`**, un modul mic al panelului (`internal/waf/body`, sursa și cele două binare făcute cu `build.sh`; îl pune `hpanel ols-prepare`). Fără el, OpenLiteSpeed pornește PHP înainte ca ModSecurity să termine de citit un formular care vine în mai multe pachete: vizitatorul primește 403, dar atacul a ajuns deja la site. Filtrul pornește numai dacă există ambele module.
+- **Limite de mărime:** formularele, JSON și XML peste 1 MB sau cu peste 3000 de câmpuri sunt oprite fără să fie căutate, altfel umplutura ar ascunde un atac sau ar ține ocupat serverul. Încărcările de fișiere nu sunt limitate.
+- **Actualizare:** regulile noi vin cu panelul (vezi `internal/waf/crs/README.md`), modulul odată cu OpenLiteSpeed. La revenirea la un OpenLiteSpeed mai vechi, modulul e scos și pus la loc în versiunea potrivită.
+- După orice schimbare a regulilor se rulează `deploy/dev/waf-test.sh` pe un server real: un fișier de reguli greșit oprește filtrul fără altă urmă decât o eroare în `error.log`.
+
+Limite:
+
+- conținutul fișierelor încărcate nu e verificat (îl caută antivirusul), iar câmpurile unei încărcări mai mari de 13 MB nu sunt verificate;
+- WebSocket nu e verificat;
+- textul comentariilor WordPress e lăsat în seama WordPress, care curăță singur codul din ele;
+- o cerere cu aproape 3000 de câmpuri ține ocupat un worker aproape o secundă;
+- filtrul nu înlocuiește actualizările: oprește atacurile cunoscute, nu orice greșeală din codul unui site.
 
 ## Boți și inteligență artificială
 
@@ -706,6 +733,7 @@ internal/docker        client minimal pentru API-ul Docker (socket unix)
 internal/cloudflare    client DNS Cloudflare
 internal/cron          parser cron + daemon (rulează ca hpsites)
 internal/pagecache     cache de pagini: regulile OLS și fișierul PHP care hotărăsc ce se păstrează
+internal/waf           filtrul web: regulile OWASP CRS, excepțiile, jurnalul și modulul hpanel_body
 internal/pyapp         site-uri Python și Rust: daemonul root și py-exec (mediu virtual, gunicorn/uvicorn, cargo)
 internal/sftpd         server SFTP integrat, conturi virtuale
 internal/backup        restic (local, S3, Google Drive prin rclone)
@@ -819,5 +847,7 @@ Panel → Vulnerabilități (`internal/vulnscan`, `internal/sites/vulns.go`). Î
 - alertele de atac, cu OpenLiteSpeed și nftables reale: 6 adrese atacatoare și un val de trafic de pe patru adrese aflate sub limită, mesajele către proprietar și administrator (server SMTP de test), pagina și banda din panel. **Neverificat:** Telegram real, trafic prin Cloudflare real;
 
 - testul complet dinaintea producției, cu instalatorul complet pe Rocky 10 și Ubuntu 24.04 (containere systemd): 8 site-uri (HTML, PHP, WordPress, Flask, Rust, Node.js, Docker, reverse proxy), 20 de feluri de atac de la adrese diferite, vulnerabilitate reală oprită automat, malware, backup și restaurare după dezastru, deploy din Git, e-mail cu Exim real, carantină, 2FA, toate notificările (SMTP și Telegram de test), dezinstalare.
+
+- filtrul web, cu OpenLiteSpeed 1.9.6 și ModSecurity reale (Ubuntu 26.04, stiva de dezvoltare): 24 de atacuri și 17 cereri obișnuite, corpuri trimise în bucăți, mari și chunked, HTTP/1.1 și HTTP/2, reverse proxy, WordPress real (instalare, editor, media, pluginuri, setări, comentarii), modurile, excepțiile, blocarea IP-ului; pe Rocky 9, pachetele și ambele module. **Neverificate:** instalatorul complet cu acest pas, `arm64`, HTTP/3, SELinux, trafic prin Cloudflare real;
 
 **Neverificat încă** (necesită un VPS, nu se poate în containerul de test): instalarea pe un server Rocky cu SELinux activ, repornirea reală a serverului din panel, emiterea reală de certificate și apelurile reale la Cloudflare (testate cu un server Cloudflare simulat), backup real pe S3 și Google Drive, livrarea e-mailului spre Internet (reputație IP, PTR) și politica SELinux pentru Exim/Dovecot pe Rocky; protecția pe kernelul și sshd-ul din Rocky (testată pe Ubuntu 26.04).

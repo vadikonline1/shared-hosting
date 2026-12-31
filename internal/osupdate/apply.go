@@ -62,7 +62,7 @@ const (
 )
 
 // thirdParty are packages of repositories without security metadata.
-var thirdParty = regexp.MustCompile(`^(openlitespeed|lsphp[0-9]+(-[a-z0-9-]+)?|rspamd|docker-ce(-cli|-rootless-extras)?|containerd\.io|docker-(compose|buildx)-plugin)$`)
+var thirdParty = regexp.MustCompile(`^(openlitespeed|ols-modsecurity|lsphp[0-9]+(-[a-z0-9-]+)?|rspamd|docker-ce(-cli|-rootless-extras)?|containerd\.io|docker-(compose|buildx)-plugin)$`)
 
 // keepRunning must not be restarted on a live server; the restart of the
 // server takes care of them.
@@ -365,7 +365,7 @@ func (a *Applier) others(installed map[string]string, manual bool) error {
 	}
 	var names []string
 	for n := range installed {
-		if thirdParty.MatchString(n) && !held[n] && !(n == "openlitespeed" && a.st.HoldWeb && !manual) {
+		if thirdParty.MatchString(n) && !held[n] && !((n == "openlitespeed" || n == wafPkg) && a.st.HoldWeb && !manual) {
 			names = append(names, n)
 		}
 	}
@@ -487,10 +487,35 @@ func (a *Applier) revive(running map[string]bool) error {
 	return fmt.Errorf("nu mai rulează: %s", strings.Join(down, ", "))
 }
 
+// wafPkg is the web server's ModSecurity module, released together with it.
+const wafPkg = "ols-modsecurity"
+
 // undoWeb goes back to the OpenLiteSpeed version that worked.
 func (a *Applier) undoWeb(old string) error {
 	a.st.HoldWeb = true
 	var err error
+	// The filter's module needs a web server at least as new as itself. The
+	// sites work without it until the version that fits is back.
+	if now, _ := a.packages(); now[wafPkg] != "" {
+		tool := "dnf"
+		if a.Debian {
+			tool = "apt-get"
+		}
+		if err := a.install(tool, "-y", "remove", wafPkg); err != nil {
+			log.Printf("os-update: %v", err)
+		}
+		defer func() {
+			pkg := wafPkg + "-" + old
+			if a.Debian {
+				pkg = wafPkg + "=" + old
+			}
+			if err := a.install(tool, "-y", "install", pkg); err != nil {
+				log.Printf("os-update: filtrul web rămâne oprit până la următoarea actualizare: %v", err)
+				return
+			}
+			a.exec("systemctl", "restart", "--", "lsws")
+		}()
+	}
 	if a.Debian {
 		pkg := "openlitespeed=" + old
 		if deb := a.keptWeb(old); deb != "" {

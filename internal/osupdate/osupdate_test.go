@@ -277,6 +277,32 @@ func TestWebRollbackDebian(t *testing.T) {
 	}
 }
 
+// The web filter's module needs a web server at least as new as itself, so it
+// steps aside while the web server goes back.
+func TestWebRollbackFilter(t *testing.T) {
+	for _, debian := range []bool{false, true} {
+		a, f, _ := setup(t)
+		a.Debian, a.Cache = debian, t.TempDir()
+		f.pkgs[wafPkg] = "1.8.0"
+		f.next["openlitespeed"], f.next[wafPkg] = "2.0.0", "2.0.0"
+		a.Tick()
+		f.webBroken = func(v string) bool { return v == "2.0.0" }
+		a.Paths.Ask(Install, a.Now())
+		a.Tick()
+		at := func(s string) int {
+			return slices.IndexFunc(f.calls, func(c string) bool { return strings.Contains(c, s) })
+		}
+		remove, back := at("-y remove "+wafPkg), at("downgrade")
+		again := at("-y install " + wafPkg + "-1.8.0")
+		if debian {
+			again = at("-y install " + wafPkg + "=1.8.0")
+		}
+		if remove < 0 || back < remove || again < back {
+			t.Errorf("debian=%v: %d %d %d in %q", debian, remove, back, again, f.calls)
+		}
+	}
+}
+
 func TestReboot(t *testing.T) {
 	a, f, now := setup(t)
 	a.Tick()

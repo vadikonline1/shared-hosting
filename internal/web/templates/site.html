@@ -174,6 +174,29 @@
 </section>
 {{end}}
 
+{{if .Data.WAFOn}}<section id="waf" data-tab class="stack-lg">
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Filtru web</h2>
+      <p>Citește fiecare cerere înainte să ajungă la site (adresa, formularele, datele JSON, cookie-urile) și o refuză dacă e SQL injection, XSS sau alt atac cunoscut.</p></div></div>
+    <form method="post" action="/sites/{{$s.ID}}/waf" class="stack">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label class="check"><input type="radio" name="mode" value="" {{if not $s.WAF}}checked{{end}}> <span>Ca pe server: {{.Data.WAFServer}}</span></label>
+      {{template "wafModes" $s.WAF}}
+      <div class="form-actions"><button>Salvează</button></div>
+    </form>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Filtrul micșorează riscul, dar nu repară site-ul: actualizează aplicația, tema și pluginurile. Dacă un formular bun primește eroarea 403, găsește cererea mai jos și apasă Permite.</span></p>
+  </div>
+  {{if .Data.WAFSkips}}<div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#check-circle"/></svg>Excepții</h2><p>Reguli care nu se aplică pe paginile de mai jos.</p></div></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Regulă</th><th>Pagină</th><th></th></tr></thead>
+      <tbody>{{range .Data.WAFSkips}}<tr><td>{{.Name}}<div class="cell-sub">{{.Rule}}</div></td><td class="wrap-any">{{if .Path}}<code>{{.Path}}</code>{{else}}tot site-ul{{end}}</td>
+        <td class="actions"><form method="post" action="/sites/{{$s.ID}}/waf/forget" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="skip" value="{{.Skip}}"><button class="danger-ghost sm"><svg><use href="/static/icons.svg#trash"/></svg>Scoate</button></form></td></tr>{{end}}</tbody>
+    </table></div>
+  </div>{{end}}
+  {{template "wafSeen" .}}
+</section>{{end}}
+
 <section id="bots" data-tab class="stack-lg">
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cpu"/></svg>Boți și inteligență artificială</h2>

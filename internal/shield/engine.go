@@ -688,10 +688,10 @@ func (e *Engine) Run(ctx context.Context) {
 	e.web = fmt.Sprintf("%+v", Web(e.Store, e.Paths)) // rendered at start-up
 	e.mu.Unlock()
 	if e.WebLog != "" {
-		go tail(ctx, e.WebLog, e.webLine)
+		go Tail(ctx, e.WebLog, e.webLine)
 	}
 	if e.EximLog != "" {
-		go tail(ctx, e.EximLog, func(l string) {
+		go Tail(ctx, e.EximLog, func(l string) {
 			if ev, ok := ParseExim(l); ok {
 				e.Observe(ev)
 			}

@@ -30,6 +30,9 @@ type Site struct {
 	// Bots is which robots the site refuses (internal/bots); "" = as the
 	// server.
 	Bots string
+	// WAF is the site's web filter mode (package waf; "" = as the server),
+	// WAFSkip its exceptions.
+	WAF, WAFSkip string
 	// Wildcard: the site also answers on *.<domain>, with a wildcard
 	// certificate (DNS-01 through Cloudflare).
 	Wildcard bool
@@ -470,6 +473,27 @@ CREATE TABLE IF NOT EXISTS bot_hits (
   refused INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, site, bot)
 );
+-- What the web filter found: totals per day, and the last requests.
+CREATE TABLE IF NOT EXISTS waf_days (
+  day INTEGER NOT NULL,                 -- unix time of the day's start (UTC)
+  site TEXT NOT NULL,                   -- slug
+  kind TEXT NOT NULL,
+  hits INTEGER NOT NULL DEFAULT 0,
+  blocked INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, site, kind)
+);
+CREATE TABLE IF NOT EXISTS waf_events (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  site TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,                   -- without the parameters
+  kind TEXT NOT NULL,
+  rules TEXT NOT NULL,                  -- JSON of []waf.Rule
+  blocked INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS waf_events_site ON waf_events(site, id);
 -- Sites paused because anyone could take them over.
 CREATE TABLE IF NOT EXISTS vuln_blocks (
   id INTEGER PRIMARY KEY,
@@ -567,6 +591,8 @@ func migrate(db *sql.DB) error {
 		"web_service":       "TEXT NOT NULL DEFAULT ''",
 		"secrets_manual":    "INTEGER NOT NULL DEFAULT 0",
 		"bots":              "TEXT NOT NULL DEFAULT ''",
+		"waf":               "TEXT NOT NULL DEFAULT ''",
+		"waf_skip":          "TEXT NOT NULL DEFAULT ''",
 		"domain_dir":        "INTEGER NOT NULL DEFAULT 0",
 		"domain_off":        "INTEGER NOT NULL DEFAULT 0",
 		"domain_gen":        "INTEGER NOT NULL DEFAULT 0",
@@ -731,7 +757,7 @@ func (s *Store) DeleteSession(tokenHash string) error {
 
 // --- sites ---
 
-const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service, secrets_manual, domain_dir, php_ext, php_ini, page_cache, bots, domain_off, domain_gen, web_dir`
+const siteCols = `id, domain, slug, kind, php_version, panel_alias, ssl, created_at, upstream, image, cmd, container_port, host_port, env, mount_path, cf_zone, cf_proxied, disable_functions, wildcard, suspended, restart_gen, spf_include, cms, cms_status, app_source, build_kind, web_service, secrets_manual, domain_dir, php_ext, php_ini, page_cache, bots, waf, waf_skip, domain_off, domain_gen, web_dir`
 
 type scanner interface{ Scan(...any) error }
 
@@ -739,7 +765,7 @@ func scanSite(r scanner) (*Site, error) {
 	var st Site
 	var created int64
 	err := r.Scan(&st.ID, &st.Domain, &st.Slug, &st.Kind, &st.PHPVersion, &st.PanelAlias, &st.SSL, &created,
-		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService, &st.SecretsManual, &st.DomainDir, &st.PHPExt, &st.PHPIni, &st.PageCache, &st.Bots, &st.DomainOff, &st.DomainGen, &st.WebDir)
+		&st.Upstream, &st.Image, &st.Cmd, &st.ContainerPort, &st.HostPort, &st.Env, &st.MountPath, &st.CFZone, &st.CFProxied, &st.DisableFunctions, &st.Wildcard, &st.Suspended, &st.RestartGen, &st.SPFInclude, &st.CMS, &st.CMSStatus, &st.AppSource, &st.BuildKind, &st.WebService, &st.SecretsManual, &st.DomainDir, &st.PHPExt, &st.PHPIni, &st.PageCache, &st.Bots, &st.WAF, &st.WAFSkip, &st.DomainOff, &st.DomainGen, &st.WebDir)
 	if err != nil {
 		return nil, err
 	}
@@ -890,8 +916,10 @@ func (s *Store) UsedHostPorts() (map[int]bool, error) {
 }
 
 func (s *Store) DeleteSite(id int64) error {
-	if _, err := s.db.Exec(`DELETE FROM bot_hits WHERE site=(SELECT slug FROM sites WHERE id=?)`, id); err != nil {
-		return err
+	for _, t := range []string{"bot_hits", "waf_days", "waf_events"} {
+		if _, err := s.db.Exec(`DELETE FROM `+t+` WHERE site=(SELECT slug FROM sites WHERE id=?)`, id); err != nil {
+			return err
+		}
 	}
 	_, err := s.db.Exec(`DELETE FROM sites WHERE id=?`, id)
 	return err

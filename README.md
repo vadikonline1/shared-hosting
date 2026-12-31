@@ -37,6 +37,8 @@ IP-uri confirmate: după ce pornești confirmarea (panel → IP-uri confirmate),
 
 Protecție: atacurile, scanările și parolele ghicite sunt blocate automat, pe trepte (30 min, 4 h, 24 h, permanent). Lista albă, regulile, deblocarea și jurnalul sunt în panel → Protecție.
 
+Filtru web: fiecare cerere către site-uri e verificată cu regulile OWASP înainte să ajungă la site (SQL injection, XSS, execuție de cod și altele). Se alege pe server în panel → Protecție → Filtru web și pe fiecare site, unde o cerere oprită din greșeală se permite cu un buton.
+
 Când începe un atac mare asupra unui site, administratorul și proprietarul site-ului primesc mesaj, iar panelul arată atacul în pagina Atacuri.
 
 Actualizări: panelul se actualizează singur din `main`, iar sistemul își instalează noaptea actualizările de securitate, inclusiv OpenLiteSpeed și PHP. Ora, starea și repornirea serverului sunt în panel → Setări → Sistem.

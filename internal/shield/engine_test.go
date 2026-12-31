@@ -371,7 +371,7 @@ func TestTail(t *testing.T) {
 	got := make(chan string, 10)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	go tail(ctx, p, func(l string) { got <- l })
+	go Tail(ctx, p, func(l string) { got <- l })
 	time.Sleep(200 * time.Millisecond)
 	add := func(s string) {
 		f, _ := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)

@@ -50,7 +50,7 @@ const (
 
 // hostileRules are those whose every request counts, before any limit. The
 // others (404s, ordinary requests) only count once an address is over it.
-var hostileRules = []string{"web_attack", "web_probe", "web_tool", "web_login", "web_xmlrpc"}
+var hostileRules = []string{"web_attack", "web_probe", "web_tool", "web_waf", "web_login", "web_xmlrpc"}
 
 type hit struct {
 	at           time.Time
@@ -182,7 +182,12 @@ func (e *Engine) watch(r Request, evs []Event) {
 	if i < 0 || e.allowed(netip.PrefixFrom(r.IP, r.IP.BitLen())) {
 		return
 	}
-	h := hit{at: now, ip: keyString(Key(r.IP)), rule: evs[i].Rule, detail: evs[i].Detail}
+	e.hostileLocked(slug, w, evs[i], now)
+}
+
+// hostileLocked adds a hostile request to what is known about a site.
+func (e *Engine) hostileLocked(slug string, w *siteWatch, ev Event, now time.Time) {
+	h := hit{at: now, ip: keyString(Key(ev.IP.Unmap())), rule: ev.Rule, detail: ev.Detail}
 	if len(w.recent) >= bigHits {
 		w.recent = append(w.recent[:0], w.recent[1:]...)
 	}
