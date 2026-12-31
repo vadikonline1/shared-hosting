@@ -132,6 +132,7 @@ type LaravelProject struct {
 	DBErr   string
 	// NewDB: a database made here is the sensible choice.
 	NewDB       bool
+	SQLite      *laravel.SQLite
 	Sched, Work bool // cron jobs
 }
 
@@ -168,6 +169,12 @@ func (m *Manager) LaravelHosts(ctx context.Context, site *store.Site) []LaravelH
 				v.DBErr = err.Error()
 			}
 			v.NewDB = !p.Env || p.DB.Driver == "" || p.DB.MySQL() && p.DB.Local() && !v.DBOK
+			if src, err := fm.ReadText(p.Dir + "/.env"); err == nil {
+				v.SQLite = laravel.SQLiteOf(fm, m.OLS.SiteRoot(site.Domain), p.Dir, laravel.ParseEnv(src))
+			}
+			if v.SQLite != nil {
+				v.NewDB = v.SQLite.Missing // nothing to lose by choosing MariaDB
+			}
 			for _, j := range jobs {
 				v.Sched = v.Sched || j.Enabled && j.Command == laravelCron(p.Dir, "schedule")
 				v.Work = v.Work || j.Enabled && j.Command == laravelCron(p.Dir, "queue")
@@ -472,10 +479,20 @@ func (t *tailWriter) String() string {
 	return strings.TrimSpace(strings.ToValidUTF8(ansiRe.ReplaceAllString(string(t.b), ""), "?"))
 }
 
-// lastLine is what an error message shows of the output.
+// consoleErrRe is how artisan and Composer print an exception, before the
+// causes of it and the command's options.
+var consoleErrRe = regexp.MustCompile(`(?m)^In \S+ line \d+:\s*\n\s*(\S.*)$`)
+
+// lastLine is what an error message shows of the last command's output.
 func (t *tailWriter) lastLine() string {
-	lines := strings.Split(t.String(), "\n")
-	for _, l := range slices.Backward(lines) {
+	out := t.String()
+	if i := strings.LastIndex(out, "\n$ "); i >= 0 {
+		out = out[i:]
+	}
+	if m := consoleErrRe.FindStringSubmatch(out); m != nil {
+		out = m[1]
+	}
+	for _, l := range slices.Backward(strings.Split(out, "\n")) {
 		if l = strings.Trim(l, " \t│┃╰╭─"); l != "" {
 			if r := []rune(l); len(r) > 300 {
 				l = string(r[:300]) + "…"
@@ -492,7 +509,7 @@ func (j *laravelJob) sh(ctx context.Context, dir, script string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 	fmt.Fprintf(j.out, "$ %s\n", strings.ReplaceAll(strings.TrimSpace(script), "\n", "\n$ "))
-	err := j.m.RunSite(ctx, j.site, "umask 002\nexport NO_COLOR=1 TERM=dumb\ncd '"+dir+"' || exit 1\n"+script, j.out)
+	err := j.m.RunSite(ctx, j.site, "umask 002\nexport NO_COLOR=1 TERM=dumb COLUMNS=400\ncd '"+dir+"' || exit 1\n"+script, j.out)
 	if err != nil {
 		if l := j.out.lastLine(); l != "" && !strings.HasPrefix(l, "$ ") {
 			err = fmt.Errorf("%w: %s", err, l)
@@ -513,7 +530,7 @@ func (m *Manager) LaravelOutput(siteID int64) string {
 }
 
 // composer runs Composer in a directory of the site.
-func (j *laravelJob) composer(ctx context.Context, dir, args string) error {
+func (j *laravelJob) composer(ctx context.Context, dir, args, opts string) error {
 	if j.tmp == "" {
 		phar, err := j.m.Composer.Fetch(ctx)
 		if err != nil {
@@ -534,12 +551,15 @@ func (j *laravelJob) composer(ctx context.Context, dir, args string) error {
 		}
 	}
 	err := j.sh(ctx, dir, `export COMPOSER_HOME="$HOME/`+j.tmp+`/home"
-php "$HOME/`+j.tmp+`/composer.phar" `+args+` --no-interaction --no-ansi --no-progress --prefer-dist`)
+php "$HOME/`+j.tmp+`/composer.phar" `+args+` --no-interaction --no-ansi`+opts)
 	if err != nil {
 		return fmt.Errorf("Composer: %w", err)
 	}
 	return nil
 }
+
+// preferDist are options that only the commands that download take.
+const preferDist = " --no-progress --prefer-dist"
 
 const composerInstall = "install --no-dev --optimize-autoloader"
 
@@ -661,7 +681,7 @@ func (j *laravelJob) install(ctx context.Context) (err error) {
 			log.Printf("%s: %s: %v", j.site.Domain, stage, err)
 		}
 	}()
-	if err := j.composer(ctx, stage, "create-project laravel/laravel app --no-dev --no-scripts"); err != nil {
+	if err := j.composer(ctx, stage, "create-project laravel/laravel app --no-dev --no-scripts", preferDist); err != nil {
 		return err
 	}
 	m.openPrivate(j.site)
@@ -1004,6 +1024,9 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 	if !laravel.AllowsPHP(p.PHP, j.site.PHPVersion) {
 		return fmt.Errorf("proiectul cere PHP %s, iar site-ul folosește PHP %s: schimb-o în tab-ul PHP", p.PHP, j.site.PHPVersion)
 	}
+	if o.NewDB || !p.Env {
+		p.DB = laravel.DB{Driver: "mysql"} // what the project will use
+	}
 	if err := j.extensions(p); err != nil {
 		return err
 	}
@@ -1034,6 +1057,11 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 		j.run.DB = d.Name
 		e.SetDB(d.Name, d.User, pass, m.dbHost())
 	}
+	siteRoot := m.OLS.SiteRoot(j.site.Domain)
+	lite := laravel.SQLiteOf(fm, siteRoot, dir, e)
+	if lite != nil && lite.Rewrite {
+		e.Set("DB_DATABASE", filepath.Join(siteRoot, lite.File))
+	}
 	if e.Get("APP_KEY") == "" {
 		e.Set("APP_KEY", laravel.NewKey())
 	}
@@ -1058,7 +1086,18 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 		}
 	}
 	ready = true // .env names the database now
-	if err := j.prepare(ctx, dir, p.Vendor); err != nil {
+	if lite != nil && lite.Missing {
+		if err := j.newSQLite(ctx, lite.File); err != nil {
+			return err
+		}
+		o.Migrate = true // it is empty
+		j.warn("fișierul bazei SQLite lipsea: am creat unul gol, %s. Dacă ai date în cel vechi, urcă-l peste el", lite.File)
+	}
+	// A cache made on another computer holds its settings and packages.
+	if err := j.sh(ctx, dir, "rm -f bootstrap/cache/*.php"); err != nil {
+		return err
+	}
+	if err := j.prepare(ctx, dir, p.Vendor, true); err != nil {
 		return err
 	}
 	if err := j.serve(ctx, path.Join(o.Sub, laravel.PublicDir)); err != nil {
@@ -1071,6 +1110,10 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 	}
 	if err := j.sh(ctx, dir, script+artisanLink); err != nil {
 		return err
+	}
+	// Also with vendor/ in place: it may be of a setup that failed here.
+	if err := j.composerScripts(ctx, dir); err != nil {
+		j.warn("scripturile Composer ale proiectului au eșuat (%v): repară cauza, apoi apasă „Instalează pachetele”", err)
 	}
 	if p.NoAssets {
 		j.warn("lipsește public/build: rulează „npm run build” pe calculatorul tău și urcă directorul public/build")
@@ -1103,9 +1146,28 @@ func (j *laravelJob) extensions(p *laravel.Project) error {
 	return nil
 }
 
+// newSQLite makes an empty database, as the site's user: PHP writes in it and
+// next to it.
+func (j *laravelJob) newSQLite(ctx context.Context, file string) error {
+	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	return j.sh(ctx, ".", "mkdir -p "+q(path.Dir(file))+" && touch "+q(file))
+}
+
+// composerScripts runs what "composer install --no-scripts" left out.
+func (j *laravelJob) composerScripts(ctx context.Context, dir string) error {
+	for _, s := range laravel.Scripts(j.fm, dir, "post-autoload-dump", "post-install-cmd") {
+		if err := j.composer(ctx, dir, "run-script "+s, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // prepare completes a project's files: what is always left out of Git and of
-// archives, and its packages.
-func (j *laravelJob) prepare(ctx context.Context, dir string, vendor bool) error {
+// archives, and its packages. later: Composer's scripts wait for the
+// migrations (composerScripts), because they start the application, and many
+// read their tables as soon as they start.
+func (j *laravelJob) prepare(ctx context.Context, dir string, vendor, later bool) error {
 	if err := j.makeWriteDirs(ctx, dir); err != nil {
 		return err
 	}
@@ -1116,7 +1178,10 @@ func (j *laravelJob) prepare(ctx context.Context, dir string, vendor bool) error
 		return nil
 	}
 	j.step("Instalez pachetele (composer install)")
-	return j.composer(ctx, dir, composerInstall)
+	if later {
+		return j.composer(ctx, dir, composerInstall+" --no-scripts", preferDist)
+	}
+	return j.composer(ctx, dir, composerInstall, preferDist)
 }
 
 func (j *laravelJob) action(ctx context.Context, dir string, o LaravelOp) error {
@@ -1125,7 +1190,7 @@ func (j *laravelJob) action(ctx context.Context, dir string, o LaravelOp) error 
 	}
 	j.step(o.Name)
 	if o.Key == "composer" {
-		if err := j.composer(ctx, dir, composerInstall); err != nil {
+		if err := j.composer(ctx, dir, composerInstall, preferDist); err != nil {
 			return err
 		}
 	} else if err := j.sh(ctx, dir, o.script); err != nil {
@@ -1188,6 +1253,58 @@ func (m *Manager) laravelTarget(site *store.Site, target string) *laravelJob {
 // is never in its repository.
 var laravelGitKeep = []string{".env", "storage", "vendor"}
 
+// keepSQLite moves the project's SQLite database from the target of a deploy
+// into the new files, which replace its directory. back returns it if they
+// did not take their place.
+func (j *laravelJob) keepSQLite(fm *files.FM, target, stage string) (back func(), err error) {
+	back = func() {}
+	src, err := fm.ReadText(target + "/.env")
+	if err != nil {
+		return back, nil
+	}
+	lite := laravel.SQLiteOf(fm, j.m.OLS.SiteRoot(j.site.Domain), target, laravel.ParseEnv(src))
+	if lite == nil || lite.Missing {
+		return back, nil
+	}
+	rel, ok := strings.CutPrefix(lite.File, target+"/")
+	if top, _, _ := strings.Cut(rel, "/"); !ok || slices.Contains(laravelGitKeep, top) {
+		return back, nil
+	}
+	var moved []string
+	back = func() {
+		for _, r := range moved {
+			if _, err := fm.Stat(target + "/" + r); !errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			err := fm.Mkdir(path.Dir(target + "/" + r))
+			if err == nil {
+				err = fm.Rename(stage+"/"+r, target+"/"+r)
+			}
+			if err != nil {
+				log.Printf("%s: %s: %v", j.site.Domain, r, err)
+			}
+		}
+	}
+	if err := fm.Mkdir(path.Dir(stage + "/" + rel)); err != nil {
+		return back, err
+	}
+	for _, x := range []string{"", "-wal", "-shm", "-journal"} {
+		if _, err := fm.Stat(target + "/" + rel + x); err != nil {
+			continue
+		}
+		if _, err := fm.Stat(stage + "/" + rel + x); err == nil { // the repository's copy
+			if err := fm.Remove(stage + "/" + rel + x); err != nil {
+				return back, err
+			}
+		}
+		if err := fm.Rename(target+"/"+rel+x, stage+"/"+rel+x); err != nil {
+			return back, err
+		}
+		moved = append(moved, rel+x)
+	}
+	return back, nil
+}
+
 // deployed finishes a Git deploy of a Laravel project.
 func (j *laravelJob) deployed(ctx context.Context, fm *files.FM) error {
 	dir := j.t.pub
@@ -1197,7 +1314,7 @@ func (j *laravelJob) deployed(ctx context.Context, fm *files.FM) error {
 	j.fm = fm
 	defer j.clean()
 	j.m.openPrivate(j.site)
-	if err := j.prepare(ctx, dir, false); err != nil {
+	if err := j.prepare(ctx, dir, false, true); err != nil {
 		return err
 	}
 	script := "php artisan optimize:clear --no-ansi || true\n"
@@ -1205,6 +1322,9 @@ func (j *laravelJob) deployed(ctx context.Context, fm *files.FM) error {
 		script += "php artisan migrate --force --no-ansi || exit 1\n"
 	}
 	if err := j.sh(ctx, dir, script+artisanLink+"php artisan queue:restart --no-ansi || true"); err != nil {
+		return err
+	}
+	if err := j.composerScripts(ctx, dir); err != nil {
 		return err
 	}
 	j.m.openPrivate(j.site)
@@ -1352,7 +1472,7 @@ func (m *Manager) importLaravel(ctx context.Context, site *store.Site, t wpTarge
 	if !p.Vendor {
 		m.wpStep(site.ID, w, "Instalez pachetele (composer install)")
 	}
-	if err := j.prepare(ctx, p.Dir, p.Vendor); err != nil {
+	if err := j.prepare(ctx, p.Dir, p.Vendor, false); err != nil {
 		return err
 	}
 	m.openPrivate(site) // Composer's files belong to the site's user

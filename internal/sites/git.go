@@ -229,6 +229,11 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 		if _, err := fm.Stat(stage + "/vendor/autoload.php"); err == nil {
 			delete(keep, "vendor") // the repository brings its own
 		}
+		back, err := lj.keepSQLite(fm, g.Target, stage)
+		defer back()
+		if err != nil {
+			return "", "", fmt.Errorf("baza SQLite: %w", err)
+		}
 	}
 	if g.Target == files.PublicDir {
 		// Directories of the site's other domains, not of this code.

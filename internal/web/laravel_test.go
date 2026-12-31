@@ -311,6 +311,46 @@ func TestLaravelSetup(t *testing.T) {
 	}
 }
 
+// A project that names a SQLite file which was not uploaded, and reads it as
+// soon as it starts.
+func TestLaravelSQLite(t *testing.T) {
+	l := newLaravelEnv(t)
+	l.post("/sites", url.Values{"domain": {"app.ro"}, "kind": {"php"}})
+	dir := "app.ro/public_html/app.ro"
+	l.project(dir, "APP_KEY=base64:old\nAPP_URL=https://app.ro\nDB_CONNECTION=sqlite\nDB_DATABASE=C:\\\\work\\\\db.sqlite\n")
+	l.put(dir+"/composer.json", `{"require":{"laravel/framework":"^12.0"},"scripts":{"post-autoload-dump":["@php artisan package:discover"]}}`)
+	if _, body := l.get("/sites/1/laravel"); !strings.Contains(body, "fișierul lipsește") || !strings.Contains(body, `name="newdb" value="1" checked`) {
+		t.Error(body)
+	}
+	l.reset("")
+	l.op("setup", url.Values{})
+	body := l.wait()
+	if !strings.Contains(body, "Configurarea Laravel în app.ro: gata") || !strings.Contains(body, "am creat unul gol") {
+		t.Error(body)
+	}
+	if v := l.envFile("app.ro").Get("DB_DATABASE"); v != filepath.Join(l.root, dir, "database/database.sqlite") {
+		t.Error(v)
+	}
+	at := -1
+	for _, x := range []string{"touch 'public_html/app.ro/database/database.sqlite'", "--no-scripts", "migrate --force", "run-script post-autoload-dump"} {
+		i := strings.Index(l.ran(), x)
+		if i <= at {
+			t.Errorf("%q is missing or too early:\n%s", x, l.ran())
+		}
+		at = i
+	}
+	if l.dbNames(1) != "" {
+		t.Error("made a MariaDB database too")
+	}
+
+	// A new database instead.
+	l.op("setup", url.Values{"newdb": {"1"}, "migrate": {"1"}})
+	l.wait()
+	if d := l.envFile("app.ro").DB(); d.Driver != "mysql" || d.Name != "app_ro_app" {
+		t.Errorf("%+v", d)
+	}
+}
+
 func TestLaravelOff(t *testing.T) {
 	e := newEnv(t)
 	e.login()
@@ -350,7 +390,7 @@ func TestLaravelGit(t *testing.T) {
 		l.envFile("app.ro").String() != env {
 		t.Error("the deploy did not keep the application's data")
 	}
-	if r := l.ran(); !strings.Contains(r, "install --no-dev") || !strings.Contains(r, "migrate --force") {
+	if r := l.ran(); !strings.Contains(r, "install --no-dev --optimize-autoloader --no-scripts") || !strings.Contains(r, "migrate --force") {
 		t.Error(r)
 	}
 	l.op("git-migrate", url.Values{})
@@ -358,5 +398,23 @@ func TestLaravelGit(t *testing.T) {
 	l.post("/sites/1/git/deploy", url.Values{})
 	if strings.Contains(l.ran(), "migrate") {
 		t.Error("migrations ran although they are off")
+	}
+
+	// The SQLite database is not in the repository: it stays, also when the
+	// deploy fails.
+	dir := "app.ro/public_html/app.ro/"
+	l.put(dir+".env", "DB_CONNECTION=sqlite\n")
+	l.put(dir+"database/database.sqlite", "data")
+	l.put(dir+"database/database.sqlite-wal", "wal")
+	os.MkdirAll(filepath.Join(repo, "database/migrations"), 0o755)
+	os.WriteFile(filepath.Join(repo, "database/migrations/1.php"), []byte("x"), 0o644)
+	gitRun(t, repo, "add", "-A", "-f")
+	gitRun(t, repo, "commit", "-q", "-m", "2")
+	for _, fail := range []string{"", "--no-scripts"} {
+		l.reset(fail)
+		l.post("/sites/1/git/deploy", url.Values{})
+		if l.read(dir+"database/database.sqlite") != "data" || l.read(dir+"database/database.sqlite-wal") != "wal" || l.read(dir+"database/migrations/1.php") != "x" {
+			t.Errorf("the deploy (fail %q) lost the SQLite database", fail)
+		}
 	}
 }

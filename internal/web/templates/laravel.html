@@ -32,7 +32,7 @@ Atenție: {{.}}.{{end}}</div></div>{{end}}
     <dt>PHP</dt><dd>{{$s.PHPVersion}}{{if .PHPOK}} <span class="badge on">potrivit</span>{{else}} <span class="badge err">proiectul cere {{.PHP}}</span> <a href="/sites/{{$s.ID}}#php">Schimbă versiunea</a>{{end}}{{range .Missing}} <span class="badge err">lipsește {{.}}</span>{{end}}{{range .Enable}} <span class="badge warn">{{.}} oprit</span>{{end}}</dd>
     <dt>Pachete</dt><dd>{{if .Vendor}}<span class="badge on">instalate</span>{{else}}<span class="badge warn">neinstalate</span>{{end}}{{if .NoAssets}} <span class="badge info" title="Vite: npm run build pe calculatorul tău, apoi urcă public/build">fără public/build</span>{{end}}</dd>
     <dt>.env</dt><dd>{{if .Env}}{{if .Key}}<span class="badge on">complet</span>{{else}}<span class="badge warn">fără APP_KEY</span>{{end}}{{if .Debug}} <span class="badge err">APP_DEBUG pornit</span>{{end}} <a href="/sites/{{$s.ID}}/files/edit?p={{.Dir}}/.env">Editează</a>{{else}}<span class="badge warn">lipsește</span>{{end}}</dd>
-    {{if .Env}}<dt>Bază de date</dt><dd>{{if .DB.MySQL}}<code>{{.DB.Name}}</code>{{if not .DB.Local}} pe {{.DB.Host}}{{else if .DBOK}} <span class="badge on">conectat</span>{{else}} <span class="badge err">nu se conectează</span>{{end}}{{else if .DB.Driver}}{{.DB.Driver}}{{else}}<span class="badge warn">nealeasă</span>{{end}}</dd>{{end}}
+    {{if .Env}}<dt>Bază de date</dt><dd>{{if .DB.MySQL}}<code>{{.DB.Name}}</code>{{if not .DB.Local}} pe {{.DB.Host}}{{else if .DBOK}} <span class="badge on">conectat</span>{{else}} <span class="badge err">nu se conectează</span>{{end}}{{else if .SQLite}}SQLite, <code>{{.SQLite.File}}</code>{{if .SQLite.Missing}} <span class="badge err">fișierul lipsește</span>{{end}}{{else if .DB.Driver}}{{.DB.Driver}}{{else}}<span class="badge warn">nealeasă</span>{{end}}</dd>{{end}}
   </dl>
   {{if .On}}
   <div class="row">
@@ -72,6 +72,7 @@ Atenție: {{.}}.{{end}}</div></div>{{end}}
         <p>Panoul servește doar <code>{{.Dir}}/public</code>, completează <code>.env</code>, instalează pachetele dacă lipsesc și verifică prima pagină.</p>
         <label class="check"><input type="checkbox" name="newdb" value="1" {{if .NewDB}}checked{{end}}{{if not .Env}} disabled{{end}}> Creează o bază de date nouă și scrie datele ei în <code>.env</code></label>
         {{if .DBErr}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#alert"/></svg><span>Baza din <code>.env</code> nu răspunde: {{.DBErr}}</span></p>{{end}}
+        {{with .SQLite}}{{if .Missing}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#alert"/></svg><span>Proiectul folosește SQLite, dar fișierul <code>{{.File}}</code> lipsește. Dacă are date, urcă-l întâi. Fără o bază nouă, panoul creează un fișier SQLite gol.</span></p>{{end}}{{end}}
         <label class="check"><input type="checkbox" name="migrate" value="1" {{if .NewDB}}checked{{end}}> Rulează migrările (creează tabelele)</label>
         <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>O copie a fișierului <code>.env</code> dinainte rămâne în <code>private_html/</code>.</span></p>
       </div>
