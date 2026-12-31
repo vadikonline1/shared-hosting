@@ -1100,6 +1100,11 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 	if err := j.prepare(ctx, dir, p.Vendor, true); err != nil {
 		return err
 	}
+	if fresh, err := j.checkAppDB(ctx, dir, e.DB()); err != nil {
+		return err
+	} else if fresh {
+		o.Migrate = true
+	}
 	if err := j.serve(ctx, path.Join(o.Sub, laravel.PublicDir)); err != nil {
 		return err
 	}
@@ -1151,6 +1156,76 @@ func (j *laravelJob) extensions(p *laravel.Project) error {
 func (j *laravelJob) newSQLite(ctx context.Context, file string) error {
 	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 	return j.sh(ctx, ".", "mkdir -p "+q(path.Dir(file))+" && touch "+q(file))
+}
+
+// appDBScript prints the database that the application really uses: its
+// configuration may not follow .env. Only .env and config/ are loaded, since
+// a project's own code may already need the tables.
+const appDBScript = `php -r 'require "vendor/autoload.php";
+$a = require "bootstrap/app.php";
+(new Illuminate\Foundation\Bootstrap\LoadEnvironmentVariables)->bootstrap($a);
+(new Illuminate\Foundation\Bootstrap\LoadConfiguration)->bootstrap($a);
+$c = $a["config"]; $n = $c["database.default"]; $x = $c["database.connections.".$n] ?? [];
+echo "\nhpanel-db:", json_encode(["env" => is_readable($a->environmentFilePath()), "file" => $a->environmentFilePath(),
+"name" => (string) $n, "driver" => (string) ($x["driver"] ?? ""), "db" => (string) ($x["database"] ?? ""), "url" => !empty($x["url"])]), "\n";'`
+
+type appDB struct {
+	Env                    bool // .env can be read
+	File, Name, Driver, DB string
+	URL                    bool
+}
+
+func (j *laravelJob) appDB(ctx context.Context, dir string) (*appDB, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	out := &tailWriter{}
+	err := j.m.RunSite(ctx, j.site, "cd '"+dir+"' || exit 1\n"+appDBScript, out)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", err, out.lastLine())
+	}
+	_, line, ok := strings.Cut(out.String(), "hpanel-db:")
+	line, _, _ = strings.Cut(line, "\n")
+	var d appDB
+	if !ok || json.Unmarshal([]byte(line), &d) != nil {
+		return nil, errors.New("răspuns neașteptat")
+	}
+	return &d, nil
+}
+
+// checkAppDB compares the application's database with the one in .env, and
+// makes a missing SQLite file, whatever chose it. fresh: it was made now.
+func (j *laravelJob) checkAppDB(ctx context.Context, dir string, want laravel.DB) (fresh bool, err error) {
+	d, err := j.appDB(ctx, dir)
+	if err != nil {
+		// Not a reason to stop: the next commands say what is wrong.
+		log.Printf("laravel %s: configurația bazei: %v", j.t.host, err)
+		return false, nil
+	}
+	fmt.Fprintf(j.out, "Aplicația folosește conexiunea %s (%s).\n", d.Name, d.Driver)
+	if !d.Env {
+		// Shows which directory on the way is closed.
+		_ = j.sh(ctx, dir, `id; f="$(readlink -m .env)"; ls -ld .env "$f" "$(dirname "$f")" "$HOME/`+files.PrivateDir+`"`)
+		return false, fmt.Errorf("aplicația nu poate citi %s, deci nu vede baza de date aleasă: verifică drepturile fișierului", d.File)
+	}
+	if want.MySQL() && d.Driver != "mysql" && d.Driver != "mariadb" {
+		msg := fmt.Sprintf(".env cere MariaDB, dar aplicația folosește conexiunea „%s” (%s): config/database.php sau alt fișier al proiectului nu ține cont de DB_CONNECTION", d.Name, d.Driver)
+		if d.Driver == "sqlite" && !filepath.IsAbs(d.DB) {
+			return false, errors.New(msg) // SQLite with MariaDB's name as its file
+		}
+		j.warn("%s", msg)
+	}
+	if d.Driver != "sqlite" || d.URL || !filepath.IsAbs(d.DB) {
+		return false, nil
+	}
+	rel, err := filepath.Rel(j.m.OLS.SiteRoot(j.site.Domain), d.DB)
+	if err != nil || !filepath.IsLocal(rel) {
+		return false, nil
+	}
+	if _, err := j.fm.Stat(rel); !errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	j.warn("fișierul bazei SQLite lipsea: am creat unul gol, %s", rel)
+	return true, j.newSQLite(ctx, rel)
 }
 
 // composerScripts runs what "composer install --no-scripts" left out.
