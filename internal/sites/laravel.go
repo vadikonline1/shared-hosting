@@ -1108,11 +1108,10 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 		return err
 	}
 	j.step("Pregătesc aplicația")
-	script := "php artisan optimize:clear --no-ansi || true\n"
-	if o.Migrate {
-		script += "php artisan migrate --force --no-ansi || exit 1\n"
+	if err := j.migrate(ctx, dir, o.Migrate); err != nil {
+		return err
 	}
-	if err := j.sh(ctx, dir, script+artisanLink); err != nil {
+	if err := j.sh(ctx, dir, artisanLink); err != nil {
 		return err
 	}
 	// Also with vendor/ in place: it may be of a setup that failed here.
@@ -1123,6 +1122,18 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 		j.warn("lipsește public/build: rulează „npm run build” pe calculatorul tău și urcă directorul public/build")
 	}
 	return j.finish(ctx, dir)
+}
+
+// migrate runs the migrations, when asked to, and empties the caches. The
+// cache often is a table of the database, so optimize:clear comes after them
+// and in a script of its own: its error must not hide that of a migration.
+func (j *laravelJob) migrate(ctx context.Context, dir string, run bool) error {
+	if run {
+		if err := j.sh(ctx, dir, "rm -f bootstrap/cache/*.php\nphp artisan migrate --force --no-ansi"); err != nil {
+			return err
+		}
+	}
+	return j.sh(ctx, dir, "php artisan optimize:clear --no-ansi || true")
 }
 
 // extensions turns on what the project needs.
@@ -1454,11 +1465,10 @@ func (j *laravelJob) deployed(ctx context.Context, fm *files.FM) error {
 			return err
 		}
 	}
-	script := "php artisan optimize:clear --no-ansi || true\n"
-	if j.m.LaravelGitMigrate(j.site.ID) {
-		script += "php artisan migrate --force --no-ansi || exit 1\n"
+	if err := j.migrate(ctx, dir, j.m.LaravelGitMigrate(j.site.ID)); err != nil {
+		return err
 	}
-	if err := j.sh(ctx, dir, script+artisanLink+"php artisan queue:restart --no-ansi || true"); err != nil {
+	if err := j.sh(ctx, dir, artisanLink+"php artisan queue:restart --no-ansi || true"); err != nil {
 		return err
 	}
 	if err := j.composerScripts(ctx, dir); err != nil {

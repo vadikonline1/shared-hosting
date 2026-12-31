@@ -336,7 +336,7 @@ func TestLaravelSQLite(t *testing.T) {
 		t.Error(v)
 	}
 	at := -1
-	for _, x := range []string{"touch 'public_html/app.ro/database/database.sqlite'", "--no-scripts", "migrate --force", "run-script post-autoload-dump"} {
+	for _, x := range []string{"touch 'public_html/app.ro/database/database.sqlite'", "--no-scripts", "migrate --force", "optimize:clear", "run-script post-autoload-dump"} {
 		i := strings.Index(l.ran(), x)
 		if i <= at {
 			t.Errorf("%q is missing or too early:\n%s", x, l.ran())
@@ -345,6 +345,18 @@ func TestLaravelSQLite(t *testing.T) {
 	}
 	if l.dbNames(1) != "" {
 		t.Error("made a MariaDB database too")
+	}
+	// The error shown is that of the migration: the cache may be a table that
+	// is not there yet.
+	for _, x := range strings.Split(l.ran(), "cd '") {
+		if strings.Contains(x, "migrate --force") && strings.Contains(x, "optimize:clear") {
+			t.Errorf("one script:\n%s", x)
+		}
+	}
+	l.reset("migrate --force")
+	l.op("setup", url.Values{"migrate": {"1"}})
+	if body := l.wait(); !strings.Contains(body, "a eșuat: cod 1: boom") || strings.Contains(l.ran(), "optimize:clear") {
+		t.Errorf("%s\n%s", body, l.ran())
 	}
 
 	// The application does not follow .env, whatever that says.
