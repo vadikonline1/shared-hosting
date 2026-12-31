@@ -1,13 +1,21 @@
 {{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Loguri</span>{{end}}
 {{define "content"}}
-{{$s := .Data.Site}}
+{{$s := .Data.Site}}{{$d := .Data}}
 {{template "siteHead" .}}
 {{template "siteTabs" .}}
-{{if .Data.Hosts}}<p class="row" aria-label="Domeniu"><a class="btn sm{{if ne .Data.Host $s.Domain}} ghost{{end}}" href="/sites/{{$s.ID}}/logs">{{$s.Domain}}</a>{{range .Data.Hosts}}<a class="btn sm{{if ne $.Data.Host .Host}} ghost{{end}}" href="/sites/{{$s.ID}}/logs?host={{.Host}}">{{.Host}}</a>{{end}}</p>{{end}}
-{{if or $s.IsApp $s.IsNative}}
-<section class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#box"/></svg>Aplicație</h2><span class="mute small">ultimele 300 de linii</span></div><pre class="log">{{or .Data.App "— gol —"}}</pre></section>
+{{if $d.Hosts}}<p class="row" aria-label="Domeniu"><a class="btn sm{{if ne $d.Host $s.Domain}} ghost{{end}}" href="/sites/{{$s.ID}}/logs?n={{$d.N}}">{{$s.Domain}}</a>{{range $d.Hosts}}<a class="btn sm{{if ne $d.Host .Host}} ghost{{end}}" href="/sites/{{$s.ID}}/logs?host={{.Host}}&amp;n={{$d.N}}">{{.Host}}</a>{{end}}</p>{{end}}
+<p class="row"><span class="small">Ultimele</span>{{range $d.Lines}}<a class="btn sm{{if ne $d.N .}} ghost{{end}}"{{if eq $d.N .}} aria-current="true"{{end}} href="/sites/{{$s.ID}}/logs?host={{$d.Host}}&amp;n={{.}}">{{.}}</a>{{end}}<span class="small">de rânduri. Pentru rest, descarcă fișierul.</span></p>
+{{range $d.Cards}}
+<section class="card"><div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#{{.Icon}}"/></svg>{{.Title}}</h2>{{if .Path}}<p class="small"><code>{{.Path}}</code>{{if .File}}, {{size .Size}}{{end}}</p>{{end}}</div>
+  {{if .File}}<a class="btn ghost sm" href="/sites/{{$s.ID}}/logs/download?f={{.File}}" aria-label="Descarcă {{or .Path .Title}}"><svg><use href="/static/icons.svg#download"/></svg>Descarcă</a>{{end}}</div><pre class="log">{{or .Text "— gol —"}}</pre></section>
 {{end}}
-<section class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#alert"/></svg>Erori web server</h2><span class="mute small">logs/{{.Data.Prefix}}error.log</span></div><pre class="log">{{or .Data.Error "— gol —"}}</pre></section>
-<section class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#clock"/></svg>Cron</h2><span class="mute small">logs/cron.log</span></div><pre class="log">{{or .Data.Cron "— gol —"}}</pre></section>
-<section class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Acces</h2><span class="mute small">logs/{{.Data.Prefix}}access.log</span></div><pre class="log">{{or .Data.Access "— gol —"}}</pre></section>
+<section class="card"><div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#archive"/></svg>Fișiere mai vechi</h2><p>Se face un fișier nou în fiecare zi, sau mai devreme dacă logul crește prea mult.</p></div></div>
+  {{if $d.Archives}}<div class="table-wrap"><table>
+    <thead><tr><th>Fișier</th><th>Mărime pe disc</th><th></th></tr></thead>
+    <tbody>{{range $d.Archives}}<tr>
+      <td class="nowrap">{{.Day}}<div class="cell-sub">{{.Base}}</div></td><td class="nowrap">{{size .Size}}{{if .Gz}}<div class="cell-sub">comprimat</div>{{end}}</td>
+      <td><a class="btn ghost sm" href="/sites/{{$s.ID}}/logs/download?f={{.Name}}" aria-label="Descarcă {{.Plain}}"><svg><use href="/static/icons.svg#download"/></svg>Descarcă</a></td></tr>{{end}}</tbody>
+  </table></div>{{if $d.More}}<p class="small mute">Încă {{$d.More}} mai vechi, în <a href="/sites/{{$s.ID}}/files?p=logs">Fișiere, folderul logs</a>.</p>{{end}}
+  {{else}}<p class="mute small">Încă nu sunt. Primul apare după miezul nopții.</p>{{end}}
+</section>
 {{end}}

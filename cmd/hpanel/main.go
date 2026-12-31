@@ -367,6 +367,7 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 		AppsNetwork: cfg.Apps.NetworkMode, PortMin: cfg.Apps.PortMin, PortMax: cfg.Apps.PortMax,
 		DefaultIP: cfg.PublicIP, HostSites: cfg.Apps.HostSitesRoot,
 	}
+	r.Logs = m.LogPolicy
 	m.PHPIniDir = cfg.PHP.IniDir
 	if dirExists(cfg.OLS.PageCacheDir) {
 		m.PageCacheDir = cfg.OLS.PageCacheDir
@@ -610,6 +611,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	}
 	m.EnsureLayout()
 	go m.CleanTmpLoop(ctx)
+	go m.LogsLoop(ctx)
 	go m.PageCacheLoop(ctx)
 	go m.SecretsLoop(ctx, 10*time.Minute)
 	go m.SSLLoop(ctx, time.Hour)

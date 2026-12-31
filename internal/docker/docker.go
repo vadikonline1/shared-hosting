@@ -4,6 +4,7 @@
 package docker
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -242,11 +243,37 @@ func (c *Client) Logs(ctx context.Context, name string, tail int) (string, error
 		return "", err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	if err != nil {
 		return "", err
 	}
 	return Demux(raw), nil
+}
+
+// CopyLogs writes all that Docker keeps of stdout+stderr to w, piece by piece.
+func (c *Client) CopyLogs(ctx context.Context, name string, w io.Writer) error {
+	resp, err := c.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(name)+"/logs",
+		url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {"all"}, "timestamps": {"1"}}, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	r := bufio.NewReader(resp.Body)
+	for {
+		h, err := r.Peek(8)
+		if len(h) < 8 || (h[0] != 1 && h[0] != 2) || h[1] != 0 || h[2] != 0 || h[3] != 0 {
+			if err != nil && err != io.EOF {
+				return err
+			}
+			_, err = io.Copy(w, r) // no stream headers (TTY), or the end
+			return err
+		}
+		n := int64(binary.BigEndian.Uint32(h[4:8]))
+		_, _ = r.Discard(8)
+		if _, err := io.CopyN(w, r, n); err != nil {
+			return err
+		}
+	}
 }
 
 // Demux strips the 8-byte stream headers Docker puts on non-TTY logs.

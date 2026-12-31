@@ -327,38 +327,6 @@ func (s *Server) siteDNS(w http.ResponseWriter, r *http.Request) {
 	back(w, r, fmt.Sprintf("/sites/%d", site.ID), err, "Panelul și Cloudflare sunt sincronizate")
 }
 
-func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
-	site, ok := s.siteFromPath(w, r)
-	if !ok {
-		return
-	}
-	root := s.Sites.OLS.SiteRoot(site.Domain)
-	hosts, _ := s.Store.SiteHosts(site.ID)
-	host, prefix := site.Domain, ""
-	for _, h := range hosts {
-		if h.Host == r.URL.Query().Get("host") {
-			host, prefix = h.Host, h.Host+"-" // ols.Site.LogPrefix
-		}
-	}
-	data := map[string]any{
-		"Site": site, "Hosts": hosts, "Host": host, "Prefix": prefix,
-		"Error":  tailFile(path.Join(root, "logs", prefix+"error.log"), 200),
-		"Cron":   tailFile(path.Join(root, "logs", "cron.log"), 200),
-		"Access": tailFile(path.Join(root, "logs", prefix+"access.log"), 200),
-	}
-	if site.IsApp() {
-		out, err := s.Sites.AppLogs(r.Context(), site)
-		if err != nil {
-			out = "eroare: " + err.Error()
-		}
-		data["App"] = out
-	}
-	if p := s.Sites.PythonLogPath(site); p != "" {
-		data["App"] = tailFile(p, 300)
-	}
-	s.render(w, r, "logs", site.Domain+" · loguri", data, "", "")
-}
-
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	tok := s.Store.Setting(sites.SettingCFToken)
 	masked := ""
@@ -367,6 +335,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	st := s.Store.Setting
 	system, systemOn := s.OS.ReadState()
+	logMB, logDays := s.Sites.LogPolicy()
 	s.render(w, r, "settings", "Setări", map[string]any{
 		"Uninstall": s.Uninstall.Available(), "SystemOn": systemOn, "System": system, "SystemSet": s.OS.Load(), "Hours": hours,
 		"CFToken": masked, "CFSync": s.Sites.CFSyncOn(), "CFProtect": s.Sites.CFProtect(), "CFPerms": sites.CFPermissions, "CFTokenURL": sites.CFTokenURL, "PublicIP": s.Sites.PublicIP(), "AppsEnabled": s.Sites.Apps != nil,
@@ -376,6 +345,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		"Updates": s.UpdateTrigger != "", "Update": s.updateStatus(),
 		"TGOn": st(SettingTGToken) != "" && st(SettingTGChat) != "", "TGToken": mask(st(SettingTGToken)), "TGChat": st(SettingTGChat), "TGTopic": st(SettingTGTopic),
 		"Daily": st(SettingNotifyDaily) != "off",
+		"LogMB": logMB, "LogDays": logDays, "LogMBs": sites.LogMBs, "LogDayList": sites.LogDays,
 		"SSLCA": s.Sites.SSLOrder(), "SSLEmail": s.Sites.SSLEmail(), "SSLAuto": s.Sites.SSLAuto(), "Certs": s.Sites.Certs(),
 		"PHPView": s.Sites.PHPDefaultsView(), "PHPAction": "/settings/php", "CacheReady": s.Sites.PageCacheReady(), "CacheWP": s.Store.Setting(sites.SettingPageCacheWP) != "off", "PHP": s.PHP,
 		"DNSOn": s.Sites.LocalDNSOn(), "Nameservers": strings.Join(s.Sites.Nameservers(), ", "),
@@ -425,6 +395,10 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	case "ssl":
 		err = s.Sites.SaveSSLSettings(r.FormValue("ssl_ca"), r.FormValue("ssl_email"), r.FormValue("ssl_auto") == "1")
+	case "logs":
+		mb, _ := strconv.Atoi(r.FormValue("logs_mb"))
+		days, _ := strconv.Atoi(r.FormValue("logs_days"))
+		err = s.Sites.SetLogPolicy(mb, days)
 	case "nameservers":
 		err = s.Sites.SetNameservers(r.FormValue("nameservers"))
 	case "captcha":
@@ -438,7 +412,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	default:
 		err = fmt.Errorf("secțiune necunoscută")
 	}
-	tab := map[string]string{"cloudflare": "#cloudflare", "cfsync": "#cloudflare", "ip": "#network", "nameservers": "#network", "ssl": "#ssl", "captcha": "#captcha", "telegram": "#notify"}[r.FormValue("section")]
+	tab := map[string]string{"cloudflare": "#cloudflare", "cfsync": "#cloudflare", "ip": "#network", "nameservers": "#network", "ssl": "#ssl", "logs": "#logs", "captcha": "#captcha", "telegram": "#notify"}[r.FormValue("section")]
 	back(w, r, "/settings"+tab, err, "Setări salvate")
 }
 
@@ -679,33 +653,6 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	back(w, r, to, err, msg)
-}
-
-// tailFile returns the last n lines of a log file (reads at most 256 KiB).
-func tailFile(p string, n int) string {
-	f, err := os.Open(p)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return ""
-	}
-	const max = 256 << 10
-	off := int64(0)
-	if fi.Size() > max {
-		off = fi.Size() - max
-	}
-	b := make([]byte, fi.Size()-off)
-	if _, err := f.ReadAt(b, off); err != nil && err != io.EOF {
-		return ""
-	}
-	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "\n")
 }
 
 var captchaKeyRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,200}$`)

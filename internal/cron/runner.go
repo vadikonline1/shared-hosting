@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/phpext"
+	"github.com/vadikonline1/shared-hosting/internal/sitelogs"
 )
 
 // Job is one entry of the jobs file the panel writes.
@@ -196,14 +197,15 @@ func oneLine(s string) string {
 }
 
 func appendLog(j Job, text string) {
+	// The panel rotates it too; a job that prints a lot does not wait.
+	if err := sitelogs.RotateIfBig(j.Dir, "cron.log", 5<<20, time.Now()); err != nil {
+		log.Printf("cron: rotirea logului %s: %v", j.Site, err)
+	}
 	f, err := os.OpenFile(filepath.Join(j.Dir, "logs", "cron.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o664)
 	if err != nil {
 		log.Printf("cron: log %s: %v", j.Site, err)
 		return
 	}
 	defer f.Close()
-	if fi, err := f.Stat(); err == nil && fi.Size() > 5<<20 {
-		_ = f.Truncate(0)
-	}
 	_, _ = f.WriteString(text)
 }

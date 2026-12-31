@@ -88,6 +88,10 @@ func TestPythonSite(t *testing.T) {
 	if _, body := e.get("/sites/1/logs"); !strings.Contains(body, "Traceback: boom") {
 		t.Fatal("no log")
 	}
+	os.WriteFile(filepath.Join(d, "py.ro.log.1"), []byte("before\n"), 0o600)
+	if _, body := e.get("/sites/1/logs/download?f=app"); body != "before\nTraceback: boom\n" {
+		t.Fatalf("download %q", body)
+	}
 
 	form := func(kv ...string) map[string][]string {
 		v := url_("py_version", "3.14", "py_mode", "command", "py_workers", "3", "cmd", "python x.py", "py_static", "app/pub/", "py_media", "")

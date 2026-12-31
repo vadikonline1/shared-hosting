@@ -1,0 +1,74 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLogsPage(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	e.post("/sites", url.Values{"domain": {"edoc.md"}, "kind": {"php"}})
+	dir := filepath.Join(e.root, "edoc.md", "logs")
+	var b strings.Builder
+	for i := 1; i <= 100_000; i++ {
+		fmt.Fprintf(&b, "GET /page-%06d <b>\n", i)
+	}
+	os.WriteFile(filepath.Join(dir, "access.log"), []byte(b.String()), 0o644)
+
+	for q, first := range map[string]int{"": 99_901, "?n=300": 99_701, "?n=500": 99_501, "?n=100000": 99_901, "?n=x": 99_901} {
+		_, body := e.get("/sites/1/logs" + q)
+		if !strings.Contains(body, fmt.Sprintf("page-%06d &lt;b&gt;", first)) || strings.Contains(body, fmt.Sprintf("page-%06d ", first-1)) ||
+			!strings.Contains(body, "page-100000") || !strings.Contains(body, "/sites/1/logs/download?f=access.log") {
+			t.Errorf("%q: wrong lines", q)
+		}
+	}
+	if code, body := e.get("/sites/1/logs/download?f=access.log"); code != 200 || body != b.String() {
+		t.Fatalf("download: %d, %d bytes", code, len(body))
+	}
+	for _, f := range []string{"../../../panel.db", "../public_html/index.html", "x.log", "", "app"} {
+		if code, _ := e.get("/sites/1/logs/download?f=" + url.QueryEscape(f)); code != 404 {
+			t.Errorf("%q: %d", f, code)
+		}
+	}
+
+	// The first round only remembers the day; the next day makes an archive.
+	m, now := e.srv.Sites, time.Now()
+	m.RotateLogs(context.Background(), now)
+	if _, err := os.Stat(filepath.Join(dir, "access.log")); err != nil {
+		t.Fatal("rotated at once")
+	}
+	m.RotateLogs(context.Background(), now.AddDate(0, 0, 1))
+	arch := "access.log." + now.Format("2006_01_02")
+	_, body := e.get("/sites/1/logs")
+	if !strings.Contains(body, "f="+arch) || !strings.Contains(body, "page-100000") {
+		t.Fatal("no archive, or the page is empty after midnight")
+	}
+	os.WriteFile(filepath.Join(dir, "access.log"), []byte("new day\n"), 0o644)
+	m.RotateLogs(context.Background(), now.AddDate(0, 0, 2)) // newer archive: the first is compressed
+	if code, body := e.get("/sites/1/logs/download?f=" + arch + ".gz"); code != 200 || body != b.String() {
+		t.Fatalf("archive: %d, %d bytes", code, len(body))
+	}
+
+	// Settings reach the web server.
+	if _, body := e.post("/settings", url.Values{"section": {"logs"}, "logs_mb": {"7"}, "logs_days": {"14"}}); !strings.Contains(body, "din listă") {
+		t.Fatal("bad size accepted")
+	}
+	e.post("/settings", url.Values{"section": {"logs"}, "logs_mb": {"20"}, "logs_days": {"14"}})
+	if mb, days := m.LogPolicy(); mb != 20 || days != 14 {
+		t.Fatal(mb, days)
+	}
+	m.OLS.Logs = m.LogPolicy
+	if err := m.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.conff("vhosts/site_edoc_md.conf"); strings.Count(c, "rollingSize             20M") != 2 || !strings.Contains(c, "keepDays                14") {
+		t.Fatal(c)
+	}
+}
