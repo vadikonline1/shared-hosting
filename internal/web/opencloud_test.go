@@ -102,7 +102,8 @@ func TestOpenCloud(t *testing.T) {
 	if _, body = e.get("/sites/1"); strings.Contains(body, `/app/deploy"`) || !strings.Contains(body, `href="/sites/1/opencloud"`) {
 		t.Fatal("the site page offers another way to change the container")
 	}
-	if e.post("/sites/1/opencloud/install", cloudValues(nil)); len(e.apps.pulled) != 1 {
+	n := len(e.apps.pulled)
+	if e.post("/sites/1/opencloud/install", cloudValues(nil)); len(e.apps.pulled) != n {
 		t.Fatal("installed twice")
 	}
 
@@ -126,7 +127,7 @@ func TestOpenCloud(t *testing.T) {
 		t.Fatalf("password: %v", e.apps.typed)
 	}
 	e.post("/sites/1/opencloud/update", url.Values{"channel": {"stable"}, "version": {"9"}})
-	if e.cloudDone(); e.apps.specs["hpapp-cloud_ro"].Image != "opencloudeu/opencloud:9" {
+	if e.cloudDone(); e.apps.specs["hpapp-cloud_ro"].Image != "opencloudeu/opencloud@sha256:a1" {
 		t.Fatal("update")
 	}
 	if err := e.srv.Sites.PurgeCloud(context.Background(), e.site1()); err != nil || !strings.Contains(e.apps.once[len(e.apps.once)-1].Cmd[1], "purge-expired") {
@@ -170,5 +171,76 @@ func TestOpenCloudBackup(t *testing.T) {
 	}
 	if !e.apps.running["hpapp-cloud_ro"] || e.srv.Sites.Cloud(e.site1()).Paused {
 		t.Fatal("not started again")
+	}
+}
+
+func TestOpenCloudAutoUpdate(t *testing.T) {
+	const repo, name = "opencloudeu/opencloud-rolling@sha256:", "hpapp-cloud_ro"
+	e := newCloud(t)
+	ctx := context.Background()
+	m := e.srv.Sites
+	m.CloudReady = func(context.Context, string) (string, bool) {
+		im := e.apps.specs[name].Image
+		return "9." + strings.TrimPrefix(im, repo), im != e.apps.broken
+	}
+	var mails []string
+	m.Notify = func(subject, _ string) { mails = append(mails, subject) }
+	e.post("/sites/1/opencloud/install", cloudValues(url.Values{"auto_update": {"1"}}))
+	e.cloudDone()
+	auto := func() string {
+		t.Helper()
+		if err := m.AutoUpdateCloud(ctx, e.site1()); err != nil {
+			t.Fatal(err)
+		}
+		return e.cloudDone()
+	}
+	ran := len(e.apps.once)
+	if auto(); len(e.apps.once) != ran || m.Cloud(e.site1()).Checked.IsZero() {
+		t.Fatal("no new version, but something ran")
+	}
+
+	e.apps.newest = "b2"
+	if body := auto(); e.apps.specs[name].Image != repo+"b2" || !strings.Contains(body, "Versiunea 9.b2") || !slices.Contains(e.apps.dropped, repo+"a1") {
+		t.Fatalf("not updated: %s", e.apps.specs[name].Image)
+	}
+	if last := mails[len(mails)-1]; last != "OpenCloud actualizat: cloud.ro" {
+		t.Fatalf("mails = %q", mails)
+	}
+
+	// A version that does not start: back to the one before, tried once.
+	e.apps.newest, e.apps.broken = "c3", repo+"c3"
+	if body := auto(); e.apps.specs[name].Image != repo+"b2" || !strings.Contains(body, "Se actualizează singur") || !strings.Contains(body, "nu mai e încercată singură") || !e.apps.running[name] {
+		t.Fatalf("not taken back: %s", body)
+	}
+	if last := e.apps.once[len(e.apps.once)-1]; !strings.Contains(last.Cmd[1], "mv previous/$d $d") || last.Binds[0] != filepath.Join(e.root, "cloud.ro", "opencloud")+":/oc" {
+		t.Fatalf("the files were not put back: %+v", last)
+	}
+	ran = len(e.apps.once)
+	if auto(); len(e.apps.once) != ran {
+		t.Fatal("a refused version is tried again")
+	}
+	// Saving a setting does not bring it either.
+	e.post("/sites/1/opencloud/save", cloudValues(url.Values{"auto_update": {"1"}, "archive_gb": {"11"}}))
+	if e.cloudDone(); e.apps.specs[name].Image != repo+"b2" {
+		t.Fatal("saving changed the version")
+	}
+
+	// Without room for the copy nothing changes.
+	e.apps.newest = "d4"
+	e.apps.onOnce = func(s docker.Spec) (string, error) {
+		if strings.Contains(s.Cmd[1], "mkdir -m 770 previous") {
+			return "", errors.New("disc plin")
+		}
+		return "", nil
+	}
+	if body := auto(); e.apps.specs[name].Image != repo+"b2" || !strings.Contains(body, "nu s-a actualizat nimic") || !e.apps.running[name] || m.Cloud(e.site1()).Paused {
+		t.Fatal("the update did not stop safely")
+	}
+	e.apps.onOnce = nil
+
+	e.post("/sites/1/opencloud/save", cloudValues(nil)) // the box is off
+	e.cloudDone()
+	if auto(); e.apps.specs[name].Image != repo+"b2" {
+		t.Fatal("updated although it is turned off")
 	}
 }

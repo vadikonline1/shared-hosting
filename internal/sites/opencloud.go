@@ -40,9 +40,36 @@ type CloudState struct {
 	// Paused: stopped for a backup; started again also if the panel restarts.
 	Paused bool `json:"paused,omitempty"`
 	// Version that answered last.
-	Version string    `json:"version,omitempty"`
-	Purged  string    `json:"purged,omitempty"` // day of the last trash cleaning
-	Run     *CloudRun `json:"run,omitempty"`
+	Version string `json:"version,omitempty"`
+	Purged  string `json:"purged,omitempty"` // day of the last trash cleaning
+	// Image is the exact version (name@digest) installed from the tag ImageOf.
+	// A tag moves: without this, saving a setting could start another version
+	// without the steps of an update.
+	Image   string `json:"image,omitempty"`
+	ImageOf string `json:"image_of,omitempty"`
+	// Before is what an update that has not ended goes back to.
+	Before *CloudBefore `json:"before,omitempty"`
+	// Refused is a version that did not start; it is not tried again by itself.
+	Refused  string    `json:"refused,omitempty"`
+	Checked  time.Time `json:"checked"` // for a new version, by itself
+	CheckErr string    `json:"check_err,omitempty"`
+	Run      *CloudRun `json:"run,omitempty"`
+}
+
+// CloudBefore is the version before an update. Its files are in previous/.
+type CloudBefore struct {
+	Config  opencloud.Config `json:"config"`
+	Image   string           `json:"image"`
+	ImageOf string           `json:"image_of"`
+	Version string           `json:"version"`
+}
+
+// image is what the container is made from.
+func (st *CloudState) image(c opencloud.Config) string {
+	if st.Image != "" && st.ImageOf == c.Image() {
+		return st.Image
+	}
+	return c.Image()
 }
 
 // CloudRun is the last operation, for the page.
@@ -133,9 +160,9 @@ func (m *Manager) cloudSpec(site *store.Site, c opencloud.Config) docker.Spec {
 
 // cloudTool is a container for one command on the files of an OpenCloud.
 func (m *Manager) cloudTool(site *store.Site, c opencloud.Config, script string) docker.Spec {
-	root := m.appsRoot(site)
+	root, st := m.appsRoot(site), m.Cloud(site)
 	return docker.Spec{
-		Name: containerName(site) + "-op", Image: c.Image(), User: "0:0",
+		Name: containerName(site) + "-op", Image: st.image(c), User: "0:0",
 		Entrypoint: []string{"/bin/sh"}, Cmd: []string{"-c", script},
 		Env: []string{"OC_INSECURE=false"},
 		Binds: []string{filepath.Join(root, cloudDir, "config") + ":/etc/opencloud",
@@ -174,7 +201,7 @@ func (m *Manager) startCloud(ctx context.Context, site *store.Site, c opencloud.
 	_, err := m.Apps.Create(ctx, spec)
 	if errors.Is(err, docker.ErrNoImage) {
 		step("Se descarcă " + c.Image())
-		if err = m.Apps.Pull(ctx, c.Image()); err == nil {
+		if err = m.Apps.Pull(ctx, spec.Image); err == nil {
 			_, err = m.Apps.Create(ctx, spec)
 		}
 	}
@@ -265,6 +292,7 @@ type CloudOpts struct {
 	Config   opencloud.Config // install, save
 	Password string           // password
 	Backup   string           // restore: a restore-... directory
+	Auto     bool             // update: started by the panel
 }
 
 type cloudJob struct {
@@ -341,7 +369,7 @@ func (m *Manager) StartCloud(ctx context.Context, siteID int64, op string, o Clo
 		}
 	case "update":
 		c := j.old
-		c.Channel, c.Version = o.Config.Channel, o.Config.Version
+		c.Channel, c.Version = o.Config.Channel, strings.TrimSpace(o.Config.Version)
 		if err := c.Validate(); err != nil {
 			return err
 		}
@@ -368,6 +396,7 @@ func (m *Manager) StartCloud(ctx context.Context, siteID int64, op string, o Clo
 	if !mu.(*sync.Mutex).TryLock() {
 		return errors.New("un backup sau altă operație rulează deja pentru acest site")
 	}
+	before := m.Cloud(site)
 	run := &CloudRun{Op: op, Running: true, Step: "Pornire", Started: time.Now()}
 	cloudRuns.Store(siteID, true)
 	if err := m.changeCloud(site, func(c *CloudState) { c.Run = run }); err != nil {
@@ -405,6 +434,16 @@ func (m *Manager) StartCloud(ctx context.Context, siteID int64, op string, o Clo
 			m.Notify(run.Title()+" a eșuat: "+site.Domain, err.Error())
 			return
 		}
+		if op == "update" {
+			if now := m.Cloud(site); now.Version != before.Version || now.Image != before.Image {
+				how := ""
+				if o.Auto {
+					how = "Actualizare automată. "
+				}
+				m.Notify("OpenCloud actualizat: "+site.Domain, fmt.Sprintf("%sVersiunea %s a înlocuit %s.\nAdresa: https://%s\n", how, now.Version, before.Version, site.Domain))
+			}
+			return
+		}
 		m.Notify("OpenCloud e gata: "+site.Domain, "Adresa: https://"+site.Domain+"\nVersiunea: "+m.Cloud(site).Version+"\n")
 	}()
 	return nil
@@ -423,7 +462,11 @@ func (j *cloudJob) install(ctx context.Context, c opencloud.Config) error {
 		return err
 	}
 	j.step("Se descarcă " + c.Image())
-	if err := m.Apps.Pull(ctx, c.Image()); err != nil {
+	image, err := m.fetchCloud(ctx, c.Image())
+	if err != nil {
+		return err
+	}
+	if err := m.changeCloud(site, func(s *CloudState) { s.Image, s.ImageOf, s.Refused = image, c.Image(), "" }); err != nil {
 		return err
 	}
 	// What an attempt that failed left behind: OpenCloud takes the password
@@ -487,34 +530,208 @@ opencloud init --diff
 if [ -s opencloud.config.patch ]; then patch opencloud.yaml < opencloud.config.patch; fi
 rm -f opencloud.config.patch opencloud.yaml.tmp opencloud.yaml.orig opencloud.yaml.*.backup`
 
+// fetchCloud downloads what a tag points to now and returns its exact name.
+func (m *Manager) fetchCloud(ctx context.Context, tag string) (string, error) {
+	if err := m.Apps.Pull(ctx, tag); err != nil {
+		return "", err
+	}
+	return m.pinCloud(ctx, tag)
+}
+
+// pinCloud returns the exact name of a downloaded image, and keeps it under
+// that name when its tag moves on to a newer one.
+func (m *Manager) pinCloud(ctx context.Context, tag string) (string, error) {
+	image, err := m.Apps.ImageDigest(ctx, tag)
+	if err != nil || image == "" {
+		return "", err
+	}
+	return image, m.Apps.Pull(ctx, image)
+}
+
+// cloudTree is cloudTool on the directory that holds config/ and data/:
+// hard links work only inside one mount.
+func (m *Manager) cloudTree(site *store.Site, c opencloud.Config, script string) docker.Spec {
+	s := m.cloudTool(site, c, "set -e; cd /oc; "+script)
+	s.Binds = []string{filepath.Join(m.appsRoot(site), cloudDir) + ":/oc"}
+	return s
+}
+
+// cloudKeep copies the files of a stopped OpenCloud to previous/. The contents
+// of the users' files (blobs) are written once and never changed, so links are
+// enough and the copy takes little time and space.
+const cloudKeep = `set -o pipefail; umask 077; rm -rf previous; mkdir -m 770 previous
+tar --exclude='*/blobs' -cf - config data | tar -C previous -xpf -
+find data -type d -name blobs -prune | while read -r d; do cp -al "$d" "previous/$d"; done
+[ -s previous/config/opencloud.yaml ]
+[ "$(find config data | wc -l)" = "$(cd previous; find config data | wc -l)" ]`
+
+// cloudBack puts them back. It can be run again after an interruption.
+const cloudBack = `for d in config data; do
+if [ -e previous/$d ]; then rm -rf $d; mv previous/$d $d; chmod 770 $d; fi
+done
+rm -rf previous; [ -s config/opencloud.yaml ]`
+
+// update installs what the tag points to now. If it doesn't start, the version
+// before comes back with its files.
 func (j *cloudJob) update(ctx context.Context, c opencloud.Config) error {
-	m, name := j.m, containerName(j.site)
-	before := m.Cloud(j.site).Version
+	m, site, name := j.m, j.site, containerName(j.site)
+	st := m.Cloud(site)
+	old := CloudBefore{Config: j.old, Image: st.Image, ImageOf: st.ImageOf, Version: st.Version}
+	if old.Image == "" || old.ImageOf != j.old.Image() { // installed by a panel that did not keep it
+		if image, err := m.pinCloud(ctx, j.old.Image()); err == nil {
+			old.Image, old.ImageOf = image, j.old.Image()
+		}
+	}
 	j.step("Se descarcă " + c.Image())
-	if err := m.Apps.Pull(ctx, c.Image()); err != nil {
+	image, err := m.fetchCloud(ctx, c.Image())
+	if err != nil {
 		return err
+	}
+	if image != "" && image == old.Image {
+		j.warnings = append(j.warnings, "versiunea "+st.Version+" era deja cea mai nouă din canalul ales")
+		return m.changeCloud(site, func(s *CloudState) { s.Config, s.Image, s.ImageOf = c, image, c.Image() })
+	}
+	j.step("Se păstrează versiunea de acum")
+	if err := m.changeCloud(site, func(s *CloudState) { s.Paused = true }); err != nil {
+		return err
+	}
+	resume := func(err error) error {
+		if serr := m.Apps.Start(ctx, name); serr != nil {
+			return errors.Join(err, serr)
+		}
+		return errors.Join(err, m.changeCloud(site, func(s *CloudState) { s.Paused = false }))
+	}
+	if err := m.Apps.Stop(ctx, name); err != nil && !errors.Is(err, docker.ErrNoSuchContainer) {
+		return resume(err)
+	}
+	if out, err := m.Apps.RunOnce(ctx, m.cloudTree(site, j.old, cloudKeep)); err != nil {
+		_, _ = m.Apps.RunOnce(ctx, m.cloudTree(site, j.old, "rm -rf previous"))
+		return resume(fmt.Errorf("nu s-a actualizat nimic, copia de siguranță nu a reușit: %w %s", err, cut(out, 300)))
 	}
 	j.step("Se pregătește configurația")
-	if err := m.Apps.Stop(ctx, name); err != nil && !errors.Is(err, docker.ErrNoSuchContainer) {
-		return err
+	if err := m.changeCloud(site, func(s *CloudState) {
+		s.Before, s.Paused = &old, false
+		s.Config, s.Image, s.ImageOf = c, image, c.Image()
+	}); err != nil {
+		return resume(err)
 	}
-	// From here on the new version may change the data: no way back.
-	if err := j.keep(c); err != nil {
-		return err
-	}
-	tool := m.cloudTool(j.site, c, "set -e\n"+cloudUpgrade)
+	tool := m.cloudTool(site, c, "set -e\n"+cloudUpgrade)
 	tool.Env = []string{fmt.Sprintf("OC_INSECURE=%t", c.Insecure)}
 	if out, err := m.Apps.RunOnce(ctx, tool); err != nil {
 		j.warnings = append(j.warnings, "opencloud.yaml nu a putut fi completat pentru versiunea nouă: "+cut(out, 500))
 	}
-	if err := m.startCloud(ctx, j.site, c, j.step); err != nil {
+	if err = m.startCloud(ctx, site, c, j.step); err == nil {
+		j.step("Se verifică versiunea nouă")
+		err = m.cloudSteady(ctx, site)
+	}
+	if err != nil {
+		j.step("Se revine la versiunea dinainte")
+		if berr := m.cloudGoBack(site, image); berr != nil {
+			return fmt.Errorf("%w. Nici versiunea dinainte nu a repornit: %v", err, berr)
+		}
+		return fmt.Errorf("versiunea nouă nu merge, OpenCloud rulează cu cea dinainte (%s) și cu fișierele de atunci. %w", old.Version, err)
+	}
+	if err := m.changeCloud(site, func(s *CloudState) { s.Before, s.Refused = nil, "" }); err != nil {
 		return err
 	}
-	if v := m.Cloud(j.site).Version; v == before {
-		j.warnings = append(j.warnings, "versiunea "+v+" era deja cea mai nouă din canalul ales")
+	if _, err := m.Apps.RunOnce(ctx, m.cloudTree(site, c, "rm -rf previous")); err != nil {
+		j.warnings = append(j.warnings, "directorul opencloud/previous nu a putut fi șters")
+	}
+	if old.Image != "" && old.Image != image { // refused while another site uses it
+		if err := m.Apps.RemoveImage(ctx, old.Image); err != nil {
+			log.Printf("opencloud %s: %v", site.Domain, err)
+		}
 	}
 	return nil
 }
+
+// cloudSteady: some failures come a few seconds after the first answer.
+func (m *Manager) cloudSteady(ctx context.Context, site *store.Site) error {
+	ready, wait := m.CloudReady, time.Duration(0)
+	if ready == nil {
+		ready, wait = cloudReady, 15*time.Second
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(wait):
+	}
+	name := containerName(site)
+	st, err := m.Apps.Inspect(ctx, name)
+	if err != nil {
+		return err
+	}
+	if _, ok := ready(ctx, m.upstream(site)); !ok || st.Restarts > 0 || st.Status != "running" {
+		return errors.New("OpenCloud s-a oprit după pornire. " + m.cloudWhy(ctx, name))
+	}
+	return nil
+}
+
+// cloudGoBack undoes an update. refused, when set, is the version that failed.
+func (m *Manager) cloudGoBack(site *store.Site, refused string) error {
+	// Not the update's context: it may be the one that ended.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	b := m.Cloud(site).Before
+	if b == nil {
+		return errors.New("versiunea dinainte nu e păstrată")
+	}
+	if err := m.Apps.Remove(ctx, containerName(site)); err != nil {
+		return err
+	}
+	if out, err := m.Apps.RunOnce(ctx, m.cloudTree(site, m.Cloud(site).Config, cloudBack)); err != nil {
+		return fmt.Errorf("%w %s", err, cut(out, 300))
+	}
+	if err := m.changeCloud(site, func(s *CloudState) {
+		s.Config, s.Image, s.ImageOf, s.Version, s.Before = b.Config, b.Image, b.ImageOf, b.Version, nil
+		if refused != "" {
+			s.Refused = refused
+		}
+	}); err != nil {
+		return err
+	}
+	return m.startCloud(ctx, site, b.Config, func(string) {})
+}
+
+// AutoUpdateCloud looks for a new version and installs it.
+func (m *Manager) AutoUpdateCloud(ctx context.Context, site *store.Site) error {
+	st := m.Cloud(site)
+	if !CloudInstalled(site) || st.Config.ManualUpdate || site.Stopped() {
+		return nil
+	}
+	if run, err := m.Apps.Inspect(ctx, containerName(site)); err != nil || run.Status != "running" {
+		return err // stopped by somebody, or Docker is off
+	}
+	mu, _ := gitLocks.LoadOrStore(site.ID, &sync.Mutex{})
+	if !mu.(*sync.Mutex).TryLock() {
+		return nil // a backup: later
+	}
+	c := st.Config
+	image, err := st.Image, error(nil)
+	if image == "" || st.ImageOf != c.Image() {
+		if image, err = m.pinCloud(ctx, c.Image()); err == nil {
+			err = m.changeCloud(site, func(s *CloudState) { s.Image, s.ImageOf = image, c.Image() })
+		}
+	}
+	fresh := ""
+	if err == nil {
+		fresh, err = m.fetchCloud(ctx, c.Image())
+	}
+	serr := m.changeCloud(site, func(s *CloudState) {
+		s.Checked, s.CheckErr = time.Now(), ""
+		if err != nil {
+			s.CheckErr = err.Error()
+		}
+	})
+	mu.(*sync.Mutex).Unlock()
+	if err = errors.Join(err, serr); err != nil || fresh == "" || fresh == image || fresh == st.Refused {
+		return err
+	}
+	return m.StartCloud(ctx, site.ID, "update", CloudOpts{Config: c, Auto: true})
+}
+
+// cloudHour: new versions are installed at night, after the backups' usual time.
+func cloudHour(now time.Time) bool { return now.Hour() >= 4 && now.Hour() < 6 }
 
 // password sets the password of the "admin" user. The tool needs the user
 // database for itself, so OpenCloud is stopped for a moment.
@@ -754,6 +971,17 @@ func (m *Manager) CloudLoop(ctx context.Context) {
 		}
 	}
 	each(func(s *store.Site, st CloudState) {
+		if st.Before != nil { // the panel was stopped during an update
+			err := m.Services.Ensure(ctx, "apps", 90*time.Second)
+			if err == nil {
+				err = m.cloudGoBack(s, "")
+			}
+			if err != nil {
+				log.Printf("opencloud %s: %v", s.Domain, err)
+				m.backupNotify("OpenCloud nu a repornit după o actualizare întreruptă: "+s.Domain, err.Error())
+			}
+			return
+		}
 		if st.Paused {
 			m.resumeCloud(s)
 		}
@@ -773,6 +1001,11 @@ func (m *Manager) CloudLoop(ctx context.Context) {
 					return
 				}
 				_ = m.changeCloud(s, func(c *CloudState) { c.Purged = day })
+			}
+			if now := time.Now(); cloudHour(now) && (st.CheckErr != "" || st.Checked.Format(time.DateOnly) != now.Format(time.DateOnly)) {
+				if err := m.AutoUpdateCloud(ctx, s); err != nil {
+					log.Printf("opencloud %s: versiunea nouă: %v", s.Domain, err)
+				}
 			}
 		})
 	}

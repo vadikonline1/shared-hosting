@@ -16,7 +16,8 @@ Atenție: {{.}}.{{end}}</div></div>{{end}}
 
 {{if $on}}
 <section class="card">
-  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>OpenCloud</h2><p>{{if .Data.Cloud.Version}}Versiunea {{.Data.Cloud.Version}}, {{end}}canalul {{if eq $c.Channel "stable"}}stabil{{else}}rolling{{end}}. Fișierele stau {{if eq $c.Storage "s3"}}în S3, bucketul <code>{{$c.S3.Bucket}}</code>{{else}}pe acest server{{end}}.</p></div>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cloud"/></svg>OpenCloud</h2><p>{{if .Data.Cloud.Version}}Versiunea {{.Data.Cloud.Version}}, {{end}}canalul {{if eq $c.Channel "stable"}}stabil{{else}}rolling{{end}}. Fișierele stau {{if eq $c.Storage "s3"}}în S3, bucketul <code>{{$c.S3.Bucket}}</code>{{else}}pe acest server{{end}}.</p>
+    <p>{{if .Data.Cloud.Config.ManualUpdate}}Actualizarea automată e oprită.{{else}}Se actualizează singur, noaptea.{{if .Data.Cloud.CheckErr}} Ultima verificare, din {{time .Data.Cloud.Checked}}, a eșuat: {{.Data.Cloud.CheckErr}}{{else if not .Data.Cloud.Checked.IsZero}} Ultima verificare: {{time .Data.Cloud.Checked}}.{{end}}{{end}}{{if .Data.Cloud.Refused}} O versiune nouă nu a pornit aici și nu mai e încercată singură; următoarea va fi.{{end}}</p></div>
     <div>{{if .Data.StateErr}}<span class="badge err">{{.Data.StateErr}}</span>{{else if eq .Data.State.Status "running"}}<span class="badge on">rulează</span> <span class="mute small">din {{time .Data.State.StartedAt}}</span>{{else}}<span class="badge warn">oprit</span>{{end}}</div></div>
   <div class="stack">
   <div class="row">
@@ -47,7 +48,7 @@ Atenție: {{.}}.{{end}}</div></div>{{end}}
     <div class="dialog-head"><h2 id="oc-update-title">Actualizează OpenCloud</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
     <div class="dialog-body stack">
       <div class="form-grid">{{template "ocVersion" $c}}</div>
-      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#alert"/></svg><span>Fă întâi un <a href="/sites/{{$s.ID}}/backups">backup</a>: versiunea nouă poate schimba datele, iar întoarcerea la una mai veche se face doar din copie. OpenCloud e oprit cam un minut.</span></p>
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#alert"/></svg><span>OpenCloud e oprit cam un minut. Dacă versiunea aleasă nu pornește, revine singură cea de acum, cu fișierele ei. După ce a pornit, întoarcerea la una mai veche se face doar dintr-un <a href="/sites/{{$s.ID}}/backups">backup</a>.</span></p>
     </div>
     <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#download"/></svg>Actualizează</button></div>
   </form>
@@ -129,6 +130,7 @@ Atenție: {{.}}.{{end}}</div></div>{{end}}
       <label class="field">Coșul spațiilor (zile) <input name="trash_project" value="{{$c.TrashProject}}" inputmode="numeric"><span class="hint">0 = nu se golește singur</span></label>
       <label class="field">Descărcare ca arhivă (GB) <input name="archive_gb" value="{{$c.ArchiveGB}}" inputmode="numeric"><span class="hint">cel mai mare folder care se poate descărca odată</span></label>
     </div>
+    <label class="check"><input type="checkbox" name="auto_update" value="1" {{if not $c.ManualUpdate}}checked{{end}}> Actualizează singur la versiunile noi (noaptea, între 4 și 6; dacă versiunea nouă nu pornește, revine cea dinainte)</label>
     <label class="check"><input type="checkbox" name="backup_stop" value="1" {{if not $c.BackupLive}}checked{{end}}> Oprește OpenCloud cât se face backup-ul (recomandat: altfel copia poate fi inutilizabilă)</label>
     <label class="check"><input type="checkbox" name="basic_auth" value="1" {{if $c.BasicAuth}}checked{{end}}> Permite utilizator și parolă la WebDAV (doar pentru programe vechi)</label>
     <label class="check"><input type="checkbox" name="insecure" value="1" {{if $c.Insecure}}checked{{end}}> Acceptă certificate self-signed (doar pe un server de test, fără certificat valid)</label>
@@ -142,5 +144,5 @@ Atenție: {{.}}.{{end}}</div></div>{{end}}
 
 {{define "ocVersion"}}
     <label class="field">Canal <select name="channel"><option value="rolling" {{if ne .Channel "stable"}}selected{{end}}>Rolling, cu toate reparațiile</option><option value="stable" {{if eq .Channel "stable"}}selected{{end}}>Stabil</option></select><span class="hint">Din aprilie 2027 versiunile stabile noi cer abonament la OpenCloud; rolling rămâne gratuit.</span></label>
-    <label class="field">Versiune <input name="version" value="{{.Version}}" spellcheck="false" required><span class="hint"><code>latest</code> sau un număr, de ex. <code>9</code></span></label>
+    <label class="field">Versiune <input name="version" value="{{.Version}}" spellcheck="false" required><span class="hint"><code>latest</code> sau un număr, de ex. <code>9</code>. O versiune completă, ca <code>9.3.0</code>, rămâne neschimbată.</span></label>
 {{end}}

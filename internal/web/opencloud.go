@@ -106,6 +106,7 @@ func cloudForm(r *http.Request, c opencloud.Config) (opencloud.Config, error) {
 	num(&c.MemoryGB, "memory_gb", "Memoria")
 	c.Language, c.Extra = r.FormValue("language"), strings.TrimSpace(r.FormValue("extra"))
 	c.BasicAuth, c.Insecure, c.BackupLive = on("basic_auth"), on("insecure"), !on("backup_stop")
+	c.ManualUpdate = !on("auto_update")
 	if bad != "" {
 		return c, fmt.Errorf("%s", bad)
 	}
