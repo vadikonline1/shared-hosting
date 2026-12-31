@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/pagecache"
+	"github.com/vadikonline1/shared-hosting/internal/waf"
 )
 
 // Site is everything the templates need to know about one site.
@@ -77,6 +78,10 @@ type Site struct {
 
 	// BotRules are rewrite rules that refuse robots (package bots).
 	BotRules string
+
+	// WAFRules is the site's rules file for the web filter (package waf);
+	// "" = off. Domains of a site share it: WAFKey is the site's slug.
+	WAFRules, WAFKey string
 
 	// Cache is the page cache of a PHP site.
 	Cache Cache
@@ -149,6 +154,9 @@ type Renderer struct {
 	// Logs returns when the sites' logs are rotated, in MB, and how many days
 	// the old ones stay (nil = 10 MB, 30 days). Package sitelogs does the rest.
 	Logs func() (mb, days int)
+	// WAFModule is the web server's ModSecurity module, WAFLog the file it
+	// writes what it finds to. Without the module there is no web filter.
+	WAFModule, WAFLog string
 	// Shield returns the current rules of the attack protection (nil = none).
 	Shield func() ShieldRules
 }
@@ -193,6 +201,33 @@ func (r *Renderer) LogDays() int {
 	}
 	_, days := r.Logs()
 	return days
+}
+
+// WAFOn reports whether the web filter can work.
+func (r *Renderer) WAFOn() bool {
+	return r.WAFModule != "" && r.WAFLog != "" && fileExists(r.WAFModule) &&
+		fileExists(filepath.Join(filepath.Dir(r.WAFModule), waf.BodyModule))
+}
+
+// WAFDir holds the web filter's rules.
+func (r *Renderer) WAFDir() string { return filepath.Join(r.ConfDir, "waf") }
+
+// writeWAF writes the web filter's rules. The log must exist before the web
+// server opens it as root, so that it stays the panel's.
+func (r *Renderer) writeWAF(sites []Site) error {
+	f, err := os.OpenFile(r.WAFLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	f.Close()
+	files := waf.Files(r.WAFDir(), r.WAFLog)
+	for _, s := range sites {
+		if s.WAFRules != "" {
+			files[waf.SiteFile(s.WAFKey)] = []byte(s.WAFRules)
+		}
+	}
+	_, err = waf.Sync(r.WAFDir(), files, writeAtomic)
+	return err
 }
 
 // WebmailOn reports whether the webmail is installed.
@@ -451,6 +486,11 @@ func (r *Renderer) RenderAll(sites []Site) error {
 	if err := Validate(buf.String(), vhosts, filepath.Join(r.ConfDir, "vhosts")); err != nil {
 		return fmt.Errorf("configurația OLS generată nu e validă, nu a fost scrisă: %w", err)
 	}
+	if r.WAFOn() {
+		if err := r.writeWAF(sites); err != nil {
+			return err
+		}
+	}
 	for name, b := range want {
 		if err := writeAtomic(filepath.Join(vdir, name), b); err != nil {
 			return err
@@ -512,7 +552,7 @@ func writeAtomicMode(path string, data []byte, mode os.FileMode, rename bool) er
 	return os.Rename(tmp.Name(), path)
 }
 
-var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe}
+var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe, "wafFile": waf.SiteFile}
 
 // pathRe is a pattern for a file's URL path, relative to the served directory.
 func pathRe(rel string) string { return pagecache.PathPattern("/" + rel) }
@@ -530,6 +570,17 @@ useIpInProxyHeader        2
 accessControl {
   allow                   {{.Shield.Allow}}
   deny                    {{join .Shield.Deny ", "}}
+}
+{{end}}{{if .R.WAFOn}}
+# The web filter: loaded once for all sites, switched on by each of them.
+module mod_security {
+  ls_enabled              1
+  modsecurity             off
+  modsecurity_rules_file  {{.R.WAFDir}}/main.conf
+}
+# Without it PHP would start before the filter has read the whole request.
+module hpanel_body {
+  ls_enabled              0
 }
 {{end}}{{if .R.WebmailOn}}
 # persistConn 0: every OLS worker keeps its own idle connections, and with few
@@ -850,7 +901,16 @@ context {{.CachePurge}} {
   handler                 hpanel_cache
   addDefaultCharset       off
 }
-{{end}}{{end}}` + acmeContext + `
+{{end}}{{end}}{{if and .S.WAFRules .R.WAFOn}}
+module mod_security {
+  ls_enabled              1
+  modsecurity             on
+  modsecurity_rules_file  {{.R.WAFDir}}/{{wafFile .S.WAFKey}}
+}
+module hpanel_body {
+  ls_enabled              1
+}
+{{end}}` + acmeContext + `
 rewrite {
   enable                  1
   autoLoadHtaccess        1

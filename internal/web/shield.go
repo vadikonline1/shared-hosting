@@ -103,14 +103,16 @@ func (s *Server) shieldPage(w http.ResponseWriter, r *http.Request) {
 	for _, n := range state.Dropped {
 		dropped += n
 	}
-	s.render(w, r, "shield", "Protecție", map[string]any{
+	data := map[string]any{
 		"Set": set, "Bans": views, "More": more, "Total": len(bans), "Permanent": permanent, "Day": day,
 		"Rules": rules, "Lists": lists, "Custom": strings.Join(set.Custom, "\n"), "CustomLists": custom,
 		"CF": st["cloudflare"], "Allows": allows, "FWAllow": fwAllow, "Events": events, "Search": search,
 		"Top": shield.Top(recent, 5), "State": state, "Dropped": dropped,
 		"Alive": now.Sub(state.At) < 3*time.Minute, "MyIP": clientIP(r),
 		"Steps": stepNames(set), "BotKinds": botKinds(s.Sites.BotDefault()), "BotSums": s.botSums(""),
-	}, "", "")
+	}
+	s.wafData(nil, data)
+	s.render(w, r, "shield", "Protecție", data, "", "")
 }
 
 func stepNames(set shield.Settings) []string {
@@ -178,6 +180,11 @@ func (s *Server) shieldOp(w http.ResponseWriter, r *http.Request) {
 		to = "/shield#bots"
 		err = s.Sites.SetBotDefault(formBots(r))
 		msg = "Alegerea a fost salvată pentru toate site-urile care nu au una proprie"
+	case "waf":
+		to = "/shield#waf"
+		mode := r.FormValue("mode")
+		err = s.Sites.SetWAFDefault(mode)
+		msg = "Filtrul web " + wafModeName(mode) + " pe toate site-urile care nu au o alegere proprie"
 	case "rules-reset":
 		to = "/shield#rules"
 		set, def := e.Settings(), shield.Defaults()

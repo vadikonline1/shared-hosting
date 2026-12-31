@@ -25,6 +25,7 @@
   <a href="#bans"><svg class="i i-sm"><use href="/static/icons.svg#ban"/></svg>Blocate <span class="count">{{.Total}}</span></a>
   <a href="#allow"><svg class="i i-sm"><use href="/static/icons.svg#check-circle"/></svg>Lista albă</a>
   <a href="#rules"><svg class="i i-sm"><use href="/static/icons.svg#settings"/></svg>Reguli</a>
+  {{if .WAFOn}}<a href="#waf"><svg class="i i-sm"><use href="/static/icons.svg#shield-check"/></svg>Filtru web</a>{{end}}
   <a href="#bots"><svg class="i i-sm"><use href="/static/icons.svg#cpu"/></svg>Boți și AI</a>
   <a href="#lists"><svg class="i i-sm"><use href="/static/icons.svg#layers"/></svg>Liste publice</a>
   <a href="#log"><svg class="i i-sm"><use href="/static/icons.svg#history"/></svg>Jurnal</a>
@@ -99,6 +100,20 @@
     <div class="form-actions"><button>Salvează regulile</button></div>
   </form>
 </section>
+
+{{if .WAFOn}}<div id="waf" data-tab class="stack-lg">
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Filtru web</h2>
+    <p>Citește fiecare cerere înainte să ajungă la site (adresa, formularele, datele JSON, cookie-urile) și o refuză dacă e un atac. Folosește regulile OWASP CRS {{.WAFVersion}}. Fiecare site poate alege altfel, în pagina lui → Filtru web.</p></div></div>
+  <form method="post" action="/shield/waf" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    {{template "wafModes" .WAFMode}}
+    <div class="form-actions"><button>Salvează</button></div>
+  </form>
+  <details class="fold"><summary>Ce atacuri oprește</summary><ul class="small">{{range .WAFKinds}}<li><b>{{.Name}}</b>: {{.Desc}}</li>{{end}}</ul></details>
+</section>
+{{template "wafSeen" $}}
+</div>{{end}}
 
 <div id="bots" data-tab class="stack-lg">
 <section class="card">

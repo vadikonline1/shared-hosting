@@ -27,7 +27,7 @@ var (
 // Block kinds the panel generates; anything else means an interpolated value
 // broke out of its directive. Blocks are never nested.
 var (
-	mainBlocks  = map[string]bool{"virtualhost": true, "listener": true, "extprocessor": true, "accessControl": true}
+	mainBlocks  = map[string]bool{"virtualhost": true, "listener": true, "extprocessor": true, "accessControl": true, "module": true}
 	vhostBlocks = map[string]bool{"extprocessor": true, "context": true, "websocket": true, "index": true,
 		"scripthandler": true, "phpIniOverride": true, "rewrite": true, "errorpage": true, "vhssl": true, "errorlog": true, "accesslog": true, "module": true}
 )
@@ -226,6 +226,10 @@ func Validate(mainConf string, vhosts map[string]string, vhostDir string) error 
 					// OLS creates it as root.
 					if !cacheStoreRe.MatchString(v) {
 						return fmt.Errorf("%s: storagePath nepermis %q", name, v)
+					}
+				case kind == "module" && k == "modsecurity_rules_file":
+					if d := filepath.Join(filepath.Dir(vhostDir), "waf"); filepath.Dir(v) != d {
+						return fmt.Errorf("%s: modsecurity_rules_file în afara %s", name, d)
 					}
 				case kind == "vhssl" && (k == "certFile" || k == "keyFile"):
 					if _, err := os.Stat(v); err != nil {

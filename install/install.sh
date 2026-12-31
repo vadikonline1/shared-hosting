@@ -465,6 +465,15 @@ log "OpenLiteSpeed (fără PHP-ul vechi din dependențele lui)"
 PHP_PKG="$PHP_PKG" PHP_EXTRA="$PHP_EXTRA" FAMILY="$FAMILY" LSWS="$LSWS" bash "$REPO_DIR/install/php/ols-php.sh" prepare \
   || warn "OpenLiteSpeed va instala și versiunea de PHP din dependențele lui"
 [[ -x "$LSWS/bin/lswsctrl" ]] || pkg_install openlitespeed
+# The web filter (ModSecurity). Its version must be that of the web server:
+# a newer one would upgrade OpenLiteSpeed too, past the update that keeps a
+# way back. The panel works without it.
+if [[ $FAMILY == debian ]]; then
+  WAF_PKG="ols-modsecurity=$(dpkg-query -W -f '${Version}' openlitespeed 2>/dev/null || true)"
+else
+  WAF_PKG="ols-modsecurity-$(rpm -q --qf '%{VERSION}-%{RELEASE}' openlitespeed 2>/dev/null || true)"
+fi
+[[ -f "$LSWS/modules/mod_security.so" ]] || pkg_install "$WAF_PKG" || warn "filtrul web (ModSecurity) nu s-a instalat; se reîncearcă la următoarea actualizare"
 
 # ------------------------------------------------------------------- users
 log "Utilizatori fără privilegii"

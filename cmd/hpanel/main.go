@@ -93,6 +93,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/term"
 	"github.com/vadikonline1/shared-hosting/internal/uninstall"
 	"github.com/vadikonline1/shared-hosting/internal/vulnscan"
+	"github.com/vadikonline1/shared-hosting/internal/waf"
 	"github.com/vadikonline1/shared-hosting/internal/web"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -295,6 +296,10 @@ func olsPrepare(path, user, include string) {
 		log.Fatal("folosire: hpanel ols-prepare <httpd_config.conf> <utilizator site-uri> <cale include>")
 	}
 	must(prepareOLS(path, user, include))
+	// Without it the web filter stays off; the rest works.
+	if err := waf.InstallBody(filepath.Join(filepath.Dir(filepath.Dir(path)), "modules")); err != nil {
+		log.Printf("filtrul web: %v", err)
+	}
 }
 
 func prepareOLS(path, user, include string) error {
@@ -347,7 +352,17 @@ func renderer(cfg *config.Config) *ols.Renderer {
 		PMARoot: cfg.PHPMyAdmin.Root, PMAData: cfg.PHPMyAdmin.Data, PMAUser: cfg.PHPMyAdmin.User, PMAListen: cfg.PHPMyAdmin.Listen,
 		SuspendedDir: suspendedDir(cfg),
 		ShieldLog:    cfg.Shield.WebLog,
+		WAFModule:    wafModule(cfg.PHP.Binary), WAFLog: filepath.Join(cfg.DataDir, "waf.log"),
 	}
+}
+
+// wafModule is OpenLiteSpeed's ModSecurity module, from its own package.
+func wafModule(php string) string {
+	d := lswsDir(php)
+	if d == "" {
+		return ""
+	}
+	return filepath.Join(d, "modules", "mod_security.so")
 }
 
 func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manager, func()) {
@@ -679,6 +694,11 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		}
 		go sh.Run(ctx)
 	}
+	go m.WAFLoop(ctx, func(h waf.Hit) {
+		if sh != nil {
+			sh.WAFHit(h)
+		}
+	})
 	gd := &guard.Guard{
 		Store: m.Store,
 		Exempt: func(ip netip.Addr) bool {

@@ -23,8 +23,8 @@ import (
 // the server is under a flood the kernel already limits).
 const maxBehind = 32 << 20
 
-// tail follows a log file from its current end, across rotations.
-func tail(ctx context.Context, path string, line func(string)) {
+// Tail follows a log file from its current end, across rotations.
+func Tail(ctx context.Context, path string, line func(string)) {
 	var f *os.File
 	var off int64
 	var rest string

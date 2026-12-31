@@ -41,6 +41,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/validate"
 	"github.com/vadikonline1/shared-hosting/internal/vulnscan"
+	"github.com/vadikonline1/shared-hosting/internal/waf"
 	"os/user"
 )
 
@@ -208,6 +209,7 @@ func (m *Manager) toOLS(s store.Site) ols.Site {
 			o.SSL, o.CertDomain = true, by
 		}
 	}
+	o.WAFKey, o.WAFRules = s.Slug, waf.SiteRules(s.Slug, m.WAFMode(&s), waf.ParseSkips(s.WAFSkip))
 	if s.Kind == "php" {
 		o.PHPBinary = m.phpBinary(s.PHPVersion)
 		if disableOK(s.DisableFunctions) {

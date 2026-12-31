@@ -234,9 +234,10 @@ remove_all() {
   log "Programele instalate de panel"
   if had_pkg openlitespeed; then
     [[ -f $LSWS/conf/httpd_config.conf.hpanel-orig ]] && mv -f "$LSWS/conf/httpd_config.conf.hpanel-orig" "$LSWS/conf/httpd_config.conf"
-    remove_pkgs "pachetul ajutător PHP" hpanel-ols-php
+    remove_pkgs "filtrul web și pachetul ajutător PHP" ols-modsecurity hpanel-ols-php
+    rm -f "$LSWS/modules/hpanel_body.so"
     systemctl enable --now lsws 2>/dev/null
-  elif remove_pkgs "OpenLiteSpeed și PHP" openlitespeed 'lsphp*' hpanel-ols-php; then
+  elif remove_pkgs "OpenLiteSpeed și PHP" openlitespeed ols-modsecurity 'lsphp*' hpanel-ols-php; then
     pkill -KILL -x litespeed 2>/dev/null
     if [[ $FAMILY == debian ]]; then dpkg-divert --quiet --local --no-rename --remove "$LSWS/admin/fcgi-bin/admin_php"; fi
     wipe "$LSWS" /tmp/lshttpd /etc/apt/sources.list.d/lst_debian_repo.list /etc/apt/trusted.gpg.d/lst_debian_repo.gpg /etc/apt/trusted.gpg.d/lst_repo.gpg \
