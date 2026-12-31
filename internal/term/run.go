@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strconv"
+	"syscall"
+	"time"
 )
 
 // Socket is where hpanel-term listens.
@@ -33,7 +36,7 @@ func Run(ctx context.Context, socket string, req Request, out io.Writer) error {
 	}
 	req.Script = "(\n" + req.Script + "\n) </dev/null; printf '\\n%s%d\\n' '" + mark + "' $?"
 	req.Cols, req.Rows = 200, 50
-	s, err := Dial(socket, req)
+	s, err := dialWait(ctx, socket, req)
 	if err != nil {
 		return err
 	}
@@ -55,6 +58,28 @@ func Run(ctx context.Context, socket string, req Request, out io.Writer) error {
 		return &ExitError{f.code}
 	}
 	return nil
+}
+
+// restartWait is how long Run waits for the service: an update of the panel
+// restarts it, which takes a few seconds.
+var restartWait = 30 * time.Second
+
+// dialWait is Dial that waits while nobody listens on the socket.
+func dialWait(ctx context.Context, socket string, req Request) (*Session, error) {
+	end := time.Now().Add(restartWait)
+	for {
+		s, err := Dial(socket, req)
+		// No permission: the socket is new and not given to the panel yet.
+		down := errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, fs.ErrPermission)
+		if !down || time.Now().After(end) {
+			return s, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
 }
 
 // runOutput passes whole lines on, without the terminal's carriage returns,
