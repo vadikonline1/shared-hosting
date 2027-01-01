@@ -19,6 +19,9 @@ func TestWelcomePage(t *testing.T) {
 	if strings.Contains(p, "public_html") {
 		t.Error("visitors must not see where the files are kept")
 	}
+	if strings.Contains(p, "<script") {
+		t.Error("the animation must be HTML and CSS only")
+	}
 	if strings.Contains(p, "://") {
 		t.Error("the page must not load anything from other sites")
 	}
