@@ -230,6 +230,12 @@ func (s *Store) SiteOwners(siteID int64) ([]User, error) {
 	return slices.DeleteFunc(all, func(u User) bool { return u.IsAdmin() || !s.CanAccess(u.ID, siteID) }), nil
 }
 
+// ShareSite gives the clients of one site another one too.
+func (s *Store) ShareSite(from, to int64) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO user_sites(user_id, site_id) SELECT user_id, ? FROM user_sites WHERE site_id=?`, to, from)
+	return err
+}
+
 func (s *Store) CanAccess(userID, siteID int64) bool {
 	var n int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM user_sites WHERE user_id=? AND site_id=?`, userID, siteID).Scan(&n)

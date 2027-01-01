@@ -146,9 +146,10 @@ func pythonOpts(r *http.Request) sites.PythonOpts {
 	}
 }
 
-func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
+// createOpts reads the form of a new site or application.
+func createOpts(r *http.Request) sites.CreateOpts {
 	port, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("container_port")))
-	opts := sites.CreateOpts{
+	return sites.CreateOpts{
 		Domain: r.FormValue("domain"), Kind: r.FormValue("kind"), PanelAlias: r.FormValue("panel_alias") == "1",
 		Upstream: r.FormValue("upstream"), NodeVersion: r.FormValue("node_version"), Image: r.FormValue("image"),
 		Cmd: r.FormValue("cmd"), ContainerPort: port, Env: r.FormValue("env"), MountPath: r.FormValue("mount_path"),
@@ -159,20 +160,29 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 		CMS:    cmsField(r), CMSAdmin: cms.Admin{Title: r.FormValue("wp_title"), User: r.FormValue("wp_user"),
 			Password: r.FormValue("wp_password"), Email: r.FormValue("wp_email")},
 	}
+}
+
+// appPage is where a new application shows its installation or is set up.
+func appPage(site *store.Site, kind string) string {
+	to := fmt.Sprintf("/sites/%d", site.ID)
+	if kind == "laravel" {
+		to += "/laravel"
+	}
+	if sites.IsCloud(site) {
+		to += "/opencloud"
+	}
+	return to
+}
+
+func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
+	opts := createOpts(r)
 	// The first start of an app downloads its image.
 	s.long(w, r, "/sites", "Site nou "+strings.TrimSpace(opts.Domain), 0, func(ctx context.Context) longDone {
 		site, err := s.Sites.Create(ctx, opts)
 		if err != nil && site == nil {
 			return longDone{"/", "", err}
 		}
-		to := fmt.Sprintf("/sites/%d", site.ID)
-		if opts.Kind == "laravel" { // shows the installation
-			to += "/laravel"
-		}
-		if sites.IsCloud(site) { // is configured and installed there
-			to += "/opencloud"
-		}
-		return longDone{to, "Site creat: " + site.Domain, err}
+		return longDone{appPage(site, opts.Kind), "Site creat: " + site.Domain, err}
 	})
 }
 

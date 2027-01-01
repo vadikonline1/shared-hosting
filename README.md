@@ -27,7 +27,7 @@ Viteză: tab-ul Viteză al unui site PHP pornește cache-ul de pagini. Paginile 
 
 Laravel: la „Site nou” alegi Laravel și primești un proiect gata instalat. Un proiect urcat de tine sau adus din Git e găsit singur; îl configurezi din pagina Laravel a site-ului.
 
-OpenCloud (fișiere și partajare, ca Google Drive): la „Site nou” alegi OpenCloud, completezi setările sau lipești un `opencloud.env` și apeși Instalează. Până atunci nu se descarcă și nu rulează nimic.
+OpenCloud (fișiere și partajare, ca Google Drive): la „Site nou” sau în Dezvoltare → Instalare, pe un subdomeniu, alegi OpenCloud, completezi setările sau lipești un `opencloud.env` și apeși Instalează. Până atunci nu se descarcă și nu rulează nimic.
 
 PHP: se instalează doar ultima versiune, iar patch-urile ei vin automat în fiecare noapte. Trecerea la o versiune nouă se face manual, cu `sudo ./install/install.sh --php-upgrade`. Se face singură doar dacă versiunea instalată dispare din repo și nu mai primește patch-uri.
 

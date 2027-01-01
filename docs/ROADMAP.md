@@ -67,6 +67,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Health check pentru fiecare domeniu: local, DNS și prin Cloudflare, cu locul unde se rupe traseul, ruta spre Cloudflare și notificări la cădere și revenire
 - [x] Expirarea certificatelor SSL: ale panelului, cele primite de vizitatori și cele găsite în fișierele site-urilor (/home), cu notificări la 30, 15, 3, 2 și 1 zile
 - [x] Folder propriu pentru fiecare domeniu (`public_html/<domeniu>`), subdomenii și domenii suplimentare în același site, cu DNS și SSL proprii
+- [x] Pagina Instalare a site-ului: alegi domeniul sau subdomeniul și ce instalezi pe el (PHP, WordPress, Laravel, OpenCloud, Docker, Node.js, Python, Rust, proxy)
 - [x] Un certificat pentru domeniu și toate subdomeniile lui: wildcard cu DNS în Cloudflare, altfel subdomeniul e adăugat și certificatul se emite din nou
 - [x] La adăugarea unui domeniu din Cloudflare, certificatul wildcard și răspunsul pe orice subdomeniu pornesc singure
 - [x] `private_html/` per site pentru fișiere secrete, nevăzut de serverul web; `.env`, cheile și copiile de baze de date ajunse în `public_html/` se mută automat acolo

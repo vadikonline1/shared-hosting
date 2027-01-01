@@ -919,6 +919,16 @@ func (s *Store) UpdateApp(st *Site) error {
 	return err
 }
 
+// SetSiteKind turns a site into another kind, with the fields of its
+// application; the rest of the site stays.
+func (s *Store) SetSiteKind(st *Site) error {
+	_, err := s.db.Exec(`UPDATE sites SET kind=?, php_version=?, upstream=?, image=?, cmd=?, container_port=?, host_port=?, env=?,
+		mount_path=?, app_source=?, web_service=?, build_kind='' WHERE id=?`,
+		st.Kind, st.PHPVersion, st.Upstream, st.Image, st.Cmd, st.ContainerPort, st.HostPort, st.Env,
+		st.MountPath, st.AppSource, st.WebService, st.ID)
+	return err
+}
+
 // SetSiteZone records the Cloudflare zone of a site and its proxy choice.
 func (s *Store) SetSiteZone(id int64, zone string, proxied bool) error {
 	_, err := s.db.Exec(`UPDATE sites SET cf_zone=?, cf_proxied=? WHERE id=?`, zone, proxied, id)

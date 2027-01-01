@@ -141,6 +141,24 @@ func (m *Manager) LocalZone(site *store.Site) (dnszone.Zone, error) {
 	}
 	z := dnszone.Zone{Origin: site.Domain, NS: m.Nameservers()}
 	z.Records = m.autoRecords(site)
+	// A subdomain with a site of its own is part of this zone as well.
+	own := map[string]bool{}
+	for _, r := range recs {
+		own[r.Name] = own[r.Name] || isAddr(r.Type)
+	}
+	for _, r := range z.Records {
+		own[r.Name] = own[r.Name] || isAddr(r.Type)
+	}
+	if ip := net.ParseIP(m.PublicIP()); ip != nil {
+		for _, sub := range m.SubSites(site) {
+			for _, n := range m.dnsNames(&sub) {
+				if r := (dnszone.Record{Name: n, Type: addrType(ip), Content: ip.String()}); !own[n] && r.Check(site.Domain) == nil {
+					own[n] = true
+					z.Records = append(z.Records, r)
+				}
+			}
+		}
+	}
 	for _, r := range userRecords(recs) {
 		// Those of the site's other domains, or that only Cloudflare can
 		// serve (CNAME on the domain itself), are not for this zone.
