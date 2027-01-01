@@ -41,8 +41,20 @@ func dockerEnv(t *testing.T) (e *env, pub string, vhost func(string) string, log
 func TestDomainDockerModes(t *testing.T) {
 	e, pub, vhost, _ := dockerEnv(t)
 	key := "hpapp-shop-ro-h0"
-	if _, body := e.get("/sites/1"); strings.Contains(body, "Am găsit un proiect Docker") || !strings.Contains(body, `id="docker"`) {
-		t.Fatal("docker section")
+	if _, body := e.get("/sites/1"); strings.Contains(body, "Am găsit un proiect Docker") || strings.Contains(body, "#docker") || strings.Contains(body, `id="docker"`) {
+		t.Fatal("Docker offered without a Docker file")
+	}
+	// Also one folder deeper, filled in by itself.
+	put(t, filepath.Join(pub, "backend", "docker-compose.yml"), "services: {web: {image: nginx}}\n")
+	if _, body := e.get("/sites/1"); !strings.Contains(body, "<code>backend/docker-compose.yml</code>") || !strings.Contains(body, `name="dir" value="backend"`) {
+		t.Fatal("backend not found")
+	}
+	if _, body := e.get("/sites/1/logs"); !strings.Contains(body, "/sites/1#docker") {
+		t.Fatal("no menu item on the other pages")
+	}
+	os.RemoveAll(filepath.Join(pub, "backend"))
+	if _, body := e.get("/sites/1/logs"); strings.Contains(body, "#docker") {
+		t.Fatal("menu item without a Docker file")
 	}
 	put(t, filepath.Join(pub, "Dockerfile"), "FROM nginx:alpine\nEXPOSE 8081\n")
 	put(t, filepath.Join(pub, ".env"), "SECRET=1")

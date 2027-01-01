@@ -8,7 +8,7 @@
 {{with .Data.Quarantine}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#shield"/></svg><div><b>Site în carantină</b> din {{time .CreatedAt}}: {{.Reason}}. Site-ul e oprit și e-mailurile lui sunt reținute până la verificarea administratorului.{{if $.Admin}} <a href="/quarantine">Revizuiește și eliberează</a>.{{end}}</div></div>{{end}}
 
 <section id="overview" data-tab>
-  {{with .Data.DockerFound}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#box"/></svg><div>Am găsit un proiect Docker: {{range $i, $v := .}}{{if $i}}, {{end}}<code>{{$v.Found}}</code> în {{$v.Host}}{{end}}. Acum e servit ca website simplu. <a href="#docker">Alege cum rulează: Docker, website sau ambele</a>.</div></div>{{end}}
+  {{with .Data.DockerFound}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#box"/></svg><div>Am găsit un proiect Docker: {{range $i, $v := .}}{{if $i}}, {{end}}<code>{{$v.File}}</code> în {{$v.Host}}{{end}}. Acum e servit ca website simplu. <a href="#docker">Alege cum rulează: Docker, website sau ambele</a>.</div></div>{{end}}
   {{with .Data.LaravelFound}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#layers"/></svg><div>Am găsit un proiect Laravel în {{range $i, $h := .}}{{if $i}}, {{end}}{{$h}}{{end}}, dar nu e configurat: vizitatorii pot ajunge la toate fișierele lui, nu doar la <code>public/</code>. <a href="/sites/{{$s.ID}}/laravel">Configurează-l</a>.</div></div>{{end}}
   {{if eq $s.CMS "wordpress"}}{{if eq $s.CMSStatus "ok"}}<div class="alert ok"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>WordPress e instalat. Administrare: <a href="https://{{$s.Domain}}/wp-admin/" target="_blank" rel="noopener noreferrer">{{$s.Domain}}/wp-admin/</a>. Actualizările minore se fac automat; editorul de cod din WordPress e dezactivat pentru siguranță.</div></div>
   {{else if eq $s.CMSStatus "installing"}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>WordPress se instalează (descărcare, bază de date, configurare). Reîncarcă pagina în câteva momente.</div></div>
@@ -553,11 +553,11 @@
 </section>
 
 {{if .Data.Docker}}<section id="docker" data-tab class="stack-lg">
-  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Fiecare domeniu își alege cum rulează proiectul din folderul lui. Pentru Docker, proiectul are nevoie de un <code>Dockerfile</code> sau de un fișier compose (<code>compose.yaml</code>, <code>docker-compose.yml</code>). Deploy-ul din <a href="#git">Git</a> construiește singur versiunea nouă.</span></p>
+  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Aici apar domeniile în al căror folder există un fișier compose (<code>compose.yaml</code>, <code>docker-compose.yml</code>) sau un <code>Dockerfile</code>. Celelalte sunt direct website. Deploy-ul din <a href="#git">Git</a> construiește singur versiunea nouă.</span></p>
   {{range .Data.Docker}}{{$v := .}}
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#{{if .Mode}}box{{else}}globe{{end}}"/></svg>{{.Host}}</h2>
-      <p><a href="/sites/{{$s.ID}}/files?p={{.DocRoot}}"><code class="wrap">{{.DocRoot}}</code></a>{{if .Found}} · am găsit <code>{{.Found}}</code>{{else}} · fără fișiere Docker{{end}}</p></div>
+      <p><a href="/sites/{{$s.ID}}/files?p={{.DocRoot}}"><code class="wrap">{{.DocRoot}}</code></a>{{if .Found}} · am găsit <code>{{.File}}</code>{{else}} · fișierele Docker lipsesc{{end}}</p></div>
       <div>{{if not .Mode}}<span class="badge">website</span>
       {{else if eq .Status "building"}}<span class="badge info">se construiește</span>
       {{else if not .Live}}<span class="badge err">Docker nu a pornit</span>

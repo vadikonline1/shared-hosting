@@ -18,7 +18,7 @@ func (s *Server) dockerData(r *http.Request, site *store.Site, data map[string]a
 	var found []sites.DockerView
 	for _, v := range views {
 		modes[v.HostID] = v.Mode
-		if v.Found != "" && !v.Asked {
+		if !v.Asked {
 			found = append(found, v)
 		}
 	}

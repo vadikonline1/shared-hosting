@@ -69,7 +69,7 @@ func (s *Server) gitDeploy(w http.ResponseWriter, r *http.Request) {
 		if g, gerr := s.Store.SiteGit(site.ID); gerr == nil {
 			for _, v := range s.Sites.DockerFound(site) {
 				if v.DocRoot == g.Target {
-					msg += " Proiectul are " + v.Found + ": alege în secțiunea Docker dacă rulează în Docker, ca website sau amândouă."
+					msg += " Proiectul are " + v.File() + ": alege în secțiunea Docker dacă rulează în Docker, ca website sau amândouă."
 				}
 			}
 		}
