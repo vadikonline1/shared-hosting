@@ -616,7 +616,9 @@ func (m *Manager) takeName(ctx context.Context, c CFAPI, zone string, siteID int
 // it goes first; if the new ones are refused it comes back.
 func replaceRecords(ctx context.Context, c CFAPI, zone string, ch CFChange) error {
 	if len(ch.Old) == 1 && len(ch.New) == 1 && ch.Old[0].Type == ch.New[0].Type {
-		_, err := c.PatchRecord(ctx, zone, ch.Old[0].ID, ch.New[0])
+		r := ch.New[0]
+		r.Comment = "" // the record stays whose it was
+		_, err := c.PatchRecord(ctx, zone, ch.Old[0].ID, r)
 		return err
 	}
 	var gone []cloudflare.Record

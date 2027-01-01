@@ -116,6 +116,8 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 - **Înregistrările automate** schimbate sau șterse în Cloudflare nu sunt refăcute: panelul le lasă în seama Cloudflare (`dns_released`), iar tabul DNS le arată cu butonul „Restaurează”. Proxy-ul (norul) schimbat în Cloudflare nu contează ca schimbare a înregistrării.
 - Rămân doar în Cloudflare: NS, HTTPS, SVCB, TLSA și alte tipuri necunoscute panelului, plus `_acme-challenge` (TXT). Un subdomeniu care e site separat își are înregistrările la acel site.
 - Clienții văd înregistrările unui domeniu din Cloudflare, dar doar administratorul le schimbă.
+- **Toate înregistrările se pot modifica din tabul DNS**, și cele făcute de panel (`UpdateAutoDNS`). Cu alt nume, tip sau valoare, una automată trece în `dns_released` și devine înregistrare obișnuită, în același loc în Cloudflare (linkul se mută, comentariul devine cel al utilizatorului); dacă Cloudflare o refuză, se revine la cea automată. TTL-ul și proxy-ul țin oricum de Cloudflare, deci schimbarea lor acolo o lasă automată; în zona doar locală orice schimbare o scoate din cele automate. „Restaurează” o dă înapoi panelului. `mail.<domeniu>` nu poate trece prin proxy.
+- Formularul e un dialog deschis de server prin `?edit=<id|cheie|new>`; dacă înregistrarea e refuzată, se redeschide cu ce s-a scris (cookie de un minut, ca un link să nu poată precompleta formularul).
 
 ### Importul domeniilor din Cloudflare
 

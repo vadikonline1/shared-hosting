@@ -67,6 +67,9 @@ func (s *Store) SetLocalDNS(siteID int64, on, keep bool) error {
 		if _, err := s.db.Exec(`DELETE FROM dns_records WHERE site_id=?`, siteID); err != nil {
 			return err
 		}
+		if _, err := s.db.Exec(`DELETE FROM dns_released WHERE site_id=?`, siteID); err != nil {
+			return err
+		}
 	}
 	_, err := s.db.Exec(`DELETE FROM site_dns WHERE site_id=?`, siteID)
 	return err
@@ -157,7 +160,7 @@ func (s *Store) DeleteDNSLink(siteID int64, key string) error {
 }
 
 // ReleasedDNS are the automatic records of a site that the panel no longer
-// makes, because they were changed or deleted in Cloudflare.
+// makes, because they were changed here or changed or deleted in Cloudflare.
 func (s *Store) ReleasedDNS(siteID int64) (map[string]bool, error) {
 	rows, err := s.db.Query(`SELECT key FROM dns_released WHERE site_id=?`, siteID)
 	if err != nil {
