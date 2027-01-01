@@ -331,6 +331,10 @@ func (m *Manager) Apply() error {
 	if err := m.writePython(all, py); err != nil {
 		return fmt.Errorf("aplicațiile Python și Rust: %w", err)
 	}
+	redirects, err := m.Store.Redirects()
+	if err != nil {
+		return err
+	}
 	php := m.writePHP(all)
 	var list []ols.Site
 	for _, s := range all {
@@ -350,9 +354,13 @@ func (m *Manager) Apply() error {
 				o.DenyDirs = append(o.DenyDirs, h.Host)
 			}
 		}
-		list = append(list, o)
+		main := o
+		main.Redirect = toRedirect(redirects[s.ID][0])
+		list = append(list, main)
 		for i := range hosts[s.ID] {
-			list = append(list, m.hostOLS(&s, hosts[s.ID], &hosts[s.ID][i], o))
+			h := m.hostOLS(&s, hosts[s.ID], &hosts[s.ID][i], o)
+			h.Redirect = toRedirect(redirects[s.ID][hosts[s.ID][i].ID])
+			list = append(list, h)
 		}
 	}
 	if err := m.OLS.RenderAll(list); err != nil {
