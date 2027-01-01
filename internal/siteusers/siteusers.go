@@ -97,15 +97,18 @@ func (c *Client) submit(r Request) (file string, err error) {
 	return file, os.Rename(tmp, file)
 }
 
-// Create asks for the site's user and directory and waits until the
-// directory exists.
+// Create asks for the site's user and directory and waits until root has
+// finished: the directory exists a moment before the panel may write in it.
 func (c *Client) Create(domain, slug string) error {
-	since := time.Now().Add(-time.Second)
+	since := time.Now()
 	file, err := c.submit(Request{Op: "create", Domain: domain, Slug: slug})
 	if err != nil {
 		return err
 	}
-	return c.waitFor(domain, since, file, func(err error) bool { return err == nil })
+	return c.waitFor(domain, since, file, func(err error) bool {
+		res, ok := c.lastResult(domain, since)
+		return err == nil && ok && res.Op == "create" && res.Error == ""
+	})
 }
 
 // Delete asks root to remove the site's directory and user, and waits.

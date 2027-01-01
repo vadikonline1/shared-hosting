@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -246,10 +248,23 @@ func (f *FM) extractTar(tr *tar.Reader, dir string) (int, error) {
 	}
 }
 
-// CleanTmp removes files under tmp/ not modified for maxAge, and the
+// changed is when a file last got its content, name or place. The date of the
+// content alone would not do: what comes out of an archive is often years old.
+func changed(fi fs.FileInfo) time.Time {
+	t := fi.ModTime()
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		if c := time.Unix(st.Ctim.Unix()); c.After(t) {
+			t = c
+		}
+	}
+	return t
+}
+
+// CleanTmp removes files that have been in tmp/ unchanged for maxAge, and the
 // directories that became empty (tmp/ itself stays).
 func (f *FM) CleanTmp(maxAge time.Duration, now time.Time) (int, error) {
 	removed := 0
+	old := func(t time.Time) bool { return now.Sub(t) > maxAge }
 	var walk func(dir string) (empty bool, err error)
 	walk = func(dir string) (bool, error) {
 		entries, err := f.ReadDir(dir)
@@ -259,17 +274,23 @@ func (f *FM) CleanTmp(maxAge time.Duration, now time.Time) (int, error) {
 		left := len(entries)
 		for _, e := range entries {
 			p := path.Join(dir, e.Name())
+			c := changed(e)
 			if e.IsDir() {
+				// Renamed after its last change: it was moved here whole, and
+				// what is in it came with it, its dates untouched.
+				if !old(c) && c.Sub(e.ModTime()) > time.Second {
+					continue
+				}
 				empty, err := walk(p)
 				if err != nil {
 					return false, err
 				}
-				if empty && now.Sub(e.ModTime()) > maxAge && f.root.Remove(p) == nil {
+				if empty && old(c) && f.root.Remove(p) == nil {
 					left--
 				}
 				continue
 			}
-			if now.Sub(e.ModTime()) > maxAge && f.root.Remove(p) == nil {
+			if old(c) && f.root.Remove(p) == nil {
 				removed++
 				left--
 			}

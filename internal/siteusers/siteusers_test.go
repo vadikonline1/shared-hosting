@@ -138,6 +138,11 @@ func TestApplyReal(t *testing.T) {
 	if out, err := exec.Command("setfacl", "-m", "u:nobody:rwX,u:daemon:rX,m::rx", pub).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
+	// Closed to the site's user, like the database in a restored backup.
+	restored := filepath.Join(home, "restore-1")
+	os.Mkdir(restored, 0o700)
+	exec.Command("setfacl", "-b", restored).Run()
+	os.Chmod(restored, 0o700)
 	c.Submit(Request{Op: "access", Domain: domain, Slug: slug})
 	a.Apply()
 	if rs := readResults(a.Result); rs[len(rs)-1].Error != "" || rs[len(rs)-1].Op != "access" {
@@ -188,5 +193,32 @@ func TestCreateTimeoutWithdraws(t *testing.T) {
 	}
 	if l, _ := os.ReadDir(c.Spool); len(l) != 0 {
 		t.Fatalf("request left: %v", l)
+	}
+}
+
+// The directory exists before the panel may write in it: Create returns only
+// once root has said that it is done.
+func TestCreateWaitsForTheAnswer(t *testing.T) {
+	d := t.TempDir()
+	c := &Client{Spool: filepath.Join(d, "spool"), Result: filepath.Join(d, "r.json"), Root: d, Wait: 10 * time.Second}
+	if err := os.Mkdir(c.Spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(d, "a.ro"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- c.Create("a.ro", "a_ro") }()
+	select {
+	case err := <-done:
+		t.Fatalf("did not wait: %v", err)
+	case <-time.After(700 * time.Millisecond):
+	}
+	a := &Applier{Result: c.Result, ResultGid: -1}
+	if err := a.save([]Result{{Time: time.Now(), Op: "create", Domain: "a.ro"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

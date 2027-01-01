@@ -74,6 +74,8 @@ type Manager struct {
 	AppsUser    string // Unix user the rootless daemon runs as, for ACLs on app dirs
 	// CloudReady asks an OpenCloud at host:port for its version (nil = over HTTP).
 	CloudReady func(ctx context.Context, addr string) (version string, ok bool)
+	// CloudLogin tries the administrator's password there (nil = over HTTP).
+	CloudLogin func(ctx context.Context, addr, password string) bool
 	HostSites  string // SitesRoot as the Docker daemon sees it (dev); empty = same
 
 	// Backups is nil when restic is not available.

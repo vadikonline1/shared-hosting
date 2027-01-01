@@ -97,15 +97,13 @@ func TestExtractTarGz(t *testing.T) {
 
 func TestCleanTmp(t *testing.T) {
 	fm, d := newFM(t)
-	old := time.Now().Add(-80 * time.Hour)
+	later := time.Now().Add(80 * time.Hour)
 	os.MkdirAll(filepath.Join(d, "tmp/.uploads"), 0o770)
 	for _, f := range []string{"tmp/old.zip", "tmp/.uploads/x", "tmp/new.txt", "public_html/old.php"} {
 		os.WriteFile(filepath.Join(d, f), []byte("x"), 0o664)
 	}
-	for _, f := range []string{"tmp/old.zip", "tmp/.uploads/x", "public_html/old.php", "tmp/.uploads"} {
-		os.Chtimes(filepath.Join(d, f), old, old)
-	}
-	n, err := fm.CleanTmp(72*time.Hour, time.Now())
+	os.Chtimes(filepath.Join(d, "tmp/new.txt"), later, later)
+	n, err := fm.CleanTmp(72*time.Hour, later)
 	if err != nil || n != 2 {
 		t.Fatalf("%d %v", n, err)
 	}
@@ -114,5 +112,30 @@ func TestCleanTmp(t *testing.T) {
 		if (err == nil) != want {
 			t.Errorf("%s exists=%v", f, err == nil)
 		}
+	}
+}
+
+// Files that just arrived stay, however old their dates are: an installation
+// unpacks archives in tmp/, and a directory can be moved there.
+func TestCleanTmpKeepsWhatJustArrived(t *testing.T) {
+	fm, d := newFM(t)
+	old := time.Now().Add(-1000 * time.Hour)
+	os.MkdirAll(filepath.Join(d, "tmp/laravel/app"), 0o770)
+	os.MkdirAll(filepath.Join(d, "public_html/album"), 0o770)
+	for _, f := range []string{"tmp/laravel/app/index.php", "tmp/old.zip", "public_html/album/1.jpg"} {
+		os.WriteFile(filepath.Join(d, f), []byte("x"), 0o664)
+		os.Chtimes(filepath.Join(d, f), old, old)
+	}
+	os.Chtimes(filepath.Join(d, "public_html/album"), old, old)
+	if err := os.Rename(filepath.Join(d, "public_html/album"), filepath.Join(d, "tmp/album")); err != nil {
+		t.Fatal(err)
+	}
+	for _, now := range []time.Time{time.Now(), time.Now().Add(70 * time.Hour)} {
+		if n, err := fm.CleanTmp(72*time.Hour, now); n != 0 || err != nil {
+			t.Fatalf("%d %v", n, err)
+		}
+	}
+	if n, err := fm.CleanTmp(72*time.Hour, time.Now().Add(73*time.Hour)); n != 3 || err != nil {
+		t.Fatalf("%d %v", n, err)
 	}
 }

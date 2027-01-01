@@ -147,7 +147,7 @@ func pythonOpts(r *http.Request) sites.PythonOpts {
 
 func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	port, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("container_port")))
-	site, err := s.Sites.Create(r.Context(), sites.CreateOpts{
+	opts := sites.CreateOpts{
 		Domain: r.FormValue("domain"), Kind: r.FormValue("kind"), PanelAlias: r.FormValue("panel_alias") == "1",
 		Upstream: r.FormValue("upstream"), NodeVersion: r.FormValue("node_version"), Image: r.FormValue("image"),
 		Cmd: r.FormValue("cmd"), ContainerPort: port, Env: r.FormValue("env"), MountPath: r.FormValue("mount_path"),
@@ -157,19 +157,22 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 		Python: pythonOpts(r),
 		CMS:    cmsField(r), CMSAdmin: cms.Admin{Title: r.FormValue("wp_title"), User: r.FormValue("wp_user"),
 			Password: r.FormValue("wp_password"), Email: r.FormValue("wp_email")},
+	}
+	// The first start of an app downloads its image.
+	s.long(w, r, "/sites", "Site nou "+strings.TrimSpace(opts.Domain), 0, func(ctx context.Context) longDone {
+		site, err := s.Sites.Create(ctx, opts)
+		if err != nil && site == nil {
+			return longDone{"/", "", err}
+		}
+		to := fmt.Sprintf("/sites/%d", site.ID)
+		if opts.Kind == "laravel" { // shows the installation
+			to += "/laravel"
+		}
+		if sites.IsCloud(site) { // is configured and installed there
+			to += "/opencloud"
+		}
+		return longDone{to, "Site creat: " + site.Domain, err}
 	})
-	if err != nil && site == nil {
-		back(w, r, "/", err, "")
-		return
-	}
-	to := fmt.Sprintf("/sites/%d", site.ID)
-	if r.FormValue("kind") == "laravel" { // shows the installation
-		to += "/laravel"
-	}
-	if sites.IsCloud(site) { // is configured and installed there
-		to += "/opencloud"
-	}
-	back(w, r, to, err, "Site creat: "+site.Domain)
 }
 
 // pickedHost is the domain chosen in the menus of a site's header: its state,
@@ -306,12 +309,13 @@ func (s *Server) appAction(w http.ResponseWriter, r *http.Request) {
 		back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, appDone(site, action))
 		return
 	}
-	err := s.Sites.AppAction(r.Context(), site.ID, action)
 	to := fmt.Sprintf("/sites/%d#app", site.ID)
 	if r.FormValue("from") == "opencloud" {
 		to = fmt.Sprintf("/sites/%d/opencloud", site.ID)
 	}
-	back(w, r, to, err, "Aplicație: "+action+" efectuat")
+	s.long(w, r, to, "Aplicația "+site.Domain, site.ID, func(ctx context.Context) longDone {
+		return longDone{to, "Aplicație: " + action + " efectuat", s.Sites.AppAction(ctx, site.ID, action)}
+	})
 }
 
 func (s *Server) appUpdate(w http.ResponseWriter, r *http.Request) {
@@ -325,11 +329,14 @@ func (s *Server) appUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	port, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("container_port")))
-	err := s.Sites.UpdateApp(r.Context(), site.ID, sites.AppUpdate{
+	up := sites.AppUpdate{
 		Upstream: r.FormValue("upstream"), Image: r.FormValue("image"), Cmd: r.FormValue("cmd"),
 		Env: r.FormValue("env"), MountPath: r.FormValue("mount_path"), ContainerPort: port,
+	}
+	to := fmt.Sprintf("/sites/%d#app", site.ID)
+	s.long(w, r, to, "Aplicația "+site.Domain, site.ID, func(ctx context.Context) longDone {
+		return longDone{to, "Setări salvate și aplicate", s.Sites.UpdateApp(ctx, site.ID, up)}
 	})
-	back(w, r, fmt.Sprintf("/sites/%d#app", site.ID), err, "Setări salvate și aplicate")
 }
 
 func (s *Server) siteDNS(w http.ResponseWriter, r *http.Request) {

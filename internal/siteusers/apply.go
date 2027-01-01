@@ -81,10 +81,18 @@ func (a *Applier) Apply() error {
 			res.Error = err.Error()
 		}
 		results = append(results, res)
+		if len(results) > 50 {
+			results = results[len(results)-50:]
+		}
+		// After each one: the panel waits for its answer, not for the queue.
+		if err := a.save(results); err != nil {
+			return err
+		}
 	}
-	if len(results) > 50 {
-		results = results[len(results)-50:]
-	}
+	return nil
+}
+
+func (a *Applier) save(results []Result) error {
 	b, _ := json.Marshal(results)
 	tmp := a.Result + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o640); err != nil {
@@ -268,7 +276,10 @@ func (a *Applier) Access(r Request) error {
 		}
 		args = append(args, "-name", d)
 	}
-	args = append(args, ")", "-prune", "-o", "-user", name,
+	args = append(args, ")", "-prune", "-o",
+		// The panel's own, such as the database in a restored backup: nothing
+		// here for the site's user, and find would report an error.
+		"-type", "d", "!", "-user", name, "!", "-readable", "-prune", "-o", "-user", name,
 		// --set would drop nothing else: a directory keeps its default ACL.
 		"-type", "d", "!", "-perm", "-g=rx", "-exec", "setfacl", "--set", "u::rwx,o::-,"+acl, "--", "{}", "+", "-o",
 		"-user", name, "-type", "f", "!", "-perm", "-g=r", "-exec", "setfacl", "-b", "-m", acl, "--", "{}", "+", "-o",

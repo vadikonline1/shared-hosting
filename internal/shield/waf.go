@@ -30,6 +30,6 @@ func (e *Engine) WAFHit(h waf.Hit) {
 	}
 	now := e.now()
 	w := e.watchLocked(h.Site)
-	w.roll(now.Unix() / 60)
+	w.roll(now.Unix()/60, e.settings.SiteFlood)
 	e.hostileLocked(h.Site, w, ev, now)
 }

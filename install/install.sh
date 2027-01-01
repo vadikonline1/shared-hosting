@@ -311,6 +311,12 @@ build_panel() {
   BUILT=1
   log "Binarul hpanel"
   install -d -o root -g root -m 0755 "$BIN_DIR"
+  # A binary built before the last change of the code would install an old panel
+  # with the new configuration, without saying so.
+  if [[ -x "$REPO_DIR/bin/hpanel" ]] && [[ -n "$(find "$REPO_DIR/cmd" "$REPO_DIR/internal" "$REPO_DIR/go.mod" -type f -newer "$REPO_DIR/bin/hpanel" -print -quit)" ]]; then
+    warn "bin/hpanel e mai vechi decât codul: compilez din nou"
+    rm -f "$REPO_DIR/bin/hpanel"
+  fi
   if [[ -x "$REPO_DIR/bin/hpanel" ]]; then
     install -o root -g root -m 0755 "$REPO_DIR/bin/hpanel" "$BIN_DIR/hpanel"
   else
@@ -419,6 +425,14 @@ php_extensions() { # lsphp85
     done
   fi
 }
+# lsphp recommends php-readline, which on Ubuntu 24.04 brings parts of PHP 8.3.
+php_install() {
+  if [[ $FAMILY == debian ]]; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$@"
+  else
+    pkg_install "$@"
+  fi
+}
 PHP_REPO="$(repo_php || true)"
 PHP_NEWEST="$(tail -1 <<<"$PHP_REPO")"
 PHP_PKG="$PHP_NEWEST"
@@ -436,7 +450,7 @@ PHP_NUM="${PHP_PKG#lsphp}"                       # 85
 PHP_VERSION="${PHP_NUM:0:1}.${PHP_NUM:1}"        # 8.5
 EXTRA=()
 for ext in "${EXTS[@]}"; do pkg_available "$PHP_PKG-$ext" && EXTRA+=("$PHP_PKG-$ext"); done
-pkg_install "$PHP_PKG" "${EXTRA[@]}"
+php_install "$PHP_PKG" "${EXTRA[@]}"
 # dnf install leaves an installed package as it is; apt-get install updates it.
 [[ $FAMILY == rhel ]] && { dnf upgrade -y -q "$PHP_PKG" "${EXTRA[@]}" || warn "patch-urile PHP nu s-au instalat acum; se reîncearcă noaptea"; }
 php_extensions "$PHP_PKG"
@@ -452,7 +466,7 @@ if [[ -n "$PHP_EXTRA" ]]; then
     if pkg_available "$p"; then
       X=()
       for ext in "${EXTS[@]}"; do pkg_available "$p-$ext" && X+=("$p-$ext"); done
-      pkg_install "$p" "${X[@]}"
+      php_install "$p" "${X[@]}"
       php_extensions "$p"
       echo "PHP suplimentar: $v"
     else
@@ -775,6 +789,7 @@ fi
 
 # --------------------------------------------------------------- antivirus
 CLAMD_ADDR=""
+clam_rc=0
 MALDET=0
 if [[ $WITH_AV == 1 ]]; then
   MEM_MB="$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo)"
@@ -782,8 +797,12 @@ if [[ $WITH_AV == 1 ]]; then
     warn "antivirus sărit: ClamAV are nevoie de ~1 GB RAM, serverul are ${MEM_MB} MB"
   else
     log "Antivirus: ClamAV pentru fișierele încărcate (prioritate minimă)"
-    if FAMILY="$FAMILY" bash "$REPO_DIR/install/antivirus/setup-clamav.sh"; then CLAMD_ADDR="127.0.0.1:3310"
-    else warn "ClamAV nu a putut fi instalat: încărcările nu sunt scanate"; fi
+    FAMILY="$FAMILY" bash "$REPO_DIR/install/antivirus/setup-clamav.sh" || clam_rc=$?
+    case $clam_rc in
+      0) CLAMD_ADDR="127.0.0.1:3310" ;;
+      3) warn "semnăturile ClamAV nu s-au putut descărca acum (clamav.net limitează descărcările): scanarea încărcărilor pornește singură când ajung" ;;
+      *) warn "ClamAV nu a putut fi instalat: încărcările nu sunt scanate" ;;
+    esac
   fi
   # LMD after ClamAV: it links its signatures into ClamAV's database. It
   # needs little RAM, so it is installed on small servers too.
@@ -994,9 +1013,18 @@ if [[ $WITH_DOCKER == 1 ]]; then
   cmp -s "$REPO_DIR"/install/systemd/hpapps-docker.service /etc/systemd/system/hpapps-docker.service || DOCKER_RESTART=1
   install -m 0644 "$REPO_DIR"/install/systemd/hpapps-docker.service /etc/systemd/system/
 fi
+# The distributions leave these stopped after a crash or when the kernel kills
+# them for memory. A stop from the panel stays a stop.
+for u in exim exim4 dovecot postgresql postgresql@ valkey valkey-server redis redis-server mariadb; do
+  [[ -f "/usr/lib/systemd/system/$u.service" ]] || continue
+  [[ $u == postgresql && $FAMILY == debian ]] && continue   # only starts postgresql@
+  install -d "/etc/systemd/system/$u.service.d"
+  printf '# hpanel\n[Unit]\nStartLimitIntervalSec=0\n[Service]\nRestart=on-failure\nRestartSec=10\n' > "/etc/systemd/system/$u.service.d/hpanel-restart.conf"
+done
 systemctl daemon-reload
 systemctl enable --now hpanel-ols-reload.path
 systemctl enable --now hpanel-services.path
+[[ $clam_rc != 3 ]] || systemctl start hpanel-clamav-late.path
 if [[ $WITH_MAIL == 1 ]]; then
   systemctl enable --now hpanel-mail-reload.path
   systemctl start hpanel-mail-reload.service || true   # certificates of the mail domains
