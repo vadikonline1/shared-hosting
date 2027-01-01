@@ -38,6 +38,7 @@ func (s *Server) sitesTableData(list []store.Site, data map[string]any) map[stri
 			hostSSL[h.ID] = h.SSL || s.Sites.SharedCert(h.Host) != ""
 		}
 	}
+	data["Redirects"], _ = s.Store.Redirects()
 	data["SiteHosts"], data["SiteSSL"], data["HostSSL"], data["Parents"] = hosts, siteSSL, hostSSL, parents
 	return data
 }
@@ -69,10 +70,24 @@ func (s *Server) addSubdomain(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) addHost(w http.ResponseWriter, r *http.Request, site *store.Site, name, done string) {
+	// Checked first: a typing mistake should not leave a half-made domain.
+	to, err := redirectForm(r)
+	if err != nil {
+		back(w, r, fmt.Sprintf("/sites/%d#domains", site.ID), fmt.Errorf("%s nu a fost creat: %w", name, err), "")
+		return
+	}
 	h, err := s.Sites.AddHost(r.Context(), site.ID, name, r.FormValue("cloudflare") == "1" && user(r).IsAdmin())
 	msg := ""
+	if h != nil && to.Target != "" {
+		if rerr := s.Sites.SetRedirect(site.ID, h.ID, to); rerr != nil {
+			err = errors.Join(err, fmt.Errorf("%s a fost creat, dar fără redirecționare: %w", h.Host, rerr))
+		}
+	}
 	if h != nil {
 		msg = fmt.Sprintf("%s: %s, cu folderul %s", done, h.Host, h.DocRoot())
+		if to.Target != "" {
+			msg = fmt.Sprintf("%s: %s, redirecționat spre %s", done, h.Host, to.Target)
+		}
 		if by := s.Sites.SharedCert(h.Host); by != "" {
 			msg += ". HTTPS e activ, cu certificatul lui " + by
 		} else if s.Sites.SSLAuto() {

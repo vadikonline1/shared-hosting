@@ -20,7 +20,7 @@
       <tr>
         <td><a href="http{{if .SSL}}s{{end}}://{{.Host}}" target="_blank" rel="noopener noreferrer">{{.Host}}</a><div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}</div></td>
         <td><span class="tag">{{if .WordPress}}WordPress{{else if .WebDir}}Laravel{{else if not .ID}}{{template "kind" $s}}{{else if eq $s.Kind "php"}}PHP {{$s.PHPVersion}}{{else}}HTML static{{end}}</span></td>
-        <td>{{if .Stopped}}<span class="badge warn">oprit</span>{{else}}<span class="badge on">pornit</span>{{end}}</td>
+        <td>{{if .Stopped}}<span class="badge warn">oprit</span>{{else if .Redirect.Target}}<span class="badge info">redirecționat</span><div class="cell-sub wrap-any">{{.Redirect.Target}}</div>{{else}}<span class="badge on">pornit</span>{{end}}</td>
         <td>{{if .SSL}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
         <td class="actions">{{if .WordPress}}<a class="btn ghost sm" href="http{{if .SSL}}s{{end}}://{{.Host}}/wp-admin/" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#cms"/></svg>wp-admin</a>{{end}}
           <a class="btn ghost sm" href="/sites/{{$s.ID}}/files?p={{.Dir}}"><svg><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
@@ -230,10 +230,12 @@
       {{range .Data.Hosts}}{{$h := .}}
       <tr>
         <td><a href="http{{if .SSL}}s{{end}}://{{.Host}}" target="_blank" rel="noopener noreferrer">{{.Host}}</a>{{if .Stopped}} <span class="badge warn">oprit</span>{{end}}
-          <div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}{{range $i, $n := .Names}}{{if $i}}, {{$n}}{{end}}{{end}}</div></td>
+          <div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}{{range $i, $n := .Names}}{{if $i}}, {{$n}}{{end}}{{end}}</div>
+          {{with .Redirect}}{{if .Target}}<div class="cell-sub wrap-any"><span class="badge info">{{.Code}}</span> → {{.Target}}{{if .KeepPath}} (cu pagina cerută){{end}}</div>{{end}}{{end}}</td>
         <td><a href="/sites/{{$s.ID}}/files?p={{.Dir}}"><code class="wrap">{{.Dir}}</code></a>{{if and (not .ID) $s.IsProxied}}<div class="cell-sub">domeniul e servit de aplicație</div>{{end}}</td>
         <td>{{if .SSL}}<span class="badge on">activ</span>{{if .Shared}}<div class="cell-sub">certificatul lui {{.Shared}}</div>{{end}}{{else}}<span class="badge warn">lipsă</span>{{end}}{{if and .ID .Cert.State.Error}}<div class="cell-sub wrap-any">Ultima încercare a eșuat: {{.Cert.State.Error}}</div>{{end}}</td>
-        <td class="actions">{{if index $.Data.CanEmpty .ID}}<button type="button" class="danger-ghost sm" data-open="empty-{{.ID}}" aria-label="Golire {{.Host}}" title="Șterge fișierele și baza de date; domeniul rămâne"><svg><use href="/static/icons.svg#eraser"/></svg>Golire</button>{{end}}
+        <td class="actions"><button type="button" class="ghost sm" data-open="redirect-{{.ID}}" aria-label="Redirecționare {{.Host}}" title="Trimite vizitatorii la altă adresă"><svg><use href="/static/icons.svg#external"/></svg>Redirecționare</button>
+          {{if index $.Data.CanEmpty .ID}}<button type="button" class="danger-ghost sm" data-open="empty-{{.ID}}" aria-label="Golire {{.Host}}" title="Șterge fișierele și baza de date; domeniul rămâne"><svg><use href="/static/icons.svg#eraser"/></svg>Golire</button>{{end}}
           {{if .ID}}
           {{if not .Shared}}<form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/ssl" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#lock"/></svg>{{if .SSL}}Reemite{{else}}Emite{{end}} SSL</button></form>{{end}}
           {{if or .Sub $.Admin}}<details class="more"><summary class="btn danger-ghost sm icon" aria-label="Șterge {{.Host}}" title="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></summary>
@@ -254,6 +256,21 @@
   </div>
 </section>
 {{template "newSubDialog" .}}
+{{range .Data.Hosts}}
+<dialog id="redirect-{{.ID}}" aria-labelledby="redirect-{{.ID}}-title">
+  <form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/redirect">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="redirect-{{.ID}}-title">Redirecționare {{.Host}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      {{template "redirectFields" .Redirect}}
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Se redirecționează {{range $i, $n := .Names}}{{if $i}}, {{end}}{{$n}}{{end}}. Fișierele, e-mailul, DNS-ul și certificatul SSL rămân; când oprești redirecționarea, site-ul apare la loc.</span></p>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button>{{if .Redirect.Target}}<button form="redirect-off-{{.ID}}" class="danger-ghost">Oprește redirecționarea</button>{{end}}<button><svg><use href="/static/icons.svg#external"/></svg>{{if .Redirect.Target}}Salvează{{else}}Redirecționează{{end}}</button></div>
+  </form>
+  {{/* A form of its own: Enter in the address must save, not stop. */}}
+  {{if .Redirect.Target}}<form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/redirect" id="redirect-off-{{.ID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="off" value="1"></form>{{end}}
+</dialog>
+{{end}}
 {{range .Data.EmptyHosts}}
 <dialog id="empty-{{.ID}}" aria-labelledby="empty-{{.ID}}-title">
   <form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/empty">
@@ -280,6 +297,7 @@
     <div class="dialog-body stack">
       <label class="field">Domeniu<input name="host" placeholder="alt-exemplu.ro" required autocomplete="off" autocapitalize="none" spellcheck="false">
         <span class="hint">Se creează folderul <code>public_html/&lt;domeniu&gt;</code>; răspunde și www.&lt;domeniu&gt;.</span></label>
+      {{template "redirectFields"}}
       {{if .Data.CFReady}}<label class="check"><input type="checkbox" name="cloudflare" value="1" checked> Creează înregistrările DNS în Cloudflare</label>{{end}}
       <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Folosește același utilizator Linux, aceleași baze de date și backup-uri ca {{$s.Domain}}. Pentru un domeniu separat, cu e-mail propriu, creează un „Site nou”.</span></p>
     </div>
