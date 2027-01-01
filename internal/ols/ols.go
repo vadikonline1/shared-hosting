@@ -712,6 +712,14 @@ RewriteCond %{REQUEST_URI} ^{{pathRe .}}(/|$)
 RewriteRule ^ - [F,L]
 {{- end}}`
 
+// toHTTPS sends visitors to HTTPS, except those who already use it up to a
+// proxy that talks HTTP with this server (Cloudflare's "Flexible" mode): they
+// would be sent round forever.
+const toHTTPS = `RewriteCond %{HTTPS} !on
+RewriteCond %{HTTP:X-Forwarded-Proto} !^https$ [NC]
+RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]`
+
 const acmeContext = `
 context /.well-known/acme-challenge/ {
   location                {{.R.ChallengeDir}}/
@@ -923,9 +931,7 @@ rewrite {
 {{.S.BotRules}}{{end}}{{if .S.Cache.Rules}}
 {{.S.Cache.Rules}}{{end}}` + hideFiles + `
 {{- if .S.SSL}}
-RewriteCond %{HTTPS} !on
-RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
-RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+` + toHTTPS + `
 {{- end}}
   END_rules
 {{- end}}
@@ -980,9 +986,7 @@ php_admin_flag expose_php off
 rewrite {
   enable                  1
   rules                   <<<END_rules
-RewriteCond %{HTTPS} !on
-RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
-RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+` + toHTTPS + `
 # Only the entry page and the static files: the rest is its code.
 RewriteCond %{REQUEST_URI} !^/(index\.php)?$
 RewriteCond %{REQUEST_URI} !^/snappymail/v/[0-9.]+/(static|themes)/[^.%][^%]*$
@@ -1046,9 +1050,7 @@ rewrite {
   autoLoadHtaccess        0
   rules                   <<<END_rules
 {{- if .S.SSL}}
-RewriteCond %{HTTPS} !on
-RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
-RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+` + toHTTPS + `
 {{- end}}
 RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
 RewriteCond %{REQUEST_URI} !^/index\.html$

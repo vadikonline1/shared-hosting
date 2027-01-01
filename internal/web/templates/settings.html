@@ -104,8 +104,8 @@
         </select></label>
       <label class="field">E-mail de contact <span class="hint">obligatoriu pentru ZeroSSL</span><input name="ssl_email" type="email" value="{{.Data.SSLEmail}}" placeholder="admin@exemplu.ro" autocomplete="off"></label>
     </div>
-    <label class="check"><input type="checkbox" name="ssl_auto" value="1" {{if .Data.SSLAuto}}checked{{end}}> emite automat certificat pentru domeniile al căror DNS duce direct la acest server</label>
-    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Domeniile cu DNS în Cloudflare primesc certificat wildcard (<code>domeniu</code> + <code>*.domeniu</code>), folosit automat de toate subdomeniile. La celelalte, subdomeniile se adaugă în certificatul domeniului, care se emite din nou. După emitere, site-ul trece pe HTTPS. Domeniile aflate în spatele unui proxy (norul portocaliu Cloudflare) primesc certificat doar la apăsarea butonului. DNS-ul se compară cu IP-ul public din Rețea{{with .Data.PublicIP}} (<code>{{.}}</code>){{end}}.</span></p>
+    <label class="check"><input type="checkbox" name="ssl_auto" value="1" {{if .Data.SSLAuto}}checked{{end}}> emite automat certificat pentru domeniile din Cloudflare și pentru cele al căror DNS duce direct la acest server</label>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Domeniile cu DNS în Cloudflare primesc singure, la câteva minute după adăugare, certificat wildcard (<code>domeniu</code> + <code>*.domeniu</code>), folosit automat de toate subdomeniile, și cu norul portocaliu pornit. La celelalte, subdomeniile se adaugă în certificatul domeniului, care se emite din nou. După emitere, site-ul trece pe HTTPS. Domeniile aflate în spatele altui proxy, cu DNS-ul în altă parte, primesc certificat doar la apăsarea butonului. DNS-ul se compară cu IP-ul public din Rețea{{with .Data.PublicIP}} (<code>{{.}}</code>){{end}}.</span></p>
     <div class="form-actions"><button>Salvează</button></div>
   </form>
   <div class="card-head"><div><h2>Certificate pe domenii</h2></div></div>

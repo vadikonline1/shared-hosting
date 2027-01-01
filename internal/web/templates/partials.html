@@ -112,7 +112,7 @@
       <div class="stack">
         <label class="check"><input type="checkbox" name="panel_alias" value="1" checked> Panel la panel.&lt;domeniu&gt; și admin.&lt;domeniu&gt;</label>
         {{if .Data.CFReady}}
-        <label class="check"><input type="checkbox" name="cloudflare" value="1" checked> Creează înregistrările DNS în Cloudflare</label>
+        <label class="check"><input type="checkbox" name="cloudflare" value="1" checked> Creează înregistrările DNS în Cloudflare <span class="hint">cu certificat wildcard emis automat și orice subdomeniu activ</span></label>
         <label class="check"><input type="checkbox" name="cf_proxied" value="1"> Proxy Cloudflare (nor portocaliu)</label>
         {{else}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg><span>Pentru DNS automat adaugă un token Cloudflare în <a href="/settings">Setări</a>.</span></p>{{end}}
       </div>

@@ -79,11 +79,12 @@ type certPlan struct {
 	all    []string // base and the subdomains
 	zone   string   // Cloudflare zone, when its DNS is managed there
 	on     bool     // the domain is on HTTPS with this certificate
+	cdn    bool     // its visitors come through Cloudflare's proxy
 }
 
 func (m *Manager) certPlan(site *store.Site, hosts []store.SiteHost, root string) certPlan {
 	o := ols.Site{Domain: root}
-	p := certPlan{root: root, base: ols.Hosts(o)}
+	p := certPlan{root: root, base: ols.Hosts(o), cdn: site.CFProxied}
 	if root == site.Domain {
 		p.zone, p.on = site.CFZone, site.SSL
 		if site.PanelAlias {
@@ -226,6 +227,9 @@ func (m *Manager) issueRoot(ctx context.Context, siteID int64, root string, rene
 		return Issued{}, errors.Join(err, m.forgetCerts(root))
 	}
 	if activate || p.on || m.pointsHere(ctx, root) {
+		if p.zone != "" && p.cdn && !p.on {
+			m.cdnHTTPS(ctx, p)
+		}
 		if p.hostID != 0 {
 			err = m.Store.SetHostSSL(p.hostID, true)
 		} else {
@@ -383,6 +387,7 @@ type Cert struct {
 	SiteID  int64     // 0 = the panel's
 	HostID  int64     // another domain of that site
 	On      bool      // HTTPS is on with this certificate
+	Managed bool      // the panel writes the domain's DNS
 	Info    *ssl.Info // nil = none
 	Shared  string    // without one: the domain whose certificate is used
 	Missing []string  // names the certificate doesn't cover
@@ -411,6 +416,7 @@ func (m *Manager) rootCert(site *store.Site, hosts []store.SiteHost, root string
 	p := m.certPlan(site, hosts, root)
 	c := m.cert(root, site.ID, m.wanted(p), st)
 	c.HostID, c.On = p.hostID, p.on
+	c.Managed = p.zone != "" && m.Store.Setting(SettingCFToken) != ""
 	return c
 }
 
@@ -536,6 +542,19 @@ func (m *Manager) CheckSSL(ctx context.Context) {
 	}
 }
 
+// cdnHTTPS has Cloudflare talk HTTPS with this server. Without the permission
+// for that, visitors still get no redirect loop: the web server doesn't
+// redirect those who reached Cloudflare over HTTPS.
+func (m *Manager) cdnHTTPS(ctx context.Context, p certPlan) {
+	c, err := m.cfAPI()
+	if err == nil {
+		err = m.fixSSLMode(ctx, c, p.zone)
+	}
+	if err != nil {
+		log.Printf("ssl %s: modul SSL din Cloudflare: %v", p.root, err)
+	}
+}
+
 // sslWork decides what a certificate needs now ("" = nothing).
 func (m *Manager) sslWork(ctx context.Context, c *Cert) string {
 	if c.Low() {
@@ -544,9 +563,10 @@ func (m *Manager) sslWork(ctx context.Context, c *Cert) string {
 	if !m.SSLAuto() {
 		return ""
 	}
-	// Behind a proxy that talks plain HTTP to this server, the redirect to
-	// HTTPS would loop, so only names that lead straight here.
-	here := m.pointsHere(ctx, c.Name)
+	// Behind an unknown proxy that talks plain HTTP to this server, the
+	// redirect to HTTPS would loop, so only names that lead straight here,
+	// or whose DNS is the panel's (see cdnHTTPS).
+	here := c.Managed || m.pointsHere(ctx, c.Name)
 	if here && !c.On && c.Shared == "" {
 		return "emis"
 	}
@@ -555,7 +575,7 @@ func (m *Manager) sslWork(ctx context.Context, c *Cert) string {
 			if c.Info != nil {
 				return "extins" // proven by DNS, wherever the name leads
 			}
-		} else if here && m.pointsHere(ctx, h) {
+		} else if c.Managed || here && m.pointsHere(ctx, h) {
 			if c.Info == nil {
 				return "emis"
 			}
