@@ -81,10 +81,18 @@ func (a *Applier) Apply() error {
 			res.Error = err.Error()
 		}
 		results = append(results, res)
+		if len(results) > 50 {
+			results = results[len(results)-50:]
+		}
+		// After each one: the panel waits for its answer, not for the queue.
+		if err := a.save(results); err != nil {
+			return err
+		}
 	}
-	if len(results) > 50 {
-		results = results[len(results)-50:]
-	}
+	return nil
+}
+
+func (a *Applier) save(results []Result) error {
 	b, _ := json.Marshal(results)
 	tmp := a.Result + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o640); err != nil {

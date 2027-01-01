@@ -58,7 +58,7 @@ func TestTerminal(t *testing.T) {
 	e.login()
 	spool := filepath.Join(t.TempDir(), "siteusers")
 	os.MkdirAll(spool, 0o700)
-	e.srv.Sites.SiteUsers = &siteusers.Client{Spool: spool, Result: filepath.Join(t.TempDir(), "r.json"), Root: e.root, Wait: 5 * time.Second}
+	e.srv.Sites.SiteUsers = &siteusers.Client{Spool: spool, Result: filepath.Join(filepath.Dir(spool), "r.json"), Root: e.root, Wait: 5 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var seen []siteusers.Request

@@ -15,6 +15,7 @@ import (
 // fakeRoot plays hpanel-siteusers: it creates or removes the directory of
 // each request (without Linux users).
 func fakeRoot(ctx context.Context, spool, root string, seen *[]siteusers.Request) {
+	var results []siteusers.Result
 	for ctx.Err() == nil {
 		ents, _ := os.ReadDir(spool)
 		for _, e := range ents {
@@ -31,6 +32,11 @@ func fakeRoot(ctx context.Context, spool, root string, seen *[]siteusers.Request
 			} else {
 				os.RemoveAll(filepath.Join(root, r.Domain))
 			}
+			results = append(results, siteusers.Result{Time: time.Now(), Op: r.Op, Domain: r.Domain})
+			rb, _ := json.Marshal(results)
+			tmp := filepath.Join(filepath.Dir(spool), "r.tmp")
+			os.WriteFile(tmp, rb, 0o600)
+			os.Rename(tmp, filepath.Join(filepath.Dir(spool), "r.json"))
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -41,7 +47,7 @@ func TestSiteUsers(t *testing.T) {
 	e.login()
 	spool := filepath.Join(t.TempDir(), "siteusers")
 	os.MkdirAll(spool, 0o700)
-	e.srv.Sites.SiteUsers = &siteusers.Client{Spool: spool, Result: filepath.Join(t.TempDir(), "r.json"), Root: e.root, Wait: 5 * time.Second}
+	e.srv.Sites.SiteUsers = &siteusers.Client{Spool: spool, Result: filepath.Join(filepath.Dir(spool), "r.json"), Root: e.root, Wait: 5 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var seen []siteusers.Request

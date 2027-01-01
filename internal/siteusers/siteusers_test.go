@@ -195,3 +195,30 @@ func TestCreateTimeoutWithdraws(t *testing.T) {
 		t.Fatalf("request left: %v", l)
 	}
 }
+
+// The directory exists before the panel may write in it: Create returns only
+// once root has said that it is done.
+func TestCreateWaitsForTheAnswer(t *testing.T) {
+	d := t.TempDir()
+	c := &Client{Spool: filepath.Join(d, "spool"), Result: filepath.Join(d, "r.json"), Root: d, Wait: 10 * time.Second}
+	if err := os.Mkdir(c.Spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(d, "a.ro"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- c.Create("a.ro", "a_ro") }()
+	select {
+	case err := <-done:
+		t.Fatalf("did not wait: %v", err)
+	case <-time.After(700 * time.Millisecond):
+	}
+	a := &Applier{Result: c.Result, ResultGid: -1}
+	if err := a.save([]Result{{Time: time.Now(), Op: "create", Domain: "a.ro"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
