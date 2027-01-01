@@ -195,7 +195,7 @@ th:first-child,td:first-child{padding-left:var(--sp-5)}
 th:last-child,td:last-child{padding-right:var(--sp-5)}
 thead th,tr:first-child > th{background:var(--surface-2);color:var(--muted);font-weight:600;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap}
 tbody tr,table tr{transition:background .12s var(--ease)}
-tr:hover > td{background:var(--surface-2)}
+tr:hover > td,tr.editing > td{background:var(--surface-2)}
 tr:last-child > td{border-bottom:0}
 td.actions{text-align:right;white-space:nowrap}
 td.actions > *{vertical-align:middle}

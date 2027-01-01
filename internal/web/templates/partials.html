@@ -11,7 +11,7 @@
   <tbody>
   {{range .Data.Sites}}
   <tr data-row>
-    <td><a class="cell-main" href="/sites/{{.ID}}"><svg class="i"><use href="/static/icons.svg#globe"/></svg><span>{{.Domain}}{{if .IsProxied}}{{if .Upstream}}<span class="cell-sub"> → {{.Upstream}}</span>{{else if .Image}}<span class="cell-sub"> · {{.Image}}</span>{{end}}{{end}}</span></a></td>
+    <td><a class="cell-main" href="/sites/{{.ID}}"><svg class="i"><use href="/static/icons.svg#globe"/></svg><span>{{.Domain}}{{if .IsProxied}}{{if .Upstream}}<span class="cell-sub"> → {{.Upstream}}</span>{{else if .Image}}<span class="cell-sub"> · {{.Image}}</span>{{end}}{{end}}{{with index $.Data.Redirects .ID 0}}{{if .Target}}<span class="cell-sub"> → {{.Target}}</span>{{end}}{{end}}</span></a></td>
     <td><span class="tag">{{template "kind" .}}</span></td>
     <td>{{if index $.Data.SiteSSL .ID}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
     <td class="hide-sm">{{if .CFZone}}<span class="badge info">Cloudflare{{if .CFProxied}} · proxy{{end}}</span>{{else}}<span class="mute small">manual</span>{{end}}</td>
@@ -20,7 +20,7 @@
   </tr>
   {{$site := .}}{{range index $.Data.SiteHosts .ID}}
   <tr data-row class="sub-row">
-    <td><a class="cell-main" href="/sites/{{$site.ID}}/files?p={{.DocRoot}}"><svg class="i"><use href="/static/icons.svg#folder"/></svg><span>{{.Host}}<span class="cell-sub"> · în {{$site.Domain}}</span></span></a></td>
+    <td><a class="cell-main" href="/sites/{{$site.ID}}/files?p={{.DocRoot}}"><svg class="i"><use href="/static/icons.svg#folder"/></svg><span>{{.Host}}<span class="cell-sub"> · în {{$site.Domain}}{{with index $.Data.Redirects $site.ID .ID}}{{if .Target}} → {{.Target}}{{end}}{{end}}</span></span></a></td>
     <td><span class="tag">{{if eq $site.Kind "php"}}PHP {{$site.PHPVersion}}{{else}}HTML static{{end}}</span></td>
     <td>{{if index $.Data.HostSSL .ID}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
     <td class="hide-sm">{{if .CFZone}}<span class="badge info">Cloudflare</span>{{else}}<span class="mute small">manual</span>{{end}}</td>
@@ -112,7 +112,7 @@
       <div class="stack">
         <label class="check"><input type="checkbox" name="panel_alias" value="1" checked> Panel la panel.&lt;domeniu&gt; și admin.&lt;domeniu&gt;</label>
         {{if .Data.CFReady}}
-        <label class="check"><input type="checkbox" name="cloudflare" value="1" checked> Creează înregistrările DNS în Cloudflare</label>
+        <label class="check"><input type="checkbox" name="cloudflare" value="1" checked> Creează înregistrările DNS în Cloudflare <span class="hint">cu certificat wildcard emis automat și orice subdomeniu activ</span></label>
         <label class="check"><input type="checkbox" name="cf_proxied" value="1"> Proxy Cloudflare (nor portocaliu)</label>
         {{else}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg><span>Pentru DNS automat adaugă un token Cloudflare în <a href="/settings">Setări</a>.</span></p>{{end}}
       </div>
@@ -124,6 +124,14 @@
 {{end}}
 
 {{/* Subdomain dialog; .Data.Parents = the domains to choose from. */}}
+{{/* Fields of a domain's redirect. Call with a store.Redirect, or nil for a new domain. */}}
+{{define "redirectFields"}}
+<label class="field">{{if .}}Adresa{{else}}Redirecționează spre (opțional){{end}}<input name="redirect" value="{{with .}}{{.Target}}{{end}}" placeholder="https://alt-site.md/?utm_source=exemplu.md" maxlength="2000"{{if .}} required{{end}} autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url">
+  <span class="hint">{{if .}}Poate avea cale și parametri, de exemplu <code>?utm_source=…</code>.{{else}}Lasă gol pentru un site obișnuit. Cu o adresă aici, vizitatorii ajung direct la ea.{{end}}</span></label>
+<label class="field">Tip<select name="redirect_code"><option value="302">302, temporar: îl poți schimba oricând</option><option value="301"{{with .}}{{if eq .Code 301}} selected{{end}}{{end}}>301, permanent: browserele și Google îl țin minte</option></select></label>
+<label class="check"><input type="checkbox" name="redirect_path" value="1"{{with .}}{{if .KeepPath}} checked{{end}}{{end}}> <span>păstrează pagina cerută <span class="mute small">/contact ajunge la /contact pe noua adresă; nebifat, toate paginile duc exact la adresa de mai sus</span></span></label>
+{{end}}
+
 {{define "newSubDialog"}}
 {{if .Data.Parents}}
 <dialog id="new-sub" aria-labelledby="new-sub-title">
@@ -135,6 +143,7 @@
         <label class="field">Subdomeniu<input name="name" placeholder="blog" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
         <label class="field">Domeniu<select name="parent">{{range .Data.Parents}}<option>{{.}}</option>{{end}}</select></label>
       </div>
+      {{template "redirectFields"}}
       <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg><span>Fișierele stau în folderul domeniului, în <code>public_html/&lt;subdomeniu.domeniu&gt;</code>, lângă ale domeniului principal. Subdomeniul rulează PHP dacă site-ul e PHP; altfel servește fișiere statice.</span></p>
       {{if .Admin}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Pentru WordPress nou, Node.js, Python sau Docker pe un subdomeniu, creează un „Site nou” cu numele complet al subdomeniului. Un WordPress din backup se importă într-un subdomeniu din pagina Backup.</span></p>{{end}}
     </div>

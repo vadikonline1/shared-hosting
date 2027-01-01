@@ -115,6 +115,9 @@ func (s *Store) AddSiteHost(h *SiteHost) error {
 }
 
 func (s *Store) DeleteSiteHost(id int64) error {
+	if _, err := s.db.Exec(`DELETE FROM site_redirects WHERE host_id=?`, id); err != nil {
+		return err // ids are used again
+	}
 	_, err := s.db.Exec(`DELETE FROM site_hosts WHERE id=?`, id)
 	return err
 }

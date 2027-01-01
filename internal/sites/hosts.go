@@ -533,6 +533,8 @@ type HostInfo struct {
 	Stopped, WordPress bool
 	// WebDir is the part of Dir that is served ("" = all): Laravel's public/.
 	WebDir string
+	// Redirect is where its visitors are sent (zero = nowhere).
+	Redirect store.Redirect
 }
 
 // HostState is one domain of a site, for the menus that open, restart or
@@ -578,13 +580,15 @@ func (m *Manager) Hosts(site *store.Site) []HostInfo {
 		out[0].Shared = m.SharedCert(site.Domain)
 		out[0].SSL = out[0].Shared != ""
 	}
+	all, _ := m.Store.Redirects()
+	out[0].Redirect = all[site.ID][0]
 	st := m.sslStates()
 	for i := range hosts {
 		h := &hosts[i]
 		names := hostNames(site, hosts, h.Host)
 		x := HostInfo{ID: h.ID, Host: h.Host, Names: names, Dir: h.DocRoot(), SSL: h.SSL, CFZone: h.CFZone,
 			Stopped: site.Suspended || h.Stopped, WordPress: m.wordPressIn(site, h.DocRoot()), WebDir: h.WebDir,
-			Sub: parentOf(site, hosts, h.Host) != "", Cert: m.cert(h.Host, site.ID, names, st)}
+			Sub: parentOf(site, hosts, h.Host) != "", Redirect: all[site.ID][h.ID], Cert: m.cert(h.Host, site.ID, names, st)}
 		x.Shared = m.hostShared(h, !x.Sub)
 		x.SSL = x.SSL || x.Shared != ""
 		out = append(out, x)

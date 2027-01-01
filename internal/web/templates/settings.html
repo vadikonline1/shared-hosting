@@ -104,8 +104,8 @@
         </select></label>
       <label class="field">E-mail de contact <span class="hint">obligatoriu pentru ZeroSSL</span><input name="ssl_email" type="email" value="{{.Data.SSLEmail}}" placeholder="admin@exemplu.ro" autocomplete="off"></label>
     </div>
-    <label class="check"><input type="checkbox" name="ssl_auto" value="1" {{if .Data.SSLAuto}}checked{{end}}> emite automat certificat pentru domeniile al căror DNS duce direct la acest server</label>
-    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Domeniile cu DNS în Cloudflare primesc certificat wildcard (<code>domeniu</code> + <code>*.domeniu</code>), folosit automat de toate subdomeniile. La celelalte, subdomeniile se adaugă în certificatul domeniului, care se emite din nou. După emitere, site-ul trece pe HTTPS. Domeniile aflate în spatele unui proxy (norul portocaliu Cloudflare) primesc certificat doar la apăsarea butonului. DNS-ul se compară cu IP-ul public din Rețea{{with .Data.PublicIP}} (<code>{{.}}</code>){{end}}.</span></p>
+    <label class="check"><input type="checkbox" name="ssl_auto" value="1" {{if .Data.SSLAuto}}checked{{end}}> emite automat certificat pentru domeniile din Cloudflare și pentru cele al căror DNS duce direct la acest server</label>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Domeniile cu DNS în Cloudflare primesc singure, la câteva minute după adăugare, certificat wildcard (<code>domeniu</code> + <code>*.domeniu</code>), folosit automat de toate subdomeniile, și cu norul portocaliu pornit. La celelalte, subdomeniile se adaugă în certificatul domeniului, care se emite din nou. După emitere, site-ul trece pe HTTPS. Domeniile aflate în spatele altui proxy, cu DNS-ul în altă parte, primesc certificat doar la apăsarea butonului. DNS-ul se compară cu IP-ul public din Rețea{{with .Data.PublicIP}} (<code>{{.}}</code>){{end}}.</span></p>
     <div class="form-actions"><button>Salvează</button></div>
   </form>
   <div class="card-head"><div><h2>Certificate pe domenii</h2></div></div>
@@ -216,6 +216,11 @@
     </div>
   </form>
   <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Chat ID: scrie-i botului un mesaj, apoi deschide <code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code> și copiază <code>chat.id</code>. Pentru un grup, adaugă botul în grup. Pentru un topic, apasă lung (sau clic dreapta) pe topic în Telegram, alege „Copy Link” și lipește linkul în câmpul Topic: chat ID se completează singur. Fără topic, mesajele ajung în grup (în „General”).</span></p>
+  {{with .Data.HostMail}}<details class="fold host-mail"><summary>DNS pentru e-mailurile trimise de panel</summary>
+    <p class="small">Fără aceste două înregistrări, Gmail și alte servicii refuză alertele, linkurile de autentificare și codurile. Dacă domeniul e în Cloudflare și tokenul din Setări are acces la el, sau dacă DNS-ul lui e pe acest server, panelul le adaugă singur. Altfel, adaugă-le la furnizorul DNS. Dacă numele are deja o înregistrare SPF, nu face a doua: pune adresa serverului în cea existentă.</p>
+    <div class="table-wrap"><table><thead><tr><th>Tip</th><th>Nume</th><th>Valoare</th></tr></thead>
+    <tbody>{{range .}}<tr><td>{{.Type}}</td><td class="wrap-any"><code class="wrap">{{.Name}}</code></td><td class="wrap-any"><code class="wrap">{{.Content}}</code></td></tr>{{end}}</tbody></table></div>
+  </details>{{end}}
 </section>
 <section class="card" id="apps" data-tab>
   <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#box"/></svg>Aplicații</h2>{{if .Data.AppsEnabled}}<span class="badge on">Docker rootless</span>{{else}}<span class="badge">indisponibil</span>{{end}}</div>

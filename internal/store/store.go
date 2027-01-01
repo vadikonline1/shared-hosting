@@ -215,6 +215,14 @@ CREATE TABLE IF NOT EXISTS site_docker (
   at INTEGER NOT NULL,
   PRIMARY KEY (site_id, host_id)
 );
+CREATE TABLE IF NOT EXISTS site_redirects (
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  host_id INTEGER NOT NULL,               -- site_hosts.id, 0 = the site's own domain
+  target TEXT NOT NULL,
+  code INTEGER NOT NULL,
+  keep_path INTEGER NOT NULL,
+  PRIMARY KEY (site_id, host_id)
+);
 CREATE TABLE IF NOT EXISTS site_dns (
   site_id INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
   serial INTEGER NOT NULL DEFAULT 0,

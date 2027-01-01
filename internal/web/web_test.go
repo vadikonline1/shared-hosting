@@ -667,6 +667,8 @@ func TestCronSFTPBackup(t *testing.T) {
 	}
 	if _, body := e.get("/backups"); !strings.Contains(body, "zilnic · ultimele 2") {
 		t.Fatal("schedule not shown")
+	} else if !strings.Contains(body, `data-open="target-2"`) || !strings.Contains(body, `<dialog id="target-2"`) {
+		t.Fatal("edit dialog missing")
 	}
 	for i := 0; i < 3; i++ {
 		if _, body := e.post("/sites/1/backups/now", url.Values{"target": {"2"}}); !strings.Contains(body, "Backup creat") {

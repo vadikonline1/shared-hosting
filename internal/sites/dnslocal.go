@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/dnszone"
+	"github.com/vadikonline1/shared-hosting/internal/mail"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -72,10 +74,22 @@ func addrType(ip net.IP) string {
 	return "A"
 }
 
-// autoRecords are the records the panel keeps in a local zone: the site's
-// host names, glue for nameservers inside the zone and, with mail, MX,
-// SPF, DKIM and DMARC. The ones left to Cloudflare are out.
+// autoRecords are the records the panel keeps in a local zone, without the
+// released ones.
 func (m *Manager) autoRecords(site *store.Site) []dnszone.Record {
+	released, _ := m.Store.ReleasedDNS(site.ID)
+	var out []dnszone.Record
+	for _, r := range m.allAutoRecords(site) {
+		if err := r.Check(site.Domain); err == nil && !released[autoKey(r.Type, r.Name, r.Content)] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// allAutoRecords are the site's host names, glue for nameservers inside the
+// zone and, with mail, MX, SPF, DKIM and DMARC.
+func (m *Manager) allAutoRecords(site *store.Site) []dnszone.Record {
 	var out []dnszone.Record
 	ip := net.ParseIP(m.PublicIP())
 	if ip != nil {
@@ -103,14 +117,12 @@ func (m *Manager) autoRecords(site *store.Site) []dnszone.Record {
 			}
 		}
 	}
-	released, _ := m.Store.ReleasedDNS(site.ID)
-	var ok []dnszone.Record
-	for _, r := range out {
-		if err := r.Check(site.Domain); err == nil && !released[autoKey(r.Type, r.Name, r.Content)] {
-			ok = append(ok, r)
+	if recs, err := m.hostMailIn(site.Domain); err == nil {
+		for _, r := range recs {
+			out = append(out, dnszone.Record{Name: r.Name, Type: r.Type, Content: r.Content})
 		}
 	}
-	return ok
+	return slices.DeleteFunc(out, func(r dnszone.Record) bool { return r.Check(site.Domain) != nil })
 }
 
 func userRecords(list []store.DNSRecord) []dnszone.Record {
@@ -139,8 +151,64 @@ func (m *Manager) LocalZone(site *store.Site) (dnszone.Zone, error) {
 	return z, nil
 }
 
-// AutoDNSRecords lists the records the panel manages in a local zone.
-func (m *Manager) AutoDNSRecords(site *store.Site) []dnszone.Record { return m.autoRecords(site) }
+// AutoDNS is a record the panel makes itself; Key names it.
+type AutoDNS struct {
+	Key string
+	dnszone.Record
+}
+
+// AutoDNSRecords lists the records the panel makes for a site, also for its
+// domains that have their own zone in Cloudflare. Those in Cloudflare have
+// the TTL and proxy state from there.
+func (m *Manager) AutoDNSRecords(site *store.Site) []AutoDNS {
+	recs := m.autoRecords(site)
+	released, _ := m.Store.ReleasedDNS(site.ID)
+	targets, _ := m.cfTargets(site)
+	for _, t := range targets {
+		if t.origin == site.Domain {
+			continue
+		}
+		autos, _ := m.cfAutos(t)
+		for _, key := range slices.Sorted(maps.Keys(autos)) {
+			if a := autos[key]; !released[key] {
+				recs = append(recs, dnszone.Record{Name: a.Name, Type: a.Type, Content: a.Content, Priority: a.Priority, TTL: dnszone.AutoTTL})
+			}
+		}
+	}
+	links, _ := m.Store.DNSLinks(site.ID)
+	out := make([]AutoDNS, 0, len(recs))
+	for _, r := range recs {
+		key := autoKey(r.Type, r.Name, r.Content)
+		if l, ok := links[key]; ok {
+			there := parseCFRec(l.There)
+			r.TTL, r.Proxied = there.TTL, there.Proxied
+		}
+		out = append(out, AutoDNS{key, r})
+	}
+	return out
+}
+
+// pruneReleased forgets the released host records of a site that is only
+// served here once the host is gone, so that a new one starts afresh. The
+// Cloudflare sync does the same for the others.
+func (m *Manager) pruneReleased(site *store.Site) error {
+	released, err := m.Store.ReleasedDNS(site.ID)
+	if err != nil || len(released) == 0 || net.ParseIP(m.PublicIP()) == nil || m.CFLinked(site) {
+		return err
+	}
+	now := map[string]bool{mailHostKey(site): true} // stays while mail is off
+	for _, r := range m.allAutoRecords(site) {
+		now[autoKey(r.Type, r.Name, r.Content)] = true
+	}
+	for key := range released {
+		if strings.HasPrefix(key, "auto:addr ") && !now[key] {
+			if err := m.Store.SetReleasedDNS(site.ID, key, false); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 // SyncLocalDNS writes every local zone (bumping serials that changed) and
 // asks root to load them.
@@ -167,6 +235,9 @@ func (m *Manager) syncLocalDNS() error {
 		site, err := m.Store.Site(id)
 		if err != nil {
 			continue
+		}
+		if err := m.pruneReleased(site); err != nil {
+			return err
 		}
 		z, err := m.LocalZone(site)
 		if err != nil {
@@ -243,8 +314,9 @@ func (m *Manager) recordOrigin(site *store.Site, name string) (string, bool, err
 	return origin, linked(origin), nil
 }
 
-// checkRecord validates a new record, or the new form of record id.
-func (m *Manager) checkRecord(site *store.Site, id int64, r *dnszone.Record) (linked bool, err error) {
+// checkRecord validates a new record, or the new form of the one with a link
+// key (of a user or automatic).
+func (m *Manager) checkRecord(site *store.Site, key string, r *dnszone.Record) (linked bool, err error) {
 	origin, linked, err := m.recordOrigin(site, r.Name)
 	if err != nil {
 		return false, err
@@ -277,11 +349,20 @@ func (m *Manager) checkRecord(site *store.Site, id int64, r *dnszone.Record) (li
 	if err != nil {
 		return linked, err
 	}
-	recs = slices.DeleteFunc(recs, func(x store.DNSRecord) bool { return x.ID == id })
+	recs = slices.DeleteFunc(recs, func(x store.DNSRecord) bool { return recKey(x.ID) == key })
 	if len(recs) > 2000 {
 		return linked, errors.New("prea multe înregistrări în zonă")
 	}
-	return linked, dnszone.Conflicts(*r, append(m.autoRecords(site), userRecords(recs)...))
+	if r.Proxied && r.Name == mail.Host(site.Domain) && m.Store.MailEnabled(site.ID) {
+		return linked, fmt.Errorf("%s nu poate trece prin proxy-ul Cloudflare (norul portocaliu): acesta lasă doar traficul web, iar e-mailul s-ar opri", r.Name)
+	}
+	others := userRecords(recs)
+	for _, a := range m.AutoDNSRecords(site) {
+		if a.Key != key {
+			others = append(others, a.Record)
+		}
+	}
+	return linked, dnszone.Conflicts(*r, others)
 }
 
 // AddDNSRecord adds a user record, right away in Cloudflare too when the
@@ -293,7 +374,7 @@ func (m *Manager) AddDNSRecord(ctx context.Context, siteID int64, r dnszone.Reco
 	if err != nil {
 		return err
 	}
-	linked, err := m.checkRecord(site, 0, &r)
+	linked, err := m.checkRecord(site, "", &r)
 	if err != nil {
 		return err
 	}
@@ -321,7 +402,7 @@ func (m *Manager) UpdateDNSRecord(ctx context.Context, siteID, id int64, r dnszo
 	if i < 0 {
 		return store.ErrNotFound
 	}
-	linked, err := m.checkRecord(site, id, &r)
+	linked, err := m.checkRecord(site, recKey(id), &r)
 	if err != nil {
 		return err
 	}
@@ -331,6 +412,98 @@ func (m *Manager) UpdateDNSRecord(ctx context.Context, siteID, id int64, r dnszo
 		return err
 	}
 	return m.recordChanged(ctx, siteID, linked, recKey(id), func() error { return m.Store.UpdateDNSRecord(&old) })
+}
+
+// UpdateAutoDNS changes a record the panel makes itself. With another name,
+// type or value the panel stops making it (RestoreAutoDNS takes it back) and
+// it becomes a user record. The TTL and proxy state are Cloudflare's, so
+// there changing only those leaves it automatic.
+func (m *Manager) UpdateAutoDNS(ctx context.Context, siteID int64, key string, r dnszone.Record) error {
+	m.cfMu.Lock()
+	defer m.cfMu.Unlock()
+	site, err := m.Store.Site(siteID)
+	if err != nil {
+		return err
+	}
+	autos := m.AutoDNSRecords(site)
+	i := slices.IndexFunc(autos, func(a AutoDNS) bool { return a.Key == key })
+	if i < 0 {
+		return errors.New("înregistrarea nu mai e automată: reîncarcă pagina și modific-o din listă")
+	}
+	a := autos[i].Record
+	_, inCF, err := m.recordOrigin(site, a.Name)
+	if err != nil {
+		return err
+	}
+	linked, err := m.checkRecord(site, key, &r)
+	if err != nil {
+		return err
+	}
+	var link store.DNSLink
+	if inCF {
+		links, err := m.Store.DNSLinks(siteID)
+		if err != nil {
+			return err
+		}
+		if _, ok := links[key]; !ok { // not there yet
+			res, err := m.syncSiteLocked(ctx, siteID)
+			if links, _ = m.Store.DNSLinks(siteID); links[key].CFID == "" {
+				return errors.Join(err, res.err(), fmt.Errorf("%s nu e în Cloudflare, doar în zona locală sau schimbată între timp: reîncarcă pagina", AutoName(key)))
+			}
+		}
+		link = links[key]
+	}
+	n, was := fromZone(r), fromZone(a)
+	if n == was {
+		return nil
+	}
+	if inCF && linked && n.core() == was.core() {
+		c, err := m.dns()
+		if err != nil {
+			return err
+		}
+		got, err := c.PatchRecord(ctx, link.Zone, link.CFID, n.toCF(""))
+		if err != nil {
+			return err
+		}
+		link.There, link.Modified = fromCF(got).json(), got.ModifiedOn.UnixMilli()
+		if err := m.Store.SetDNSLink(siteID, link); err != nil {
+			return err
+		}
+		res, err := m.syncSiteLocked(ctx, siteID) // notes the domain's proxy state
+		return errors.Join(err, res.err())
+	}
+
+	rec := n.toStore(siteID)
+	rec.UpdatedAt = time.Now().Unix()
+	if err := m.Store.AddDNSRecord(&rec); err != nil {
+		return err
+	}
+	now := recKey(rec.ID)
+	undo := func() error {
+		links, err := m.Store.DNSLinks(siteID)
+		if l, ok := links[now]; ok {
+			l.Key = key
+			err = errors.Join(m.Store.SetDNSLink(siteID, l), m.Store.DeleteDNSLink(siteID, now))
+		}
+		err = errors.Join(err, m.Store.DeleteDNSRecord(siteID, rec.ID), m.Store.SetReleasedDNS(siteID, key, false))
+		if inCF { // puts back what was already changed there
+			_, _ = m.syncSiteLocked(ctx, siteID)
+		}
+		return err
+	}
+	if err := m.Store.SetReleasedDNS(siteID, key, true); err != nil {
+		return errors.Join(err, undo())
+	}
+	// The same record in Cloudflare is changed in place. Under another name
+	// it is deleted by its old link and made again.
+	if inCF && r.Name == a.Name {
+		link.Key = now
+		if err := errors.Join(m.Store.SetDNSLink(siteID, link), m.Store.DeleteDNSLink(siteID, key)); err != nil {
+			return errors.Join(err, undo())
+		}
+	}
+	return m.recordChanged(ctx, siteID, linked || inCF, now, undo)
 }
 
 // recordChanged publishes a change of a user record. One that Cloudflare

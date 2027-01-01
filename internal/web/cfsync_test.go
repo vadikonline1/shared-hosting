@@ -402,7 +402,7 @@ func TestCFSyncBothWays(t *testing.T) {
 		t.Fatalf("%v", r)
 	}
 	id, _ := e.rec("A", "api.ex.ro")
-	if _, body := e.get(fmt.Sprintf("/sites/1?edit=%d", id)); !strings.Contains(body, `value="198.51.100.1"`) {
+	if _, body := e.get(fmt.Sprintf("/sites/1?edit=%d", id)); !strings.Contains(body, `>198.51.100.1</textarea>`) {
 		t.Fatal("edit form")
 	}
 	e.post(fmt.Sprintf("/sites/1/dns/records/%d", id), url.Values{"name": {"api"}, "type": {"A"}, "content": {"198.51.100.2"}, "ttl": {"600"}})
@@ -532,6 +532,122 @@ func TestCFSyncAutomaticRecords(t *testing.T) {
 		t.Fatal("synced without an address")
 	}
 	e.want("A", "ex.ro", "203.0.113.8")
+}
+
+// Every record can be edited, also the ones the panel makes.
+func TestCFEditAutomatic(t *testing.T) {
+	e := newCFEnv(t)
+	e.post("/sites", url.Values{"domain": {"ex.ro"}, "kind": {"php"}, "cloudflare": {"1"}})
+	e.post("/sites/1/mail/enable", url.Values{})
+	e.post("/sites/subdomain", url.Values{"name": {"blog"}, "parent": {"ex.ro"}})
+	e.sync()
+	e.settled()
+	edit := func(key string, v url.Values) string {
+		t.Helper()
+		v.Set("key", key)
+		_, body := e.post("/sites/1/dns/auto", v)
+		return body
+	}
+	released := func() string { return strings.Join(e.srv.Sites.ReleasedRecords(&store.Site{ID: 1}), ",") }
+
+	// Each row has its edit link, and the form has what the record has.
+	_, body := e.get("/sites/1")
+	autos := e.srv.Sites.AutoDNSRecords(mustSite(e, 1))
+	if len(autos) < 7 {
+		t.Fatalf("%+v", autos)
+	}
+	for _, a := range autos {
+		if n := strings.Count(body, "Modifică "+a.Type+" "+a.Name+`"`); n < 1 {
+			t.Fatalf("no edit for %s", a.Key)
+		}
+		if _, form := e.get("/sites/1?edit=" + url.QueryEscape(a.Key)); !strings.Contains(form, `action="/sites/1/dns/auto"`) || !strings.Contains(form, `value="`+a.Key+`"`) || !strings.Contains(form, `value="`+a.Name+`"`) {
+			t.Fatalf("form of %s", a.Key)
+		}
+	}
+
+	// Only TTL and proxy: still the panel's, and shown as it is there.
+	www := "auto:addr www.ex.ro"
+	cid, _ := e.cf.find("A", "www.ex.ro")
+	edit(www, url.Values{"name": {"www.ex.ro"}, "type": {"A"}, "content": {"203.0.113.7"}, "ttl": {"600"}})
+	if fmt.Sprint(e.cf.recs[cid]["ttl"]) != "600" || released() != "" {
+		t.Fatalf("%v %s", e.cf.recs[cid], released())
+	}
+	if _, form := e.get("/sites/1?edit=" + url.QueryEscape(www)); !strings.Contains(form, `value="600"`) {
+		t.Fatal("TTL not shown")
+	}
+	edit(www, url.Values{"name": {"www"}, "type": {"A"}, "content": {"203.0.113.7"}, "proxied": {"1"}})
+	if e.cf.recs[cid]["proxied"] != true || released() != "" {
+		t.Fatalf("%v", e.cf.recs[cid])
+	}
+	e.settled()
+
+	// Another value: changed in place at once, in BIND too, and now the user's.
+	e.post("/sites/1/dns/local", url.Values{"on": {"1"}})
+	if body := edit(www, url.Values{"name": {"www"}, "type": {"A"}, "content": {"198.51.100.9"}}); !strings.Contains(body, "modificată") {
+		t.Fatal("edit A")
+	}
+	e.want("A", "www.ex.ro", "198.51.100.9")
+	if now, _ := e.cf.find("A", "www.ex.ro"); now != cid || e.cf.recs[cid]["comment"] != cloudflare.UserMarker || released() != www {
+		t.Fatalf("%v %s", e.cf.recs[cid], released())
+	}
+	if z := e.zone(); !strings.Contains(z, "www.ex.ro.\t300\tIN\tA\t198.51.100.9") || strings.Contains(z, "www.ex.ro.\t3600") {
+		t.Fatalf("%s", z)
+	}
+	e.settled()
+	if body := edit(www, url.Values{"name": {"www"}, "type": {"A"}, "content": {"198.51.100.1"}}); !strings.Contains(body, "nu mai e automată") {
+		t.Fatal("edited twice from an old page")
+	}
+
+	// Mail records.
+	edit("auto:mx ex.ro", url.Values{"name": {"ex.ro"}, "type": {"MX"}, "content": {"mx.alt.ro"}, "priority": {"5"}})
+	edit("auto:spf ex.ro", url.Values{"name": {"ex.ro"}, "type": {"TXT"}, "content": {"v=spf1 mx include:alt.ro -all"}})
+	edit("auto:dmarc _dmarc.ex.ro", url.Values{"name": {"_dmarc"}, "type": {"TXT"}, "content": {"v=DMARC1; p=none"}})
+	e.want("MX", "ex.ro", "mx.alt.ro")
+	e.want("TXT", "_dmarc.ex.ro", `"v=DMARC1; p=none"`)
+	if !strings.Contains(e.zone(), "MX\t5 mx.alt.ro.") || strings.Count(e.zone(), "v=spf1") != 1 {
+		t.Fatalf("%s", e.zone())
+	}
+	e.settled()
+	if body := edit("auto:addr mail.ex.ro", url.Values{"name": {"mail"}, "type": {"A"}, "content": {"203.0.113.7"}, "proxied": {"1"}}); !strings.Contains(body, "nu poate trece prin proxy") {
+		t.Fatal("mail behind the proxy")
+	}
+
+	// Another name and type.
+	edit("auto:addr blog.ex.ro", url.Values{"name": {"posta"}, "type": {"CNAME"}, "content": {"alt.ro"}})
+	e.want("A", "blog.ex.ro", "")
+	e.want("CNAME", "posta.ex.ro", "alt.ro")
+	e.settled()
+
+	// Refused here: nothing changes, and the form keeps what was typed.
+	apex := "auto:addr ex.ro"
+	if body := edit(apex, url.Values{"name": {"@"}, "type": {"A"}, "content": {"nu-e-ip"}}); !strings.Contains(body, "adresă A invalidă") || !strings.Contains(body, ">nu-e-ip</textarea>") {
+		t.Fatal("typed value lost")
+	}
+	if _, body := e.get("/sites/1?edit=" + url.QueryEscape(apex)); strings.Contains(body, "nu-e-ip") {
+		t.Fatal("draft in a fresh form")
+	}
+	// Refused by Cloudflare: undone on both sides.
+	before := released()
+	if body := edit(apex, url.Values{"name": {"@"}, "type": {"A"}, "content": {"255.255.255.255"}}); !strings.Contains(body, "Content for A record") {
+		t.Fatal("refusal not shown")
+	}
+	if id, _ := e.rec("A", "ex.ro"); id != 0 || released() != before {
+		t.Fatalf("not undone: %s", released())
+	}
+	e.want("A", "ex.ro", "203.0.113.7")
+	e.settled()
+
+	// Back to automatic.
+	for _, key := range strings.Split(released(), ",") {
+		e.post("/sites/1/dns/restore", url.Values{"key": {key}})
+	}
+	if released() != "" {
+		t.Fatal(released())
+	}
+	e.want("A", "www.ex.ro", "203.0.113.7")
+	e.want("MX", "ex.ro", "mail.ex.ro")
+	e.want("A", "blog.ex.ro", "203.0.113.7")
+	e.settled()
 }
 
 func TestCFSyncTrouble(t *testing.T) {

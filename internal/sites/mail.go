@@ -67,7 +67,14 @@ func (m *Manager) writeMail() error {
 }
 
 // WriteMail is called at startup so the files always match the store.
-func (m *Manager) WriteMail() error { return m.writeMail() }
+func (m *Manager) WriteMail() error {
+	if m.Mail != nil && m.Mail.Host != "" {
+		if _, err := m.Mail.GenerateDKIM(m.Mail.Host); err != nil {
+			log.Printf("DKIM %s: %v", m.Mail.Host, err)
+		}
+	}
+	return m.writeMail()
+}
 
 // EnableMail turns a site's domain into a mail domain with its own DKIM key.
 // With Cloudflare, the MX/SPF/DKIM/DMARC records are published right away.
@@ -147,6 +154,9 @@ func (m *Manager) removeMail(ctx context.Context, siteID int64) error {
 		}
 	}
 	_ = m.Mail.RemoveDomain(site.Domain)
+	if site.Domain == m.Mail.Host {
+		return nil // the server still signs with it
+	}
 	return m.Mail.RemoveDKIM(site.Domain)
 }
 
@@ -486,6 +496,109 @@ func (m *Manager) MailRecords(site *store.Site) ([]MailRecord, error) {
 	}...), nil
 }
 
+// HostMailRecords are the SPF and DKIM of the server's own name, which its
+// alerts and login links come from: without them Gmail refuses those. None
+// when the name is a site with mail, which has its own.
+func (m *Manager) HostMailRecords() ([]MailRecord, error) {
+	if m.Mail == nil || m.Mail.Host == "" {
+		return nil, nil
+	}
+	host, ip := m.Mail.Host, net.ParseIP(m.PublicIP())
+	if ip == nil {
+		return nil, nil
+	}
+	list, err := m.Store.Sites()
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range list {
+		if s.Domain == host && m.Store.MailEnabled(s.ID) {
+			return nil, nil
+		}
+	}
+	dkim, err := m.Mail.GenerateDKIM(host)
+	if err != nil {
+		return nil, err
+	}
+	mech := "ip4:"
+	if ip.To4() == nil {
+		mech = "ip6:"
+	}
+	return []MailRecord{
+		{Type: "TXT", Name: host, Content: "v=spf1 " + mech + ip.String() + " ~all"},
+		{Type: "TXT", Name: m.Mail.DKIMSelector() + "._domainkey." + host, Content: dkim},
+	}, nil
+}
+
+// hostMailIn are those records when they belong to the part of a zone that
+// starts at origin.
+func (m *Manager) hostMailIn(origin string) ([]MailRecord, error) {
+	if m.Mail == nil || m.Mail.Host != origin && !under(m.Mail.Host, origin) {
+		return nil, nil
+	}
+	owners, err := m.cfOwners()
+	if err != nil || originOf(owners, m.Mail.Host) != origin {
+		return nil, err
+	}
+	return m.HostMailRecords()
+}
+
+// ensureHostMail publishes them when the name's zone is in Cloudflare but no
+// site here is linked to it. A linked site gets them from the sync. Records
+// somebody else made there stay.
+func (m *Manager) ensureHostMail(ctx context.Context) error {
+	if m.Mail == nil || m.Mail.Host == "" || m.Store.Setting(SettingCFToken) == "" {
+		return nil
+	}
+	recs, err := m.HostMailRecords()
+	if err != nil || len(recs) == 0 {
+		return err
+	}
+	owners, err := m.cfOwners()
+	if err != nil {
+		return err
+	}
+	if origin := originOf(owners, m.Mail.Host); origin != "" {
+		site, err := m.Store.Site(owners[origin])
+		if err != nil {
+			return err
+		}
+		targets, err := m.cfTargets(site)
+		if err != nil || slices.ContainsFunc(targets, func(t cfTarget) bool { return t.origin == origin }) {
+			return err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	c, err := m.dns()
+	if err != nil {
+		return err
+	}
+	zone, _, err := c.ZoneFor(ctx, m.Mail.Host)
+	if err != nil {
+		return nil // not in this account
+	}
+	m.cfMu.Lock()
+	defer m.cfMu.Unlock()
+	list, err := c.ListRecords(ctx, zone)
+	if err != nil {
+		return err
+	}
+	for _, r := range recs {
+		there := slices.ContainsFunc(list, func(e cloudflare.Record) bool {
+			return e.Name == r.Name && autoKind(e.Type, fromCF(e).Content) == autoKind(r.Type, r.Content) &&
+				(e.Comment != cloudflare.Marker || fromCF(e).Content == r.Content)
+		})
+		if there {
+			continue
+		}
+		if err := c.Ensure(ctx, zone, cloudflare.Record{Type: r.Type, Name: r.Name, Content: r.Content}, recordKind(r)); err != nil && !errors.Is(err, cloudflare.ErrForeign) {
+			return err
+		}
+	}
+	return nil
+}
+
 func recordKind(r MailRecord) func(cloudflare.Record) bool {
 	if r.Type != "TXT" {
 		return nil
@@ -590,7 +703,7 @@ func (m *Manager) SyncMailDNS(ctx context.Context, siteID int64) ([]MailRecord, 
 	}
 	for i, r := range recs {
 		if released[autoKey(r.Type, r.Name, r.Content)] {
-			recs[i].Status = "modificată în Cloudflare, lăsată neschimbată"
+			recs[i].Status = "modificată de mână, lăsată neschimbată"
 			continue
 		}
 		cr := cloudflare.Record{Type: r.Type, Name: r.Name, Content: r.Content}

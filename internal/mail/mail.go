@@ -34,6 +34,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -44,6 +45,7 @@ type Dir struct {
 	VmailDir      string // e.g. /var/vmail (mail store, owned by vmail)
 	ReloadTrigger string // written to request a Dovecot/Exim reload
 	Selector      string // DKIM selector, default "hpanel"
+	Host          string // the server's name: its own mail is signed too
 }
 
 type Mailbox struct {
@@ -124,6 +126,13 @@ func (d *Dir) Write(domains []string, boxes []Mailbox, aliases []Alias) error {
 		dom.WriteString(n + "\n")
 		if _, err := os.Stat(d.keyPath(n)); err == nil {
 			dk.WriteString(n + ": " + n + "\n")
+		}
+	}
+	// The server's own mail (alerts, login links) comes from its host name,
+	// which is no mail domain.
+	if d.Host != "" && !slices.Contains(domains, d.Host) {
+		if _, err := os.Stat(d.keyPath(d.Host)); err == nil && domainRe.MatchString(d.Host) {
+			dk.WriteString(d.Host + ": " + d.Host + "\n")
 		}
 	}
 	quotaField := "userdb_quota_rule=*:storage=%dM"

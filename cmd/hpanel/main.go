@@ -498,7 +498,7 @@ func eximBin() string {
 }
 
 func mailDir(cfg *config.Config) *mail.Dir {
-	return &mail.Dir{Path: cfg.Mail.Dir, VmailDir: cfg.Mail.VmailDir, ReloadTrigger: cfg.Mail.ReloadTrigger, Selector: cfg.Mail.DKIMSelector}
+	return &mail.Dir{Path: cfg.Mail.Dir, VmailDir: cfg.Mail.VmailDir, ReloadTrigger: cfg.Mail.ReloadTrigger, Selector: cfg.Mail.DKIMSelector, Host: strings.ToLower(cfg.Hostname)}
 }
 
 // setupPage serves the installer's page until it is filled in; the installer

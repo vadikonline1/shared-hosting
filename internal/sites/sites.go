@@ -339,6 +339,10 @@ func (m *Manager) Apply() error {
 	if err := m.writePython(all, py); err != nil {
 		return fmt.Errorf("aplicațiile Python și Rust: %w", err)
 	}
+	redirects, err := m.Store.Redirects()
+	if err != nil {
+		return err
+	}
 	php := m.writePHP(all)
 	var list []ols.Site
 	for _, s := range all {
@@ -358,10 +362,14 @@ func (m *Manager) Apply() error {
 				o.DenyDirs = append(o.DenyDirs, h.Host)
 			}
 		}
-		list = append(list, m.withDocker(o, dock[s.ID], 0, s.DocRoot()))
+		main := m.withDocker(o, dock[s.ID], 0, s.DocRoot())
+		main.Redirect = toRedirect(redirects[s.ID][0])
+		list = append(list, main)
 		for i := range hosts[s.ID] {
-			h := &hosts[s.ID][i]
-			list = append(list, m.withDocker(m.hostOLS(&s, hosts[s.ID], h, o), dock[s.ID], h.ID, h.DocRoot()))
+			x := &hosts[s.ID][i]
+			h := m.withDocker(m.hostOLS(&s, hosts[s.ID], x, o), dock[s.ID], x.ID, x.DocRoot())
+			h.Redirect = toRedirect(redirects[s.ID][x.ID])
+			list = append(list, h)
 		}
 	}
 	if err := m.OLS.RenderAll(list); err != nil {
@@ -604,6 +612,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 	if err := m.Apply(); err != nil {
 		problems = append(problems, "configurarea OLS: "+err.Error())
 	}
+	m.sslSoon(site.Domain)
 	if o.CMS != "" {
 		site.CMS, site.CMSStatus = o.CMS, "installing"
 		_ = m.Store.SetSiteCMS(site.ID, site.CMS, site.CMSStatus)
@@ -1092,6 +1101,9 @@ func (m *Manager) SetWildcard(ctx context.Context, id int64, on bool) error {
 			err = fmt.Errorf("*.%s e activ, dar certificatul acoperă doar domeniile create în panel: %w", site.Domain, res.Problem)
 		}
 		return err
+	}
+	if on {
+		m.sslSoon(site.Domain)
 	}
 	return m.Apply()
 }

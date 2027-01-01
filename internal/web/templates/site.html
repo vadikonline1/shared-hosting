@@ -21,7 +21,7 @@
       <tr>
         <td><a href="http{{if .SSL}}s{{end}}://{{.Host}}" target="_blank" rel="noopener noreferrer">{{.Host}}</a><div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}</div></td>
         <td><span class="tag">{{if .WordPress}}WordPress{{else if .WebDir}}Laravel{{else if not .ID}}{{template "kind" $s}}{{else if eq $s.Kind "php"}}PHP {{$s.PHPVersion}}{{else}}HTML static{{end}}</span></td>
-        <td>{{if .Stopped}}<span class="badge warn">oprit</span>{{else}}<span class="badge on">pornit</span>{{end}}</td>
+        <td>{{if .Stopped}}<span class="badge warn">oprit</span>{{else if .Redirect.Target}}<span class="badge info">redirecționat</span><div class="cell-sub wrap-any">{{.Redirect.Target}}</div>{{else}}<span class="badge on">pornit</span>{{end}}</td>
         <td>{{if .SSL}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
         <td class="actions">{{if .WordPress}}<a class="btn ghost sm" href="http{{if .SSL}}s{{end}}://{{.Host}}/wp-admin/" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#cms"/></svg>wp-admin</a>{{end}}
           <a class="btn ghost sm" href="/sites/{{$s.ID}}/files?p={{.Dir}}"><svg><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
@@ -60,7 +60,7 @@
         </dl>{{end}}
         {{if .State.Error}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div class="wrap-any">Ultima încercare a eșuat: {{.State.Error}}</div></div>{{end}}
         {{end}}
-        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if $s.CFZone}}Certificat wildcard, prin DNS Cloudflare: acoperă {{$s.Domain}} și <code>*.{{$s.Domain}}</code>, deci subdomeniile noi au HTTPS imediat.{{else}}Subdomeniile intră în același certificat, care se emite din nou când adaugi unul. Wildcard (<code>*.{{$s.Domain}}</code>) se poate doar cu DNS-ul în Cloudflare. Numele al căror DNS nu duce spre acest server sunt lăsate deoparte.{{if and .Data.SSLAuto (not $s.SSL)}} Certificatul se emite singur, în cel mult o oră după ce DNS-ul e corect.{{end}}{{end}}</span></p>
+        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if $s.CFZone}}Certificat wildcard, prin DNS Cloudflare: acoperă {{$s.Domain}} și <code>*.{{$s.Domain}}</code>, deci subdomeniile noi au HTTPS imediat.{{if and .Data.SSLAuto (not $s.SSL)}} Se emite singur, în câteva minute.{{end}}{{else}}Subdomeniile intră în același certificat, care se emite din nou când adaugi unul. Wildcard (<code>*.{{$s.Domain}}</code>) se poate doar cu DNS-ul în Cloudflare. Numele al căror DNS nu duce spre acest server sunt lăsate deoparte.{{if and .Data.SSLAuto (not $s.SSL)}} Certificatul se emite singur, în cel mult o oră după ce DNS-ul e corect.{{end}}{{end}}</span></p>
         <form method="post" action="/sites/{{$s.ID}}/ssl">
           <input type="hidden" name="csrf" value="{{.CSRF}}">
           <button class="{{if $s.SSL}}ghost{{end}}"><svg><use href="/static/icons.svg#refresh"/></svg>{{if $s.SSL}}Reemite{{else}}Emite{{end}} certificatul</button>
@@ -231,10 +231,12 @@
       {{range .Data.Hosts}}{{$h := .}}
       <tr>
         <td><a href="http{{if .SSL}}s{{end}}://{{.Host}}" target="_blank" rel="noopener noreferrer">{{.Host}}</a>{{if .Stopped}} <span class="badge warn">oprit</span>{{end}}
-          <div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}{{range $i, $n := .Names}}{{if $i}}, {{$n}}{{end}}{{end}}</div></td>
+          <div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}{{range $i, $n := .Names}}{{if $i}}, {{$n}}{{end}}{{end}}</div>
+          {{with .Redirect}}{{if .Target}}<div class="cell-sub wrap-any"><span class="badge info">{{.Code}}</span> → {{.Target}}{{if .KeepPath}} (cu pagina cerută){{end}}</div>{{end}}{{end}}</td>
         <td><a href="/sites/{{$s.ID}}/files?p={{.Dir}}"><code class="wrap">{{.Dir}}</code></a>{{if and (not .ID) $s.IsProxied}}<div class="cell-sub">domeniul e servit de aplicație</div>{{end}}{{with index $.Data.DockerModes .ID}}<div class="cell-sub"><a href="#docker">{{if eq . "both"}}website și Docker{{else}}Docker{{end}}</a></div>{{end}}</td>
         <td>{{if .SSL}}<span class="badge on">activ</span>{{if .Shared}}<div class="cell-sub">certificatul lui {{.Shared}}</div>{{end}}{{else}}<span class="badge warn">lipsă</span>{{end}}{{if and .ID .Cert.State.Error}}<div class="cell-sub wrap-any">Ultima încercare a eșuat: {{.Cert.State.Error}}</div>{{end}}</td>
-        <td class="actions">{{if index $.Data.CanEmpty .ID}}<button type="button" class="danger-ghost sm" data-open="empty-{{.ID}}" aria-label="Golire {{.Host}}" title="Șterge fișierele și baza de date; domeniul rămâne"><svg><use href="/static/icons.svg#eraser"/></svg>Golire</button>{{end}}
+        <td class="actions"><button type="button" class="ghost sm" data-open="redirect-{{.ID}}" aria-label="Redirecționare {{.Host}}" title="Trimite vizitatorii la altă adresă"><svg><use href="/static/icons.svg#external"/></svg>Redirecționare</button>
+          {{if index $.Data.CanEmpty .ID}}<button type="button" class="danger-ghost sm" data-open="empty-{{.ID}}" aria-label="Golire {{.Host}}" title="Șterge fișierele și baza de date; domeniul rămâne"><svg><use href="/static/icons.svg#eraser"/></svg>Golire</button>{{end}}
           {{if .ID}}
           {{if not .Shared}}<form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/ssl" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#lock"/></svg>{{if .SSL}}Reemite{{else}}Emite{{end}} SSL</button></form>{{end}}
           {{if or .Sub $.Admin}}<details class="more"><summary class="btn danger-ghost sm icon" aria-label="Șterge {{.Host}}" title="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></summary>
@@ -255,6 +257,21 @@
   </div>
 </section>
 {{template "newSubDialog" .}}
+{{range .Data.Hosts}}
+<dialog id="redirect-{{.ID}}" aria-labelledby="redirect-{{.ID}}-title">
+  <form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/redirect">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="redirect-{{.ID}}-title">Redirecționare {{.Host}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      {{template "redirectFields" .Redirect}}
+      <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Se redirecționează {{range $i, $n := .Names}}{{if $i}}, {{end}}{{$n}}{{end}}. Fișierele, e-mailul, DNS-ul și certificatul SSL rămân; când oprești redirecționarea, site-ul apare la loc.</span></p>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button>{{if .Redirect.Target}}<button form="redirect-off-{{.ID}}" class="danger-ghost">Oprește redirecționarea</button>{{end}}<button><svg><use href="/static/icons.svg#external"/></svg>{{if .Redirect.Target}}Salvează{{else}}Redirecționează{{end}}</button></div>
+  </form>
+  {{/* A form of its own: Enter in the address must save, not stop. */}}
+  {{if .Redirect.Target}}<form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/redirect" id="redirect-off-{{.ID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="off" value="1"></form>{{end}}
+</dialog>
+{{end}}
 {{range .Data.EmptyHosts}}
 <dialog id="empty-{{.ID}}" aria-labelledby="empty-{{.ID}}-title">
   <form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/empty">
@@ -281,6 +298,7 @@
     <div class="dialog-body stack">
       <label class="field">Domeniu<input name="host" placeholder="alt-exemplu.ro" required autocomplete="off" autocapitalize="none" spellcheck="false">
         <span class="hint">Se creează folderul <code>public_html/&lt;domeniu&gt;</code>; răspunde și www.&lt;domeniu&gt;.</span></label>
+      {{template "redirectFields"}}
       {{if .Data.CFReady}}<label class="check"><input type="checkbox" name="cloudflare" value="1" checked> Creează înregistrările DNS în Cloudflare</label>{{end}}
       <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Folosește același utilizator Linux, aceleași baze de date și backup-uri ca {{$s.Domain}}. Pentru un domeniu separat, cu e-mail propriu, creează un „Site nou”.</span></p>
     </div>
@@ -594,42 +612,58 @@
     <p class="mute small">{{if .At.IsZero}}Încă nesincronizat de la pornirea panelului.{{else}}Ultima verificare: {{time .At}}.{{end}}{{if .Other}} {{.Other}} înregistrări de alte tipuri (NS, HTTPS, TLSA…) rămân doar în Cloudflare.{{end}}</p>{{end}}
     {{if .Admin}}<form method="post" action="/sites/{{$s.ID}}/dns/sync"><input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Sincronizează acum</button></form>{{end}}
-    {{if .Data.DNSReleased}}<div class="table-wrap"><table>
-      <thead><tr><th>Lăsate în seama Cloudflare</th><th></th></tr></thead>
-      <tbody>{{range .Data.DNSReleased}}<tr><td><code>{{autoName .}}</code><div class="cell-sub">schimbată sau ștearsă în Cloudflare, deci panelul nu o mai gestionează</div></td><td class="actions">{{if $.Admin}}
-        <form method="post" action="/sites/{{$s.ID}}/dns/restore" class="inline" data-confirm="Panelul pune la loc înregistrarea lui, în locul celei din Cloudflare. Continui?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.}}"><button class="ghost sm">Restaurează</button></form>{{end}}</td></tr>{{end}}</tbody>
-    </table></div>{{end}}
   </div>
   {{end}}
   {{if .Data.DNSRows}}
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>Înregistrări DNS</h2>
-      <p>Panelul ține singur înregistrările site-ului (A/AAAA, alias-uri, e-mail: MX, SPF, DKIM, DMARC); poți adăuga altele.</p></div></div>
+      <p>Cele marcate „automat” sunt făcute de panel (A/AAAA, alias-uri, e-mail: MX, SPF, DKIM, DMARC).{{if .Data.DNSEdit}} Le poți modifica pe toate și poți adăuga altele.{{end}}</p></div>
+      {{if .Data.DNSEdit}}<a class="btn sm" href="/sites/{{$s.ID}}?edit=new#dns"><svg><use href="/static/icons.svg#plus"/></svg>Adaugă</a>{{end}}</div>
     <div class="table-wrap"><table>
       <thead><tr><th>Nume</th><th>Tip</th><th>Valoare</th><th>TTL</th><th></th></tr></thead>
       <tbody>
-      {{range .Data.DNSRows}}<tr><td><code>{{.Name}}</code></td><td>{{.Type}}</td><td><code class="wrap">{{if .Priority}}{{.Priority}} {{end}}{{.Content}}</code>{{if .Proxied}} <span class="badge info">proxy</span>{{end}}</td><td>{{if eq .TTL 1}}auto{{else}}{{.TTL}}{{end}}</td><td class="actions">{{if not .ID}}<span class="badge">automat</span>{{else if $.Data.DNSEdit}}
-        <a class="btn ghost sm icon" href="/sites/{{$s.ID}}?edit={{.ID}}#dns" aria-label="Modifică {{.Type}} {{.Name}}"><svg><use href="/static/icons.svg#pencil"/></svg></a>
-        <form method="post" action="/sites/{{$s.ID}}/dns/records/{{.ID}}/delete" class="inline" data-confirm="Ștergi înregistrarea {{.Type}} {{.Name}}{{if $.Data.DNSLinked}}, și din Cloudflare{{end}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></button></form>{{end}}</td></tr>{{end}}
+      {{$f := .Data.DNSForm}}
+      {{range .Data.DNSRows}}<tr{{if $f}}{{if eq $f.Key .Key}} class="editing"{{end}}{{end}}><td><code>{{.Name}}</code></td><td>{{.Type}}</td><td><code class="wrap">{{if .Priority}}{{.Priority}} {{end}}{{.Content}}</code>{{if .Proxied}} <span class="badge info">proxy</span>{{end}}</td><td>{{if eq .TTL 1}}auto{{else}}{{.TTL}}{{end}}</td><td class="actions">{{if not .ID}}<span class="badge">automat</span>{{end}}{{if $.Data.DNSEdit}}
+        <a class="btn ghost sm icon" href="/sites/{{$s.ID}}?edit={{.Key}}#dns" aria-label="Modifică {{.Type}} {{.Name}}" title="Modifică"><svg><use href="/static/icons.svg#pencil"/></svg></a>{{if .ID}}
+        <form method="post" action="/sites/{{$s.ID}}/dns/records/{{.ID}}/delete" class="inline" data-confirm="Ștergi înregistrarea {{.Type}} {{.Name}}{{if $.Data.DNSLinked}}, și din Cloudflare{{end}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Șterge"><svg><use href="/static/icons.svg#trash"/></svg></button></form>{{end}}{{end}}</td></tr>{{end}}
       </tbody>
     </table></div>
-    {{if .Data.DNSEdit}}<div class="card-foot stack">
-      {{$e := .Data.DNSRec}}
-      {{if $e}}<h3>Modifică {{$e.Type}} {{$e.Name}}</h3>{{end}}
-      <form method="post" action="/sites/{{$s.ID}}/dns/records{{if $e}}/{{$e.ID}}{{end}}" class="row">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <input name="name" placeholder="@ sau www" size="14" aria-label="Nume" class="mono" value="{{if $e}}{{$e.Name}}{{end}}">
-        <select name="type" aria-label="Tip">{{range .Data.DNSTypes}}<option {{if $e}}{{if eq . $e.Type}}selected{{end}}{{end}}>{{.}}</option>{{end}}</select>
-        <input name="content" placeholder="valoare" size="32" required aria-label="Valoare" class="mono" value="{{if $e}}{{$e.Content}}{{end}}">
-        <input name="priority" type="number" min="0" max="65535" placeholder="prioritate" size="6" aria-label="Prioritate (MX, SRV)" value="{{if $e}}{{$e.Priority}}{{end}}">
-        <input name="ttl" type="number" min="60" max="86400" placeholder="TTL auto" size="6" aria-label="TTL în secunde (gol = automat)" value="{{if $e}}{{if ne $e.TTL 1}}{{$e.TTL}}{{end}}{{end}}">
-        {{if .Data.DNSLinked}}<label class="check"><input type="checkbox" name="proxied" value="1" {{if $e}}{{if $e.Proxied}}checked{{end}}{{end}}> nor portocaliu</label>{{end}}
-        {{if $e}}<button>Salvează</button><a class="btn ghost" href="/sites/{{$s.ID}}#dns">Renunță</a>
-        {{else}}<button><svg><use href="/static/icons.svg#plus"/></svg>Adaugă</button>{{end}}
-      </form>
-      <p class="mute small">Exemple: TXT <code>google-site-verification=…</code>; CAA <code>0 issue "letsencrypt.org"</code>; SRV <code>greutate port țintă</code> cu prioritatea separat.</p>
-    </div>{{end}}
+    {{if .Data.DNSReleased}}<div class="table-wrap"><table>
+      <thead><tr><th>Nu mai sunt automate</th><th></th></tr></thead>
+      <tbody>{{range .Data.DNSReleased}}<tr><td><code>{{autoName .}}</code><div class="cell-sub">modificată aici{{if $.Data.DNSLinked}}, ori schimbată sau ștearsă în Cloudflare{{end}}: panelul nu o mai actualizează</div></td><td class="actions">{{if $.Data.DNSEdit}}
+        <form method="post" action="/sites/{{$s.ID}}/dns/restore" class="inline" data-confirm="Panelul pune la loc înregistrarea lui automată, în locul celei de acum{{if $.Data.DNSLinked}}, și în Cloudflare{{end}}. Continui?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.}}"><button class="ghost sm">Restaurează</button></form>{{end}}</td></tr>{{end}}</tbody>
+    </table></div>{{end}}
   </div>
+  {{with .Data.DNSForm}}
+  <dialog id="dns-rec" data-show aria-labelledby="dns-rec-title">
+    <form method="post" action="{{.Action}}">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">{{if and (not .ID) (ne .Key "new")}}<input type="hidden" name="key" value="{{.Key}}">{{end}}
+      <div class="dialog-head"><h2 id="dns-rec-title">{{if eq .Key "new"}}Înregistrare DNS nouă{{else}}Modifică înregistrarea DNS{{end}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+      <div class="dialog-body stack">
+        {{if $.Error}}<div class="alert err" role="alert"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{$.Error}}</div></div>{{end}}
+        <div class="form-grid">
+          <label class="field">Tip<select name="type" data-kind>{{$t := .Type}}{{range $.Data.DNSTypes}}<option{{if eq . $t}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+          <label class="field">Nume<input name="name" class="mono" value="{{.Name}}" placeholder="www" autocomplete="off" autocapitalize="none" spellcheck="false"><span class="hint">Gol sau <code>@</code> = {{$s.Domain}}</span></label>
+        </div>
+        <label class="field">Valoare<textarea name="content" class="code" rows="3" required autofocus autocapitalize="none" spellcheck="false">{{.Content}}</textarea>
+          <span class="hint" data-kinds="A">Adresă IPv4, de exemplu <code>203.0.113.7</code></span>
+          <span class="hint" data-kinds="AAAA">Adresă IPv6, de exemplu <code>2001:db8::7</code></span>
+          <span class="hint" data-kinds="CNAME">Numele spre care trimite, de exemplu <code>alt.domeniu.ro</code></span>
+          <span class="hint" data-kinds="MX">Numele serverului de e-mail; prioritatea e separat</span>
+          <span class="hint" data-kinds="TXT">Textul, fără ghilimele, pe un singur rând</span>
+          <span class="hint" data-kinds="CAA">De exemplu <code>0 issue "letsencrypt.org"</code></span>
+          <span class="hint" data-kinds="SRV"><code>greutate port țintă</code>, de exemplu <code>5 5060 sip.domeniu.ro</code></span></label>
+        <div class="form-grid">
+          <label class="field" data-kinds="MX SRV">Prioritate<input name="priority" type="number" min="0" max="65535" value="{{.Priority}}"><span class="hint">Cea mai mică e încercată prima</span></label>
+          <label class="field">TTL (secunde)<input name="ttl" type="number" min="60" max="86400" placeholder="automat" value="{{if ne .TTL 1}}{{.TTL}}{{end}}"><span class="hint">Gol = automat</span></label>
+        </div>
+        {{if $.Data.DNSLinked}}{{if not .MailHost}}<label class="check" data-kinds="A AAAA CNAME"><input type="checkbox" name="proxied" value="1"{{if .Proxied}} checked{{end}}> Prin proxy-ul Cloudflare (nor portocaliu; TTL-ul devine automat)</label>{{end}}{{end}}
+        {{if and (not .ID) (ne .Key "new")}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Înregistrare făcută automat de panel. Dacă îi schimbi {{if $.Data.DNSLinked}}numele, tipul sau valoarea{{else}}datele{{end}}, rămâne cum o pui tu: panelul nu o mai actualizează (de exemplu la schimbarea IP-ului serverului) până apeși „Restaurează” sub listă.{{if .MailHost}} MX și SPF vor folosi atunci numele serverului în locul lui <code>{{.Name}}</code>.{{end}}</span></p>{{end}}
+      </div>
+      <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button>{{if eq .Key "new"}}<svg><use href="/static/icons.svg#plus"/></svg>Adaugă{{else}}Salvează{{end}}</button></div>
+    </form>
+  </dialog>
+  {{end}}
   {{end}}
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#server"/></svg>DNS local</h2>
