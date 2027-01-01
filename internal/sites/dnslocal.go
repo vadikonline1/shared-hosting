@@ -103,6 +103,11 @@ func (m *Manager) autoRecords(site *store.Site) []dnszone.Record {
 			}
 		}
 	}
+	if recs, err := m.hostMailIn(site.Domain); err == nil {
+		for _, r := range recs {
+			out = append(out, dnszone.Record{Name: r.Name, Type: r.Type, Content: r.Content})
+		}
+	}
 	released, _ := m.Store.ReleasedDNS(site.ID)
 	var ok []dnszone.Record
 	for _, r := range out {

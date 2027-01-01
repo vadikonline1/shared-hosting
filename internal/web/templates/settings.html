@@ -216,6 +216,11 @@
     </div>
   </form>
   <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Chat ID: scrie-i botului un mesaj, apoi deschide <code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code> și copiază <code>chat.id</code>. Pentru un grup, adaugă botul în grup. Pentru un topic, apasă lung (sau clic dreapta) pe topic în Telegram, alege „Copy Link” și lipește linkul în câmpul Topic: chat ID se completează singur. Fără topic, mesajele ajung în grup (în „General”).</span></p>
+  {{with .Data.HostMail}}<details class="fold host-mail"><summary>DNS pentru e-mailurile trimise de panel</summary>
+    <p class="small">Fără aceste două înregistrări, Gmail și alte servicii refuză alertele, linkurile de autentificare și codurile. Dacă domeniul e în Cloudflare și tokenul din Setări are acces la el, sau dacă DNS-ul lui e pe acest server, panelul le adaugă singur. Altfel, adaugă-le la furnizorul DNS. Dacă numele are deja o înregistrare SPF, nu face a doua: pune adresa serverului în cea existentă.</p>
+    <div class="table-wrap"><table><thead><tr><th>Tip</th><th>Nume</th><th>Valoare</th></tr></thead>
+    <tbody>{{range .}}<tr><td>{{.Type}}</td><td class="wrap-any"><code class="wrap">{{.Name}}</code></td><td class="wrap-any"><code class="wrap">{{.Content}}</code></td></tr>{{end}}</tbody></table></div>
+  </details>{{end}}
 </section>
 <section class="card" id="apps" data-tab>
   <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#box"/></svg>Aplicații</h2>{{if .Data.AppsEnabled}}<span class="badge on">Docker rootless</span>{{else}}<span class="badge">indisponibil</span>{{end}}</div>

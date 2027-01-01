@@ -8,6 +8,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"github.com/vadikonline1/shared-hosting/internal/pagecache"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -356,6 +357,10 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	st := s.Store.Setting
 	system, systemOn := s.OS.ReadState()
+	hostMail, err := s.Sites.HostMailRecords()
+	if err != nil {
+		log.Printf("DNS e-mail: %v", err)
+	}
 	logMB, logDays := s.Sites.LogPolicy()
 	s.render(w, r, "settings", "Setări", map[string]any{
 		"Uninstall": s.Uninstall.Available(), "SystemOn": systemOn, "System": system, "SystemSet": s.OS.Load(), "Hours": hours,
@@ -365,7 +370,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		"RCSite": st("recaptcha_site_key"), "RCSecret": st("recaptcha_secret") != "",
 		"Updates": s.UpdateTrigger != "", "Update": s.updateStatus(),
 		"TGOn": st(SettingTGToken) != "" && st(SettingTGChat) != "", "TGToken": mask(st(SettingTGToken)), "TGChat": st(SettingTGChat), "TGTopic": st(SettingTGTopic),
-		"Daily": st(SettingNotifyDaily) != "off",
+		"HostMail": hostMail, "Daily": st(SettingNotifyDaily) != "off",
 		"LogMB": logMB, "LogDays": logDays, "LogMBs": sites.LogMBs, "LogDayList": sites.LogDays,
 		"SSLCA": s.Sites.SSLOrder(), "SSLEmail": s.Sites.SSLEmail(), "SSLAuto": s.Sites.SSLAuto(), "Certs": s.Sites.Certs(),
 		"PHPView": s.Sites.PHPDefaultsView(), "PHPAction": "/settings/php", "CacheReady": s.Sites.PageCacheReady(), "CacheWP": s.Store.Setting(sites.SettingPageCacheWP) != "off", "PHP": s.PHP,

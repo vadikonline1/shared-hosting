@@ -259,6 +259,13 @@ func (m *Manager) cfAutos(t cfTarget) (map[string]cfRec, error) {
 			recs = append(recs, dnszone.Record{Name: r.Name, Type: r.Type, Content: r.Content, Priority: r.Priority})
 		}
 	}
+	hostRecs, err := m.hostMailIn(t.origin)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range hostRecs {
+		recs = append(recs, dnszone.Record{Name: r.Name, Type: r.Type, Content: r.Content})
+	}
 	out := map[string]cfRec{}
 	for _, r := range recs {
 		if err := r.Check(t.origin); err != nil {

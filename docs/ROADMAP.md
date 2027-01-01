@@ -45,6 +45,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Aliasuri și redirecționări (și spre adrese din afara serverului)
 - [x] Trimitere autentificată pe 587/465, doar ca propria adresă, limită 300 de destinatari/oră
 - [x] DKIM per domeniu; MX, SPF, DKIM și DMARC publicate automat în Cloudflare (fără a atinge înregistrări existente)
+- [x] DKIM și SPF și pentru numele panelului, ca Gmail să nu refuze alertele
 - [x] Respingere la primire prin Spamhaus ZEN, fără relay deschis
 - [x] Dovecot 2.3 (Ubuntu 24.04, Debian 12, Rocky 9/10) și 2.4 (Debian 13, Ubuntu 26.04)
 - [x] Verificat local: primire, alias, trimitere 587/465, IMAP/POP3, cotă, semnătură DKIM validă
