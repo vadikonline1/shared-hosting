@@ -599,6 +599,18 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Compose: `docker compose -p hpapp-<slug>` cu un fișier override generat de panel: doar serviciul web (ales automat: `web`/`app`/`frontend`/`nginx`, primul cu `ports`, sau cel indicat) se publică pe `127.0.0.1:<port site>`, celelalte nu publică nimic. Sunt refuzate `privileged`, `network_mode: host`, `pid`/`ipc` host, `cap_add`, `devices` și montările din afara aplicației.
 - Domeniul e servit prin reverse proxy (OLS) către acel port, cu SSL, ca la orice aplicație. Deploy-urile Git (manual, webhook, verificare automată) refac build-ul.
 
+## Docker pe domeniu (website, Docker sau amândouă)
+
+- Secțiunea „Docker” a unui site PHP sau static: fiecare domeniu și subdomeniu alege **Website**, **Docker** sau **Website și Docker** pentru proiectul din folderul lui (`internal/sites/domaindocker.go`, tabelul `site_docker`, un rând per domeniu, `host_id` 0 = domeniul principal). Panelul caută singur `Dockerfile` sau un fișier compose și propune Docker; nu schimbă nimic fără alegerea administratorului. Construirea, pornirea, oprirea și logurile sunt și pentru client.
+- **Docker**: tot domeniul trece prin proxy spre container. `.htaccess` nu se mai aplică, iar fișierele Docker și `.env` nu sunt servite.
+- **Website și Docker**: website-ul răspunde pentru domeniu, containerul doar la o cale (ex. `/api/`), cu adresa întreagă și WebSocket. Folderul proiectului Docker, datele montate din el și fișierele compose/Dockerfile sunt refuzate pe website.
+- Website-ul rămâne activ până când containerul pornește prima dată și rezistă câteva secunde. Dacă un build eșuează, rămâne în funcțiune ce era înainte; motivul apare în secțiune.
+- Numele sunt `hpapp-<slug>-h<host_id>`, deci mai multe domenii ale unui site pot avea fiecare containerele lui. Revenirea la website scoate containerele și păstrează volumele; ștergerea domeniului sau a site-ului le șterge.
+- Deploy-ul din Git în folderul domeniului construiește versiunea nouă și păstrează `.env` și folderele montate.
+- **Reguli compose** (`internal/docker/safe.go`, valabile și la „Docker din Git”): `docker compose` rulează ca utilizatorul panelului, deci fișierul nu poate citi nimic din afara proiectului. Sunt refuzate `include`, `extends`, `provider`, `volumes_from`, resursele `external`, `driver_opts` și orice cale (build, `env_file`, secrete, montări) care iese din proiect, inclusiv prin link-uri simbolice. `container_name` e ignorat.
+- Fișierele proiectului ajung în imagini și în montări cu drepturile obișnuite (0644, scripturile 0755): pe server sunt închise pentru alți utilizatori, iar un program din container care nu rulează ca root nu le-ar putea citi. Folderul site-ului rămâne închis.
+- Teste: `internal/web/domaindocker_test.go`, `internal/docker/compose_test.go`.
+
 ## Deploy din Git
 
 - Fila „Git” a unui site: repository HTTPS, sursa (un branch sau cel mai nou tag de versiune `vX.Y.Z`, adică release-ul), token opțional pentru repository privat, directorul țintă (`public_html`, sau `app` la aplicații), numele de păstrat (ex. `.env uploads`) și verificarea automată (15 min, oră, zi).

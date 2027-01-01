@@ -65,7 +65,15 @@ func (s *Server) gitDeploy(w http.ResponseWriter, r *http.Request) {
 		if len(sha) > 12 {
 			sha = sha[:12]
 		}
-		return longDone{to, "Deploy făcut: commit " + sha + ". Fișierele vechi sunt în backup/git/.", err}
+		msg := "Deploy făcut: commit " + sha + ". Fișierele vechi sunt în backup/git/."
+		if g, gerr := s.Store.SiteGit(site.ID); gerr == nil {
+			for _, v := range s.Sites.DockerFound(site) {
+				if v.DocRoot == g.Target {
+					msg += " Proiectul are " + v.Found + ": alege în secțiunea Docker dacă rulează în Docker, ca website sau amândouă."
+				}
+			}
+		}
+		return longDone{to, msg, err}
 	})
 }
 

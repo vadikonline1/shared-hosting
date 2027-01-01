@@ -62,6 +62,7 @@ func TarDir(dir string) io.ReadCloser {
 			}
 			h.Name = filepath.ToSlash(rel)
 			h.Uname, h.Gname, h.Uid, h.Gid = "", "", 0, 0
+			h.Mode = int64(openMode(p, info).Perm())
 			if err := tw.WriteHeader(h); err != nil {
 				return err
 			}
@@ -82,6 +83,55 @@ func TarDir(dir string) io.ReadCloser {
 		pw.CloseWithError(err)
 	}()
 	return pr
+}
+
+// openMode is the mode of a project's file as its author meant it. On the
+// server the files are closed to other users, and an upload loses the execute
+// bit; in an image that would stop every program that does not run as root.
+func openMode(p string, info fs.FileInfo) fs.FileMode {
+	m := info.Mode().Perm()
+	if info.IsDir() {
+		return m | 0o755
+	}
+	if m&0o100 == 0 {
+		if f, err := os.Open(p); err == nil {
+			var b [2]byte
+			if _, err := io.ReadFull(f, b[:]); err == nil && string(b[:]) == "#!" {
+				m |= 0o100
+			}
+			f.Close()
+		}
+	}
+	if m&0o100 != 0 {
+		return m | 0o755
+	}
+	return m | 0o644
+}
+
+// OpenProject gives the files of dir the modes of openMode, for what docker
+// compose reads and mounts from there. The folder of the site, above, still
+// keeps the server's other users out. Files that the containers made are not
+// the panel's and stay as they are, like links.
+func OpenProject(dir string) {
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !(d.IsDir() || d.Type().IsRegular()) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		if m := openMode(p, info); m != info.Mode().Perm() {
+			_ = os.Chmod(p, info.Mode()&(fs.ModeSetgid|fs.ModeSticky)|m)
+		}
+		return nil
+	})
 }
 
 // Build builds an image from a tar build context (Dockerfile at the top).
@@ -125,6 +175,8 @@ func (c *Client) Build(ctx context.Context, contextTar io.Reader, tag string) er
 // ComposeProject is the parsed part of a compose file hpanel needs.
 type ComposeProject struct {
 	Services map[string]ComposeService `yaml:"services"`
+	Volumes  map[string]any            `yaml:"volumes"`
+	Networks map[string]any            `yaml:"networks"`
 }
 
 type ComposeService struct {
@@ -144,8 +196,9 @@ type ComposeService struct {
 
 // ParseCompose reads a compose file and checks it is safe to run for a
 // tenant: no privileged or host-namespace services, no devices, no extra
-// capabilities, and bind mounts only inside the app directory.
-func ParseCompose(dir, file string) (*ComposeProject, error) {
+// capabilities, and paths only inside the app directory. Links in it may also
+// lead into roots (the secrets that the panel moved elsewhere in the site).
+func ParseCompose(dir, file string, roots ...string) (*ComposeProject, error) {
 	b, err := os.ReadFile(filepath.Join(dir, file))
 	if err != nil {
 		return nil, err
@@ -157,6 +210,9 @@ func ParseCompose(dir, file string) (*ComposeProject, error) {
 	if len(p.Services) == 0 {
 		return nil, fmt.Errorf("%s nu are niciun serviciu", file)
 	}
+	if err := checkCompose(b, dir, roots); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
 	for name, s := range p.Services {
 		bad := func(what string) error { return fmt.Errorf("serviciul %s: %s nu e permis", name, what) }
 		switch {
@@ -164,7 +220,7 @@ func ParseCompose(dir, file string) (*ComposeProject, error) {
 			return nil, bad("privileged")
 		case s.NetworkMode != "" && !strings.HasPrefix(s.NetworkMode, "service:") && s.NetworkMode != "bridge" && s.NetworkMode != "none":
 			return nil, bad("network_mode " + s.NetworkMode)
-		case s.Pid != "" || s.Ipc == "host" || s.UsernsMode != "":
+		case s.Pid != "" || s.Ipc != "" && s.Ipc != "private" && s.Ipc != "shareable" && s.Ipc != "none" || s.UsernsMode != "":
 			return nil, bad("pid/ipc/userns")
 		case len(s.CapAdd) > 0:
 			return nil, bad("cap_add")
@@ -250,7 +306,8 @@ func (p *ComposeProject) port(name string) int {
 }
 
 // Override is the compose override hpanel adds: only the web service is
-// published, on 127.0.0.1:hostPort; other services publish nothing.
+// published, on 127.0.0.1:hostPort; other services publish nothing. Names
+// chosen in the file are dropped: two projects could ask for the same one.
 func (p *ComposeProject) Override(web string, hostPort, port int) []byte {
 	var b bytes.Buffer
 	b.WriteString("services:\n")
@@ -267,7 +324,33 @@ func (p *ComposeProject) Override(web string, hostPort, port int) []byte {
 		} else {
 			b.WriteString("    ports: !reset []\n")
 		}
-		b.WriteString("    restart: unless-stopped\n")
+		b.WriteString("    container_name: !reset null\n    restart: unless-stopped\n")
+	}
+	return b.Bytes()
+}
+
+// OwnNames continues Override: volumes and networks get the project's own
+// names, so a project cannot open the data of another by naming it.
+func (p *ComposeProject) OwnNames(project string) []byte {
+	var b bytes.Buffer
+	for _, k := range []struct {
+		kind  string
+		items map[string]any
+	}{{"volumes", p.Volumes}, {"networks", p.Networks}} {
+		if len(k.items) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "%s:\n", k.kind)
+		names := make([]string, 0, len(k.items))
+		for n := range k.items {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			q, _ := json.Marshal(n)
+			own, _ := json.Marshal(project + "_" + n)
+			fmt.Fprintf(&b, "  %s:\n    name: %s\n", q, own)
+		}
 	}
 	return b.Bytes()
 }

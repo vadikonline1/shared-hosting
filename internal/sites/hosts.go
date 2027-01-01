@@ -209,6 +209,11 @@ func (m *Manager) DeleteHost(ctx context.Context, siteID, hostID int64, withFile
 			return err
 		}
 	}
+	if m.Apps != nil {
+		if err := m.dropDomainDocker(ctx, &dockerDomain{site: site, id: h.ID, host: h.Host, docRoot: h.DocRoot()}); err != nil {
+			return err
+		}
+	}
 	if err := m.Store.DeleteSiteHost(h.ID); err != nil {
 		return err
 	}

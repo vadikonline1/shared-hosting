@@ -176,6 +176,9 @@ func (m *Manager) EmptyHost(ctx context.Context, siteID, hostID int64, dbIDs []i
 	if !canEmpty(site, hostID) {
 		return done, fmt.Errorf("%s e servit de aplicație, ale cărei fișiere nu sunt în %s", site.Domain, site.DocRoot())
 	}
+	if d, err := m.Store.DomainDocker(siteID, hostID); err == nil && d.Mode != ModeWebsite {
+		return done, errors.New("aici rulează un proiect Docker: treci întâi domeniul pe „Website” (secțiunea Docker)")
+	}
 	hosts, err := m.Store.SiteHosts(siteID)
 	if err != nil {
 		return done, err

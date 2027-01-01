@@ -142,6 +142,7 @@ var funcs = template.FuncMap{
 	"vulnAdvice":    sites.VulnAdvice,
 	"vulnEco":       vulnEco,
 	"mailScore":     mailScore,
+	"join":          strings.Join,
 	"list":          func(v ...string) []string { return v },
 	"hasPrefix":     strings.HasPrefix,
 	// dict passes several values to a template: "Name", value, ...
@@ -239,6 +240,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/db/{db}/full", s.dbFull)
 	authed.HandleFunc("POST /sites/{id}/app", s.appUpdate)
 	authed.HandleFunc("POST /sites/{id}/app/{action}", s.appAction)
+	authed.HandleFunc("POST /sites/{id}/docker/{host}", adminOnly(s.dockerSave))
+	authed.HandleFunc("POST /sites/{id}/docker/{host}/{op}", s.dockerAction)
 	authed.HandleFunc("POST /sites/{id}/dns", adminOnly(s.siteDNS))
 	authed.HandleFunc("POST /sites/{id}/dns/local", adminOnly(s.dnsLocal))
 	authed.HandleFunc("GET /sites/{id}/terminal", s.terminalPage)

@@ -258,6 +258,8 @@ label{font-size:.8125rem;font-weight:500;color:var(--text-2)}
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--sp-4)}
 .form-grid .span-all{grid-column:1/-1}
 .stack{display:flex;flex-direction:column;gap:var(--sp-4)}
+.docker-form{margin-top:var(--sp-4)}
+.docker-form .check input{flex-shrink:0}
 .stack > label:not(.check){display:flex;flex-direction:column;gap:6px}
 .stack > label:not(.check) > input,.stack > label:not(.check) > select{width:100%}
 .row{display:flex;gap:var(--sp-2);flex-wrap:wrap;align-items:center}
