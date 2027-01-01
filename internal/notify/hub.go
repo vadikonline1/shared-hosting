@@ -33,19 +33,20 @@ func (h *Hub) Notify(subject, body string) {
 			tg = t
 		}
 	}
-	mail := h.Mailer != nil && h.Mailer.To != ""
-	told := false
+	// Off means off, also when no other channel works: the panel shows a
+	// channel that broke.
+	mail := h.Mailer != nil && h.Mailer.To != "" && (h.Personal == nil || h.Personal.ServerMailOn())
 	if h.Personal != nil {
 		// An address that is both the server's and an administrator's gets
 		// one message.
 		var skip []Target
-		if mail && h.Personal.ServerMailOn() {
+		if mail {
 			skip = append(skip, Target{Kind: KindEmail, Config: Config{To: strings.ToLower(h.Mailer.To)}})
 		}
 		if tg != nil {
 			skip = append(skip, Target{Kind: KindTelegram, Config: Config{Token: tg.Token, Chat: tg.ChatID, Topic: tg.TopicID}})
 		}
-		told = h.Personal.deliver(h.Personal.AdminTargets(skip...), subject, body) > 0
+		h.Personal.deliver(h.Personal.AdminTargets(skip...), subject, body)
 	}
 	if tg != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -59,13 +60,9 @@ func (h *Hub) Notify(subject, body string) {
 		}
 		if err := tg.SendOrGeneral(ctx, text); err != nil {
 			log.Printf("notificare Telegram: %v", err)
-		} else {
-			told = true
 		}
 	}
-	// Even when the administrators turned this address off, a message that
-	// reached nobody else still goes there: it must not be lost.
-	if mail && (!told || h.Personal == nil || h.Personal.ServerMailOn()) {
+	if mail {
 		if err := h.Mailer.Send(subject, body); err != nil {
 			log.Printf("notificare e-mail: %v", err)
 		}

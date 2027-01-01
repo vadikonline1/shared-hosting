@@ -37,6 +37,7 @@ type channelView struct {
 	Connected        bool   // has a destination
 	On               bool   // and receives messages
 	Account          bool   // the destination is the account's address
+	Server           bool   // the destination is the address given at installation
 	Label            string // without secrets
 	Pending          string // label of the destination waiting for its code
 	LastOK           time.Time
@@ -49,10 +50,10 @@ type channelView struct {
 type channelsView struct {
 	List   []channelView
 	Active int
-	// ServerMail is the installation address (admins).
+	// ServerMail is the installation address, for an admin who has another
+	// one of their own; otherwise it is the E-mail channel itself.
 	ServerMail   string
 	ServerMailOn bool
-	ServerCanOff bool
 }
 
 func (s *Server) channelsView(u *store.User, form *channelForm) *channelsView {
@@ -71,8 +72,13 @@ func (s *Server) channelsView(u *store.User, form *channelForm) *channelsView {
 			cv.Connected, cv.Account, cv.Label = true, true, u.Email
 		} else if kind == notify.KindEmail {
 			cv.Form.To = u.Email
+			if s.Channels.ServerMail != "" {
+				cv.Connected, cv.Server, cv.Label = true, true, s.Channels.ServerMail
+			}
 		}
-		cv.On = cv.Connected && (!found || c.Enabled)
+		if cv.On = cv.Connected && (!found || c.Enabled); cv.Server {
+			cv.On = s.Channels.ServerMailOn()
+		}
 		if p, ok := notify.ParseConfig(c.Pending); ok && timeNow().Before(c.CodeExp) {
 			cv.Pending = p.Label(kind)
 		}
@@ -85,11 +91,29 @@ func (s *Server) channelsView(u *store.User, form *channelForm) *channelsView {
 		}
 		v.List = append(v.List, cv)
 	}
-	if u.IsAdmin() {
+	if own := ownEmail(have); u.IsAdmin() && own != "" && !s.Channels.IsServerMail(own) {
 		v.ServerMail, v.ServerMailOn = s.Channels.ServerMail, s.Channels.ServerMailOn()
-		v.ServerCanOff = len(s.Channels.AdminTargets()) > 0
 	}
 	return v
+}
+
+// ownEmail is the address the user connected ("" = none).
+func ownEmail(have map[string]store.Channel) string {
+	c, _ := notify.ParseConfig(have[notify.KindEmail].Config)
+	return c.To
+}
+
+// setServerMail turns the address given at installation on or off.
+func (s *Server) setServerMail(on bool) (string, error) {
+	v, msg := "off", s.Channels.ServerMail+" nu mai primește notificările"
+	if on {
+		v, msg = "", s.Channels.ServerMail+" primește din nou notificările"
+	}
+	err := s.Store.SetSetting(notify.SettingServerMail, v)
+	if err == nil && on && !s.Channels.ServerMailOn() {
+		err = errors.New("alt administrator a oprit e-mailurile la această adresă, din contul lui")
+	}
+	return msg, err
 }
 
 // hasChannel: the user receives notifications somewhere.
@@ -109,15 +133,8 @@ func (s *Server) channelOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if kind == "server" && u.IsAdmin() && (op == "on" || op == "off") {
-		v, msg := "", "Adresa serverului primește din nou notificările"
-		if op == "off" {
-			if len(s.Channels.AdminTargets()) == 0 {
-				back(w, r, page, errors.New("conectează mai întâi un canal propriu, altfel notificările nu ajung la nimeni"), "")
-				return
-			}
-			v, msg = "off", "Adresa serverului nu mai primește notificările"
-		}
-		back(w, r, page, s.Store.SetSetting(notify.SettingServerMail, v), msg)
+		msg, err := s.setServerMail(op == "on")
+		back(w, r, page, err, msg)
 		return
 	}
 	if !slices.Contains(notify.Kinds, kind) {
@@ -125,8 +142,16 @@ func (s *Server) channelOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := channelNames[kind]
-	var err error
+	have, err := s.Store.UserChannels(u.ID)
+	if err != nil {
+		back(w, r, page, err, "")
+		return
+	}
 	var msg string
+	own := ownEmail(have)
+	// The e-mail of an admin without another address is the one given at
+	// installation: both switches are one.
+	isServer := kind == notify.KindEmail && u.IsAdmin() && s.Channels.ServerMail != "" && (own == "" || s.Channels.IsServerMail(own))
 	switch op {
 	case "test":
 		c := notify.Config{To: r.FormValue("to"), Token: r.FormValue("token"), Chat: r.FormValue("chat"), Topic: r.FormValue("topic"), URL: r.FormValue("url")}
@@ -147,11 +172,19 @@ func (s *Server) channelOp(w http.ResponseWriter, r *http.Request) {
 		if msg = name + ": notificările sunt oprite"; op == "on" {
 			msg = name + ": notificările sunt pornite"
 		}
-		err = s.Store.SetChannelEnabled(u.ID, kind, op == "on")
+		if own != "" || !isServer {
+			err = s.Store.SetChannelEnabled(u.ID, kind, op == "on")
+		}
+		if err == nil && isServer {
+			msg, err = s.setServerMail(op == "on")
+		}
 	case "remove":
 		err, msg = s.Store.DeleteChannel(u.ID, kind), name+" a fost deconectat"
 		if kind == notify.KindEmail && !u.IsAdmin() && u.Email != "" {
 			msg = "E-mailurile vin din nou la adresa contului, " + u.Email
+		}
+		if err == nil && isServer {
+			msg, err = s.setServerMail(false)
 		}
 	default:
 		http.NotFound(w, r)

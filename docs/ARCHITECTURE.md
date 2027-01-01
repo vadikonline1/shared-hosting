@@ -371,9 +371,9 @@ Tokenul Telegram stă în baza panelului și nu e afișat întreg. „Salvează 
 În Contul meu → Notificări fiecare utilizator își conectează propriile canale: Telegram (bot, chat, topic), e-mail, Slack și Discord (webhook). Codul e în `internal/notify/channels.go` (trimitere), `personal.go` (cine ce primește) și `internal/web/channels.go`.
 
 - **Conectarea cere testul:** panelul trimite un cod de 6 cifre la destinația nouă, iar canalul e folosit doar după ce codul e scris în panel (10 minute, 5 încercări, cel mult 15 teste pe oră). Așa se vede și o adresă greșită pe care serviciul o acceptă. La schimbare, destinația veche rămâne activă până la confirmare.
-- **Administratorii** primesc evenimentele serverului pe canalele lor, pe lângă adresa de la instalare și Telegram-ul din Setări; aceeași destinație primește un singur mesaj. Adresa de la instalare se poate opri după ce un administrator are un canal propriu.
+- **Administratorii** primesc evenimentele serverului pe canalele lor, pe lângă adresa de la instalare și Telegram-ul din Setări; aceeași destinație primește un singur mesaj. Pentru un administrator fără altă adresă, canalul E-mail e chiar adresa de la instalare și se oprește de acolo.
 - **Clienții** primesc alertele site-urilor lor (atacuri, vulnerabilități). Fără nicio alegere, ele vin la adresa de e-mail a contului, ca înainte.
-- **Dacă toate canalele eșuează**, mesajul merge la adresa contului (client) sau la cea de la instalare (administrator). Ultima eroare a unui canal se vede în pagină.
+- **Oprit înseamnă oprit:** pe un canal oprit nu se trimite nimic, nici când celelalte eșuează. Un client care nu a oprit e-mailul primește mesajul la adresa contului dacă toate canalele lui eșuează. Ultima eroare a unui canal se vede în pagină.
 - **Securitate:** panelul trimite doar la `hooks.slack.com`, `hooks.slack-gov.com` și `discord.com`, cu adresa verificată și fără redirecționări, deci un utilizator nu îl poate folosi ca să ajungă la servicii interne. Tokenurile și webhook-urile stau în baza panelului, nu apar în pagină, în erori sau în jurnal. Mențiunile (`@everyone`, `<!channel>`) sunt dezactivate.
 
 ## Login prin link pe e-mail

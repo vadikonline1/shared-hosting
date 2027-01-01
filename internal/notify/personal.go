@@ -134,7 +134,8 @@ func (p *Personal) deliver(list []Target, subject, body string) int {
 }
 
 // ToUser notifies one user. If every channel they chose fails, the message
-// goes to the e-mail address of the account, so that it is not lost.
+// goes to the e-mail address of the account, so that it is not lost; not if
+// they turned e-mail off.
 func (p *Personal) ToUser(u store.User, subject, body string) {
 	list, err := p.Targets(u)
 	if err != nil {
@@ -142,6 +143,12 @@ func (p *Personal) ToUser(u store.User, subject, body string) {
 		return
 	}
 	if len(list) == 0 || p.deliver(list, subject, body) > 0 || u.Email == "" {
+		return
+	}
+	if have, err := p.Store.UserChannels(u.ID); err != nil {
+		log.Printf("notificare: %v", err)
+		return
+	} else if c, ok := have[KindEmail]; ok && !c.Enabled {
 		return
 	}
 	own := Target{Kind: KindEmail, Config: Config{To: u.Email}, user: u.ID}
@@ -185,5 +192,36 @@ func (p *Personal) AdminTargets(skip ...Target) []Target {
 	return out
 }
 
-// ServerMailOn: the address given at installation receives messages too.
-func (p *Personal) ServerMailOn() bool { return p.Store.Setting(SettingServerMail) != "off" }
+// IsServerMail: this is the address given at installation.
+func (p *Personal) IsServerMail(addr string) bool {
+	return p.ServerMail != "" && strings.EqualFold(addr, p.ServerMail)
+}
+
+// ServerMailOn: the address given at installation receives messages. An
+// administrator who turned off e-mail to that same address in their account
+// turned it off here too.
+func (p *Personal) ServerMailOn() bool {
+	if p.ServerMail == "" || p.Store.Setting(SettingServerMail) == "off" {
+		return false
+	}
+	users, err := p.Store.Users()
+	if err != nil {
+		log.Printf("notificare: %v", err)
+		return true
+	}
+	for _, u := range users {
+		if !u.IsAdmin() {
+			continue
+		}
+		have, err := p.Store.UserChannels(u.ID)
+		if err != nil {
+			log.Printf("notificare: %v", err)
+			continue
+		}
+		c, found := have[KindEmail]
+		if cfg, ok := ParseConfig(c.Config); found && ok && !c.Enabled && p.IsServerMail(cfg.To) {
+			return false
+		}
+	}
+	return true
+}
