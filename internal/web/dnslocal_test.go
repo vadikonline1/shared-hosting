@@ -92,6 +92,30 @@ func TestLocalDNS(t *testing.T) {
 		t.Fatal("serial not bumped")
 	}
 
+	// The panel's own records can be changed and given back.
+	auto := func(key, name, typ, content, ttl string) string {
+		_, body := e.post("/sites/1/dns/auto", url.Values{"key": {key}, "name": {name}, "type": {typ}, "content": {content}, "ttl": {ttl}})
+		return body
+	}
+	auto("auto:addr www.local.ro", "www", "CNAME", "alt.ro", "")
+	auto("auto:addr sub.local.ro", "sub", "A", "203.0.113.7", "600")
+	if z := zone(); !strings.Contains(z, "www.local.ro.\t3600\tIN\tCNAME\talt.ro.") || strings.Contains(z, "www.local.ro.\t3600\tIN\tA") ||
+		!strings.Contains(z, "sub.local.ro.\t600\tIN\tA") || strings.Contains(z, "sub.local.ro.\t3600") {
+		t.Fatalf("edited:\n%s", z)
+	}
+	if body := auto("auto:addr local.ro", "@", "CNAME", "alt.ro", ""); !strings.Contains(body, "CNAME") || !strings.Contains(zone(), "local.ro.\t3600\tIN\tA\t203.0.113.7") {
+		t.Fatal("CNAME on the domain itself")
+	}
+	if _, body := e.get("/sites/1"); !strings.Contains(body, "A www.local.ro") || !strings.Contains(body, "Restaurează") {
+		t.Fatal("no way back")
+	}
+	for _, k := range []string{"auto:addr www.local.ro", "auto:addr sub.local.ro"} {
+		e.post("/sites/1/dns/restore", url.Values{"key": {k}})
+	}
+	if z := zone(); strings.Contains(z, "CNAME") || !strings.Contains(z, "www.local.ro.\t3600\tIN\tA") || !strings.Contains(z, "sub.local.ro.\t3600") {
+		t.Fatalf("restored:\n%s", z)
+	}
+
 	// Port 53 is opened while a zone exists.
 	if err := e.srv.syncFirewall(); err != nil {
 		t.Fatal(err)
@@ -107,7 +131,11 @@ func TestLocalDNS(t *testing.T) {
 	}
 
 	// Delete a record; then turn local DNS off: zone gone, port closed.
+	auto("auto:dmarc _dmarc.local.ro", "_dmarc", "TXT", "v=DMARC1; p=none", "")
 	recs, _ := e.srv.Store.DNSRecords(1)
+	for recs[0].Content != "google-site-verification=abc" {
+		recs = recs[1:]
+	}
 	e.post(fmt.Sprintf("/sites/1/dns/records/%d/delete", recs[0].ID), url.Values{})
 	if strings.Contains(zone(), "google-site-verification") {
 		t.Fatal("record not deleted")
@@ -115,6 +143,9 @@ func TestLocalDNS(t *testing.T) {
 	e.post("/sites/1/dns/local", url.Values{"on": {"0"}})
 	if zone() != "" {
 		t.Fatal("zone file kept")
+	}
+	if rel, _ := e.srv.Store.ReleasedDNS(1); len(rel) != 0 {
+		t.Fatalf("starts again without %v", rel)
 	}
 	e.srv.syncFirewall()
 	if b, _ := os.ReadFile(e.srv.FirewallRules); strings.Contains(string(b), `"port": 53`) {

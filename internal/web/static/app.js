@@ -5,9 +5,10 @@
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
 
   // Shows only the fields that belong to the selected kind (site type,
-  // backup destination). The control is a select or radios named "kind".
+  // backup destination, DNS record). The control is a select or radios named
+  // "kind", or a select with data-kind.
   function syncKinds(form) {
-    const ctl = form.querySelector("input[name=kind]:checked, select[name=kind]");
+    const ctl = form.querySelector("input[name=kind]:checked, select[name=kind], select[data-kind]");
     if (!ctl) return;
     $$("[data-kinds]", form).forEach((el) => {
       const on = el.dataset.kinds.split(" ").includes(ctl.value);
@@ -65,7 +66,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     $$("form").forEach((f) => {
       if (!f.querySelector("[data-kinds]")) return;
-      f.addEventListener("change", (e) => { if (e.target.name === "kind") syncKinds(f); });
+      f.addEventListener("change", (e) => { if (e.target.name === "kind" || "kind" in e.target.dataset) syncKinds(f); });
       syncKinds(f);
     });
 
@@ -96,6 +97,19 @@
     $$("dialog").forEach((d) => {
       d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
       $$("[data-close]", d).forEach((b) => b.addEventListener("click", () => d.close()));
+    });
+    // One the server asks for (?edit=): open, over the row it is about, and
+    // not again on reload once closed.
+    $$("dialog[data-show]").forEach((d) => {
+      if (!d.showModal || d.closest("[hidden]")) return;
+      d.addEventListener("close", () => history.replaceState(null, "", location.pathname + location.hash));
+      d.showModal();
+      // Once the browser is done with the #link, which scrolls and takes the focus.
+      window.addEventListener("load", () => setTimeout(() => {
+        const row = $("tr.editing"), f = $("[autofocus]", d);
+        if (row) row.scrollIntoView({ block: "center" });
+        if (f && d.open) f.focus();
+      }));
     });
     if (location.hash === "#new") { const d = $("#new-site"); if (d && d.showModal) d.showModal(); }
 

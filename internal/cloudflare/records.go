@@ -64,10 +64,14 @@ func (c *Client) CreateRecord(ctx context.Context, zone string, r Record) (Recor
 	return out.canonical(), err
 }
 
-// PatchRecord changes a record; its comment and tags stay.
+// PatchRecord changes a record; its tags stay, and its comment without a new one.
 func (c *Client) PatchRecord(ctx context.Context, zone, id string, r Record) (Record, error) {
 	var out Record
-	err := c.call(ctx, http.MethodPatch, recordsPath(zone, id), nil, r.body(), &out)
+	body := r.body()
+	if r.Comment != "" {
+		body["comment"] = r.Comment
+	}
+	err := c.call(ctx, http.MethodPatch, recordsPath(zone, id), nil, body, &out)
 	return out.canonical(), gone(err)
 }
 

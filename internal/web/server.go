@@ -142,6 +142,7 @@ var funcs = template.FuncMap{
 	"vulnAdvice":    sites.VulnAdvice,
 	"vulnEco":       vulnEco,
 	"mailScore":     mailScore,
+	"join":          strings.Join,
 	"list":          func(v ...string) []string { return v },
 	"hasPrefix":     strings.HasPrefix,
 	// dict passes several values to a template: "Name", value, ...
@@ -180,8 +181,8 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "laravel", "wordpress", "opencloud", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks", "access", "view", "cfzones", "cfimport"} {
-		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https, "domains": s.domains}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/channels.html", "templates/"+p+".html")
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "install", "laravel", "wordpress", "opencloud", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks", "access", "view", "cfzones", "cfimport"} {
+		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https, "domains": s.domains, "subSites": s.subSites}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/channels.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
 		}
@@ -217,6 +218,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/hosts", adminOnly(s.siteHostAdd))
 	authed.HandleFunc("POST /sites/{id}/hosts/{host}/{op}", s.siteHostOp)
 	authed.HandleFunc("POST /sites/{id}/hosts/{host}/empty", s.siteHostEmpty)
+	authed.HandleFunc("POST /sites/{id}/hosts/{host}/redirect", s.siteHostRedirect)
 	authed.HandleFunc("POST /sites/{id}/domain-dir", s.siteDomainDir)
 	authed.HandleFunc("POST /sites/{id}/php", adminOnly(s.sitePHP))
 	authed.HandleFunc("POST /sites/{id}/php/{op}", s.sitePHPSet)
@@ -239,6 +241,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/db/{db}/full", s.dbFull)
 	authed.HandleFunc("POST /sites/{id}/app", s.appUpdate)
 	authed.HandleFunc("POST /sites/{id}/app/{action}", s.appAction)
+	authed.HandleFunc("POST /sites/{id}/docker/{host}", adminOnly(s.dockerSave))
+	authed.HandleFunc("POST /sites/{id}/docker/{host}/{op}", s.dockerAction)
 	authed.HandleFunc("POST /sites/{id}/dns", adminOnly(s.siteDNS))
 	authed.HandleFunc("POST /sites/{id}/dns/local", adminOnly(s.dnsLocal))
 	authed.HandleFunc("GET /sites/{id}/terminal", s.terminalPage)
@@ -247,7 +251,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/dns/records/{rec}", s.dnsEdit)
 	authed.HandleFunc("POST /sites/{id}/dns/records/{rec}/delete", s.dnsDelete)
 	authed.HandleFunc("POST /sites/{id}/dns/sync", adminOnly(s.dnsSync))
-	authed.HandleFunc("POST /sites/{id}/dns/restore", adminOnly(s.dnsRestore))
+	authed.HandleFunc("POST /sites/{id}/dns/auto", s.dnsEditAuto)
+	authed.HandleFunc("POST /sites/{id}/dns/restore", s.dnsRestore)
 	authed.HandleFunc("POST /dns/sync", adminOnly(s.dnsSyncAll))
 	authed.HandleFunc("GET /sites/{id}/logs", s.logs)
 	authed.HandleFunc("GET /sites/{id}/logs/download", s.logDownload)
@@ -269,6 +274,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /sites/{id}/wordpress", s.wordpressPage)
 	authed.HandleFunc("GET /sites/{id}/wordpress/state", s.wordpressState)
 	authed.HandleFunc("POST /sites/{id}/wordpress/{op}", s.wordpressOp)
+	authed.HandleFunc("GET /sites/{id}/install", s.installPage)
+	authed.HandleFunc("POST /sites/{id}/install", s.install)
 	authed.HandleFunc("GET /sites/{id}/laravel", s.laravelPage)
 	authed.HandleFunc("GET /sites/{id}/laravel/state", s.laravelState)
 	authed.HandleFunc("POST /sites/{id}/laravel/{op}", s.laravelOp)
@@ -450,6 +457,7 @@ type page struct {
 	Admin     bool
 	Title     string
 	Apps      bool
+	DockerTab bool // the site on the page has a Docker project
 	CSRF      string
 	PanelHost string
 	Flash     string
@@ -514,6 +522,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	p := page{}
+	if m, ok := data.(map[string]any); ok && s.Sites != nil {
+		if site, ok := m["Site"].(*store.Site); ok && site != nil {
+			p.DockerTab = s.Sites.HasDocker(site)
+		}
+	}
 	if u := user(r); u != nil {
 		p.User, p.Admin = u.Name, u.IsAdmin()
 		p.Limited = accessFrom(r).Level != accessFull
@@ -530,7 +543,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 			p.Attacks = s.attacksNow(u)
 		}
 	}
-	if err := s.pages[name].Execute(w, page{Limited: p.Limited, AskConfirm: p.AskConfirm, Attacks: p.Attacks, ShieldOn: s.Shield != nil, WAFOn: s.Sites != nil && s.Sites.WAFOn(), Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
+	if err := s.pages[name].Execute(w, page{DockerTab: p.DockerTab, Limited: p.Limited, AskConfirm: p.AskConfirm, Attacks: p.Attacks, ShieldOn: s.Shield != nil, WAFOn: s.Sites != nil && s.Sites.WAFOn(), Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }

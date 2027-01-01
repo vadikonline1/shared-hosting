@@ -11,7 +11,7 @@
   <tbody>
   {{range .Data.Sites}}
   <tr data-row>
-    <td><a class="cell-main" href="/sites/{{.ID}}"><svg class="i"><use href="/static/icons.svg#globe"/></svg><span>{{.Domain}}{{if .IsProxied}}{{if .Upstream}}<span class="cell-sub"> → {{.Upstream}}</span>{{else if .Image}}<span class="cell-sub"> · {{.Image}}</span>{{end}}{{end}}</span></a></td>
+    <td><a class="cell-main" href="/sites/{{.ID}}"><svg class="i"><use href="/static/icons.svg#globe"/></svg><span>{{.Domain}}{{if .IsProxied}}{{if .Upstream}}<span class="cell-sub"> → {{.Upstream}}</span>{{else if .Image}}<span class="cell-sub"> · {{.Image}}</span>{{end}}{{end}}{{with index $.Data.Redirects .ID 0}}{{if .Target}}<span class="cell-sub"> → {{.Target}}</span>{{end}}{{end}}</span></a></td>
     <td><span class="tag">{{template "kind" .}}</span></td>
     <td>{{if index $.Data.SiteSSL .ID}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
     <td class="hide-sm">{{if .CFZone}}<span class="badge info">Cloudflare{{if .CFProxied}} · proxy{{end}}</span>{{else}}<span class="mute small">manual</span>{{end}}</td>
@@ -20,7 +20,7 @@
   </tr>
   {{$site := .}}{{range index $.Data.SiteHosts .ID}}
   <tr data-row class="sub-row">
-    <td><a class="cell-main" href="/sites/{{$site.ID}}/files?p={{.DocRoot}}"><svg class="i"><use href="/static/icons.svg#folder"/></svg><span>{{.Host}}<span class="cell-sub"> · în {{$site.Domain}}</span></span></a></td>
+    <td><a class="cell-main" href="/sites/{{$site.ID}}/files?p={{.DocRoot}}"><svg class="i"><use href="/static/icons.svg#folder"/></svg><span>{{.Host}}<span class="cell-sub"> · în {{$site.Domain}}{{with index $.Data.Redirects $site.ID .ID}}{{if .Target}} → {{.Target}}{{end}}{{end}}</span></span></a></td>
     <td><span class="tag">{{if eq $site.Kind "php"}}PHP {{$site.PHPVersion}}{{else}}HTML static{{end}}</span></td>
     <td>{{if index $.Data.HostSSL .ID}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
     <td class="hide-sm">{{if .CFZone}}<span class="badge info">Cloudflare</span>{{else}}<span class="mute small">manual</span>{{end}}</td>
@@ -42,31 +42,24 @@
 </div>
 {{end}}
 
-{{define "newSiteDialog"}}
-{{if .Admin}}
-<dialog id="new-site" aria-labelledby="new-site-title">
-  <form method="post" action="/sites">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <div class="dialog-head"><h2 id="new-site-title">Site nou</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
-    <div class="dialog-body stack">
-      <label class="field">Domeniu
-        <input name="domain" placeholder="exemplu.ro" required autocomplete="off" spellcheck="false">
-        <span class="hint">Se creează automat și www.&lt;domeniu&gt;. Fișierele stau în <code>public_html/&lt;domeniu&gt;</code>.</span></label>
+{{/* What a domain runs, with the settings of each kind. For a new site and for
+the "Instalare" page (.Data.Install). */}}
+{{define "kindFields"}}{{$pick := or .Data.Pick "php"}}
       <div class="field"><span>Tip</span>
         <div class="kinds" role="radiogroup" aria-label="Tipul site-ului">
-          <label><input type="radio" name="kind" value="php" checked><svg class="i"><use href="/static/icons.svg#code"/></svg>PHP<small>{{.Data.PHP}} · LSAPI</small></label>
-          {{if .Data.PyVersions}}<label><input type="radio" name="kind" value="python"><svg class="i"><use href="/static/icons.svg#python"/></svg>Python<small>Django, Flask, FastAPI</small></label>{{end}}
-          {{if .Data.RustVersion}}<label><input type="radio" name="kind" value="rust"><svg class="i"><use href="/static/icons.svg#rust"/></svg>Rust<small>Axum, Actix, Rocket</small></label>{{end}}
-          {{if .Data.CMSOn}}<label><input type="radio" name="kind" value="cms"><svg class="i"><use href="/static/icons.svg#cms"/></svg>CMS<small>WordPress gata instalat</small></label>{{end}}
-          {{if .Data.LaravelOn}}<label><input type="radio" name="kind" value="laravel"><svg class="i"><use href="/static/icons.svg#layers"/></svg>Laravel<small>gata instalat</small></label>{{end}}
-          <label><input type="radio" name="kind" value="static"><svg class="i"><use href="/static/icons.svg#file-text"/></svg>HTML<small>static, fără PHP</small></label>
-          {{if .Apps}}<label><input type="radio" name="kind" value="node"><svg class="i"><use href="/static/icons.svg#box"/></svg>Node.js<small>container</small></label>
-          <label><input type="radio" name="kind" value="docker"><svg class="i"><use href="/static/icons.svg#layers"/></svg>Docker<small>orice imagine</small></label>
-          <label><input type="radio" name="kind" value="opencloud"><svg class="i"><use href="/static/icons.svg#cloud"/></svg>OpenCloud<small>fișiere și partajare</small></label>{{end}}
-          <label><input type="radio" name="kind" value="proxy"><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Proxy<small>upstream</small></label>
+          <label><input type="radio" name="kind" value="php"{{if eq $pick "php"}} checked{{end}}><svg class="i"><use href="/static/icons.svg#code"/></svg>PHP<small>{{.Data.PHP}} · LSAPI</small></label>
+          {{if and .Admin .Data.PyVersions}}<label><input type="radio" name="kind" value="python"{{if eq $pick "python"}} checked{{end}}><svg class="i"><use href="/static/icons.svg#python"/></svg>Python<small>Django, Flask, FastAPI</small></label>{{end}}
+          {{if and .Admin .Data.RustVersion}}<label><input type="radio" name="kind" value="rust"{{if eq $pick "rust"}} checked{{end}}><svg class="i"><use href="/static/icons.svg#rust"/></svg>Rust<small>Axum, Actix, Rocket</small></label>{{end}}
+          {{if and .Admin .Data.CMSOn}}<label><input type="radio" name="kind" value="cms"{{if eq $pick "cms"}} checked{{end}}><svg class="i"><use href="/static/icons.svg#cms"/></svg>CMS<small>WordPress gata instalat</small></label>{{end}}
+          {{if .Data.LaravelOn}}<label><input type="radio" name="kind" value="laravel"{{if eq $pick "laravel"}} checked{{end}}><svg class="i"><use href="/static/icons.svg#layers"/></svg>Laravel<small>gata instalat</small></label>{{end}}
+          <label><input type="radio" name="kind" value="static"{{if eq $pick "static"}} checked{{end}}><svg class="i"><use href="/static/icons.svg#file-text"/></svg>HTML<small>static, fără PHP</small></label>
+          {{if and .Admin .Apps}}<label><input type="radio" name="kind" value="node"{{if eq $pick "node"}} checked{{end}}><svg class="i"><use href="/static/icons.svg#box"/></svg>Node.js<small>container</small></label>
+          <label><input type="radio" name="kind" value="docker"{{if eq $pick "docker"}} checked{{end}}><svg class="i"><use href="/static/icons.svg#layers"/></svg>Docker<small>orice imagine</small></label>
+          <label><input type="radio" name="kind" value="opencloud"{{if eq $pick "opencloud"}} checked{{end}}><svg class="i"><use href="/static/icons.svg#cloud"/></svg>OpenCloud<small>fișiere și partajare</small></label>{{end}}
+          {{if .Admin}}<label><input type="radio" name="kind" value="proxy"{{if eq $pick "proxy"}} checked{{end}}><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Proxy<small>upstream</small></label>{{end}}
         </div>
       </div>
-      {{if .Data.CMSOn}}<div class="form-grid" data-kinds="cms">
+      {{if and .Admin .Data.CMSOn}}<div class="form-grid" data-kinds="cms">
         <label class="field">Platformă <select name="cms"><option value="wordpress">WordPress (ultima versiune)</option></select></label>
         <label class="field">Titlul site-ului <input name="wp_title" placeholder="Blogul meu"></label>
         <label class="field">Utilizator administrator <input name="wp_user" autocomplete="off" spellcheck="false" placeholder="ion"></label>
@@ -75,16 +68,16 @@
         <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Se creează baza de date, se descarcă WordPress, se scrie <code>wp-config.php</code> și se face instalarea. Durează în jur de un minut; starea apare pe pagina site-ului.</span></p>
       </div>{{end}}
       {{if .Data.LaravelOn}}<div data-kinds="laravel"><p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Se instalează ultima versiune Laravel cu Composer, se creează baza de date, se scrie <code>.env</code> și se servește doar <code>public/</code>. Ai deja un proiect? Alege PHP, urcă-l, iar panoul îl găsește.</span></p></div>{{end}}
-      {{if .Data.PyVersions}}<div class="form-grid" data-kinds="python">
+      {{if and .Admin .Data.PyVersions}}<div class="form-grid" data-kinds="python">
         <label class="field">Versiune Python <select name="py_version">{{range .Data.PyVersions}}<option value="{{.}}">Python {{.}}</option>{{end}}</select></label>
         <label class="field">Pornește de la <select name="py_sample">{{range .Data.PySamples}}<option value="{{.Key}}">{{.Name}}</option>{{end}}</select></label>
         <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Rulează direct pe server, ca utilizatorul site-ului, la fel ca PHP. Codul stă în <code>app/</code>, pachetele se instalează din <code>requirements.txt</code>, iar aplicația e găsită automat. Se poate schimba oricând din tab-ul Aplicație.</span></p>
       </div>{{end}}
-      {{if .Data.RustVersion}}<div class="form-grid" data-kinds="rust">
+      {{if and .Admin .Data.RustVersion}}<div class="form-grid" data-kinds="rust">
         <label class="field">Pornește de la <select name="rs_sample">{{range .Data.RustSamples}}<option value="{{.Key}}">{{.Name}}</option>{{end}}</select></label>
         <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Proiectul din <code>app/</code> se compilează pe server cu Rust {{.Data.RustVersion}} și rulează direct, ca utilizatorul site-ului. Aplicația trebuie să asculte pe <code>127.0.0.1:$PORT</code>. Prima compilare durează câteva minute.</span></p>
       </div>{{end}}
-      {{if .Apps}}<div data-kinds="opencloud"><p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Acum se creează doar site-ul. Pe pagina care se deschide completezi setările (S3, SMTP, parola) sau lipești un <code>opencloud.env</code>; nimic nu se descarcă și nu pornește până nu apeși Instalează. Un subdomeniu e potrivit, de ex. <code>cloud.exemplu.ro</code>.</span></p></div>{{end}}
+      {{if and .Admin .Apps}}<div data-kinds="opencloud"><p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Acum se pregătește doar locul. Pe pagina care se deschide completezi setările (S3, SMTP, parola) sau lipești un <code>opencloud.env</code>; nimic nu se descarcă și nu pornește până nu apeși Instalează.{{if not .Data.Install}} Un subdomeniu e potrivit, de ex. <code>cloud.exemplu.ro</code>.{{end}}</span></p></div>{{end}}
       <div class="form-grid" data-kinds="node">
         <label class="field">Versiune Node.js <select name="node_version">{{range .Data.NodeVersions}}<option>{{.}}</option>{{end}}</select></label>
         <p class="note span-all"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Fișierele aplicației merg în <code>app/</code>; aplicația ascultă pe <code>$PORT</code>.</span></p>
@@ -109,6 +102,19 @@
       <div data-kinds="proxy">
         <label class="field">Upstream <input name="upstream" placeholder="127.0.0.1:3000"></label>
       </div>
+{{end}}
+
+{{define "newSiteDialog"}}
+{{if .Admin}}
+<dialog id="new-site" aria-labelledby="new-site-title">
+  <form method="post" action="/sites">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="dialog-head"><h2 id="new-site-title">Site nou</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <label class="field">Domeniu
+        <input name="domain" placeholder="exemplu.ro" required autocomplete="off" spellcheck="false">
+        <span class="hint">Se creează automat și www.&lt;domeniu&gt;. Fișierele stau în <code>public_html/&lt;domeniu&gt;</code>.</span></label>
+      {{template "kindFields" .}}
       <div class="stack">
         <label class="check"><input type="checkbox" name="panel_alias" value="1" checked> Panel la panel.&lt;domeniu&gt; și admin.&lt;domeniu&gt;</label>
         {{if .Data.CFReady}}
@@ -124,6 +130,14 @@
 {{end}}
 
 {{/* Subdomain dialog; .Data.Parents = the domains to choose from. */}}
+{{/* Fields of a domain's redirect. Call with a store.Redirect, or nil for a new domain. */}}
+{{define "redirectFields"}}
+<label class="field">{{if .}}Adresa{{else}}Redirecționează spre (opțional){{end}}<input name="redirect" value="{{with .}}{{.Target}}{{end}}" placeholder="https://alt-site.md/?utm_source=exemplu.md" maxlength="2000"{{if .}} required{{end}} autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url">
+  <span class="hint">{{if .}}Poate avea cale și parametri, de exemplu <code>?utm_source=…</code>.{{else}}Lasă gol pentru un site obișnuit. Cu o adresă aici, vizitatorii ajung direct la ea.{{end}}</span></label>
+<label class="field">Tip<select name="redirect_code"><option value="302">302, temporar: îl poți schimba oricând</option><option value="301"{{with .}}{{if eq .Code 301}} selected{{end}}{{end}}>301, permanent: browserele și Google îl țin minte</option></select></label>
+<label class="check"><input type="checkbox" name="redirect_path" value="1"{{with .}}{{if .KeepPath}} checked{{end}}{{end}}> <span>păstrează pagina cerută <span class="mute small">/contact ajunge la /contact pe noua adresă; nebifat, toate paginile duc exact la adresa de mai sus</span></span></label>
+{{end}}
+
 {{define "newSubDialog"}}
 {{if .Data.Parents}}
 <dialog id="new-sub" aria-labelledby="new-sub-title">
@@ -135,8 +149,9 @@
         <label class="field">Subdomeniu<input name="name" placeholder="blog" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
         <label class="field">Domeniu<select name="parent">{{range .Data.Parents}}<option>{{.}}</option>{{end}}</select></label>
       </div>
+      {{template "redirectFields"}}
       <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg><span>Fișierele stau în folderul domeniului, în <code>public_html/&lt;subdomeniu.domeniu&gt;</code>, lângă ale domeniului principal. Subdomeniul rulează PHP dacă site-ul e PHP; altfel servește fișiere statice.</span></p>
-      {{if .Admin}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Pentru WordPress nou, Node.js, Python sau Docker pe un subdomeniu, creează un „Site nou” cu numele complet al subdomeniului. Un WordPress din backup se importă într-un subdomeniu din pagina Backup.</span></p>{{end}}
+      {{if .Admin}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Vrei OpenCloud, WordPress, Node.js, Python sau Docker pe un subdomeniu? Deschide site-ul, apoi Dezvoltare → {{with .Data.Site}}<a href="/sites/{{.ID}}/install">Instalare</a>{{else}}Instalare{{end}}. Un WordPress din backup se importă într-un subdomeniu din pagina Backup.</span></p>{{end}}
     </div>
     <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#plus"/></svg>Creează subdomeniul</button></div>
   </form>
@@ -235,13 +250,16 @@
       <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-dev"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>Dezvoltare<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
       <div class="grp-title">Dezvoltare</div>
       <div class="grp-items" id="site-dev">
+        <a href="/sites/{{$id}}/install"{{if eq .Path (printf "/sites/%d/install" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#download"/></svg>Instalare</a>
         {{if eq .Data.Site.CMS "opencloud"}}<a href="/sites/{{$id}}/opencloud"{{if eq .Path (printf "/sites/%d/opencloud" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg>OpenCloud</a>{{end}}
+        {{range subSites .Data.Site .User .Admin}}{{if eq .CMS "opencloud"}}<a href="/sites/{{.ID}}/opencloud"><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg>OpenCloud · {{.Domain}}</a>{{end}}{{end}}
         {{if .Data.Site.IsProxied}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
         {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}#php"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>PHP</a>
         <a href="/sites/{{$id}}#speed"><svg class="i i-sm"><use href="/static/icons.svg#zap"/></svg>Viteză</a>{{end}}
         {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}/wordpress"{{if eq .Path (printf "/sites/%d/wordpress" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#cms"/></svg>WordPress</a>{{end}}
         {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}/laravel"{{if eq .Path (printf "/sites/%d/laravel" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#layers"/></svg>Laravel</a>{{end}}
         {{if ne .Data.Site.Kind "proxy"}}<a href="/sites/{{$id}}#git"><svg class="i i-sm"><use href="/static/icons.svg#git"/></svg>Git</a>{{end}}
+        {{if .DockerTab}}<a href="/sites/{{$id}}#docker"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Docker</a>{{end}}
         <a href="/sites/{{$id}}#cron"><svg class="i i-sm"><use href="/static/icons.svg#clock"/></svg>Cron</a>
         <a href="/sites/{{$id}}/terminal"{{if eq .Path (printf "/sites/%d/terminal" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>Terminal</a>
       </div>

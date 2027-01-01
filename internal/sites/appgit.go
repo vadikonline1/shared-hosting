@@ -69,6 +69,7 @@ func (m *Manager) composeUp(ctx context.Context, site *store.Site, file string) 
 	if err := os.WriteFile(filepath.Join(m.GitWork, site.Slug+".override.yml"), p.Override(web, site.HostPort, port), 0o600); err != nil {
 		return err
 	}
+	docker.OpenProject(dir)
 	// The single-container deploy may have run before: remove it.
 	_ = m.Apps.Remove(ctx, "hpapp-"+site.Slug)
 	if _, err := m.Compose.Run(ctx, dir, composeProject(site), m.composeFiles(site, file), "up", "-d", "--build", "--remove-orphans"); err != nil {

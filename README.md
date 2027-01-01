@@ -25,9 +25,11 @@ Extensii PHP și php.ini: fiecare site le are pe ale lui, în tab-ul PHP al site
 
 Viteză: tab-ul Viteză al unui site PHP pornește cache-ul de pagini. Paginile gata făcute pleacă direct din serverul web, iar cache-ul se golește singur când modifici site-ul. La site-urile WordPress noi e pornit din start.
 
+WordPress: pluginurile, temele, utilizatorii, setările și actualizările se gestionează din pagina WordPress a site-ului. Tot acolo alegi ce IP-uri pot deschide wp-login.php și wp-admin; implicit, toate în afară de cele blocate.
+
 Laravel: la „Site nou” alegi Laravel și primești un proiect gata instalat. Un proiect urcat de tine sau adus din Git e găsit singur; îl configurezi din pagina Laravel a site-ului.
 
-OpenCloud (fișiere și partajare, ca Google Drive): la „Site nou” alegi OpenCloud, completezi setările sau lipești un `opencloud.env` și apeși Instalează. Până atunci nu se descarcă și nu rulează nimic.
+OpenCloud (fișiere și partajare, ca Google Drive): la „Site nou” sau în Dezvoltare → Instalare, pe un subdomeniu, alegi OpenCloud, completezi setările sau lipești un `opencloud.env` și apeși Instalează. Până atunci nu se descarcă și nu rulează nimic.
 
 PHP: se instalează doar ultima versiune, iar patch-urile ei vin automat în fiecare noapte. Trecerea la o versiune nouă se face manual, cu `sudo ./install/install.sh --php-upgrade`. Se face singură doar dacă versiunea instalată dispare din repo și nu mai primește patch-uri.
 

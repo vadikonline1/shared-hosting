@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"archive/tar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,6 +49,37 @@ func TestCompose(t *testing.T) {
 	if !strings.Contains(ov, "\"front\":\n    ports: !override\n      - \"127.0.0.1:20001:3000\"") || !strings.Contains(ov, "\"api\":\n    ports: !reset []") {
 		t.Fatal(ov)
 	}
+	out := t.TempDir()
+	os.Symlink(out, filepath.Join(d, "out"))
+	good := `services:
+  web:
+    build: {context: ./backend, dockerfile: Dockerfile.prod, args: {A: "${A}"}}
+    container_name: shop
+    env_file: [.env, {path: ./more.env, required: false}]
+    ports: ["${PORT:-80}:3000"]
+    security_opt: ["no-new-privileges:true"]
+    volumes: [".:/src", "./data/up:/up", "pg:/pg", {type: bind, source: ./conf, target: /c}]
+volumes:
+  pg: {name: shared}
+secrets:
+  s: {file: ./secret.txt}
+`
+	os.WriteFile(filepath.Join(d, "compose.yaml"), []byte(good), 0o644)
+	p, err = ParseCompose(d, "compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.Binds(), " "); got != "data/up conf" {
+		t.Fatal(got)
+	}
+	if got := string(p.OwnNames("proj")); got != "volumes:\n  \"pg\":\n    name: \"proj_pg\"\n" {
+		t.Fatal(got)
+	}
+	// A link out of the project is fine only where the caller allows it.
+	os.WriteFile(filepath.Join(d, "compose.yaml"), []byte("services:\n  a:\n    image: x\n    env_file: out\n"), 0o644)
+	if _, err := ParseCompose(d, "compose.yaml", out); err != nil {
+		t.Fatal(err)
+	}
 	for _, bad := range []string{
 		"services:\n  a:\n    image: x\n    privileged: true\n",
 		"services:\n  a:\n    image: x\n    network_mode: host\n",
@@ -59,10 +91,64 @@ func TestCompose(t *testing.T) {
 		"services:\n  a:\n    image: x\n    volumes: [{type: bind, source: /, target: /h}]\n",
 		"services:\n  a:\n    image: x\n    volumes: [\"${HOME}:/h\"]\n",
 		"services: {}\n",
+		"services:\n  a:\n    image: x\n---\nservices:\n  a:\n    privileged: true\n",
+		"include: [other.yml]\nservices:\n  a:\n    image: x\n",
+		"services:\n  a:\n    provider: {type: sh}\n",
+		"services:\n  a:\n    image: x\n    ipc: \"${M}\"\n",
+		"services:\n  a:\n    image: x\n    extends: {file: /etc/x.yml, service: b}\n",
+		"services:\n  a:\n    image: x\n    env_file: /etc/hpanel/hpanel.env\n",
+		"services:\n  a:\n    image: x\n    env_file: [{path: out/secret}]\n",
+		"services:\n  a:\n    image: x\n    security_opt: [\"seccomp:unconfined\"]\n",
+		"services:\n  a:\n    image: x\n    volumes: [{type: \"${T}\", source: /, target: /h}]\n",
+		"services:\n  a:\n    image: x\n    volumes: [\"./out:/h\"]\n",
+		"services:\n  a:\n    build: /var/lib/hpanel\n",
+		"services:\n  a:\n    build: ../..\n",
+		"services:\n  a:\n    build: {context: out}\n",
+		"services:\n  a:\n    build: {context: ., dockerfile: /etc/passwd}\n",
+		"services:\n  a:\n    build: {context: ., additional_contexts: {x: /etc}}\n",
+		"services:\n  a:\n    build: {context: ., cache_to: [\"type=local,dest=/tmp/x\"]}\n",
+		"services:\n  a:\n    image: x\nvolumes: {d: {driver_opts: {type: none, o: bind, device: /}}}\n",
+		"services:\n  a:\n    image: x\nvolumes: {d: {external: true}}\n",
+		"services:\n  a:\n    image: x\nsecrets: {s: {file: /etc/passwd}}\n",
 	} {
 		os.WriteFile(filepath.Join(d, "compose.yaml"), []byte(bad), 0o644)
 		if _, err := ParseCompose(d, "compose.yaml"); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
+	}
+}
+
+// Programs in a container often do not run as root: they must read what was
+// copied from a folder that is closed to the server's other users.
+func TestOpenProject(t *testing.T) {
+	dir := t.TempDir()
+	os.Mkdir(filepath.Join(dir, "conf"), 0o700)
+	os.WriteFile(filepath.Join(dir, "conf/app.json"), []byte("{}"), 0o600)
+	os.WriteFile(filepath.Join(dir, "start.sh"), []byte("#!/bin/sh\n"), 0o640)
+	outside := filepath.Join(t.TempDir(), "secret")
+	os.WriteFile(outside, []byte("x"), 0o600)
+	os.Symlink(outside, filepath.Join(dir, "link"))
+	want := map[string]os.FileMode{"conf": 0o755, "conf/app.json": 0o644, "start.sh": 0o755}
+	rd := tar.NewReader(TarDir(dir))
+	got := map[string]os.FileMode{}
+	for {
+		h, err := rd.Next()
+		if err != nil {
+			break
+		}
+		got[strings.TrimSuffix(h.Name, "/")] = os.FileMode(h.Mode)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("archive: %v", got)
+	}
+	OpenProject(dir)
+	for n, m := range want {
+		fi, err := os.Stat(filepath.Join(dir, n))
+		if err != nil || fi.Mode().Perm() != m || got[n] != m {
+			t.Errorf("%s: %v on disk, %v in the image, want %v", n, fi.Mode().Perm(), got[n], m)
+		}
+	}
+	if fi, _ := os.Stat(outside); fi.Mode().Perm() != 0o600 {
+		t.Error("a link's target was opened")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -40,7 +41,7 @@ func (m *Manager) preparePrivate(site *store.Site) error {
 	}
 	defer fm.Close()
 	var readers []string
-	if site.IsApp() && m.AppsUser != "" {
+	if (site.IsApp() || m.usesDocker(site.ID)) && m.AppsUser != "" {
 		if _, err := user.Lookup(m.AppsUser); err == nil {
 			readers = append(readers, m.AppsUser)
 		}
@@ -90,7 +91,10 @@ func (m *Manager) SweepSecrets(siteID int64) ([]files.Moved, error) {
 	}
 	defer fm.Close()
 	now := time.Now()
-	moved, err := fm.Sweep(func(rel string) bool { return public[rel] }, now)
+	closed := m.notServed(site)
+	moved, err := fm.Sweep(func(rel string) bool {
+		return public[rel] || slices.ContainsFunc(closed, func(dir string) bool { return strings.HasPrefix(rel, dir) })
+	}, now)
 	if len(moved) == 0 {
 		return nil, err
 	}

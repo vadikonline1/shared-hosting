@@ -331,8 +331,20 @@ func (m *Manager) Apply() error {
 	if err != nil {
 		return err
 	}
+	rows, err := m.Store.DomainDockers(0)
+	if err != nil {
+		return err
+	}
+	dock := map[int64][]store.DomainDocker{}
+	for _, d := range rows {
+		dock[d.SiteID] = append(dock[d.SiteID], d)
+	}
 	if err := m.writePython(all, py); err != nil {
 		return fmt.Errorf("aplicațiile Python și Rust: %w", err)
+	}
+	redirects, err := m.Store.Redirects()
+	if err != nil {
+		return err
 	}
 	php := m.writePHP(all)
 	var list []ols.Site
@@ -353,11 +365,15 @@ func (m *Manager) Apply() error {
 				o.DenyDirs = append(o.DenyDirs, h.Host)
 			}
 		}
-		o.WPAllow, o.WPXMLRPC = m.wpAllow(s.ID, s.Domain)
-		list = append(list, o)
+		main := m.withDocker(o, dock[s.ID], 0, s.DocRoot())
+		main.Redirect = toRedirect(redirects[s.ID][0])
+		main.WPAllow, main.WPXMLRPC = m.wpAllow(s.ID, s.Domain)
+		list = append(list, main)
 		for i := range hosts[s.ID] {
-			h := m.hostOLS(&s, hosts[s.ID], &hosts[s.ID][i], o)
-			h.WPAllow, h.WPXMLRPC = m.wpAllow(s.ID, h.Domain) // each domain has its own WordPress
+			x := &hosts[s.ID][i]
+			h := m.withDocker(m.hostOLS(&s, hosts[s.ID], x, o), dock[s.ID], x.ID, x.DocRoot())
+			h.WPAllow, h.WPXMLRPC = m.wpAllow(s.ID, x.Host) // each domain has its own WordPress
+			h.Redirect = toRedirect(redirects[s.ID][x.ID])
 			list = append(list, h)
 		}
 	}
@@ -420,14 +436,14 @@ type CreateOpts struct {
 
 var kinds = map[string]bool{"php": true, "static": true, "proxy": true, "node": true, "docker": true, "python": true, "rust": true}
 
-func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error) {
-	d, err := validate.Domain(o.Domain)
-	if err != nil {
-		return nil, err
-	}
-	if d == m.OLS.PanelHost {
-		return nil, errors.New("acest domeniu este folosit de panel")
-	}
+// createPlan is what a checked CreateOpts starts besides the site itself.
+type createPlan struct {
+	cloud, laravel bool
+	git            *GitOpts
+}
+
+// plan checks what is to be installed and brings o to its usual form.
+func (m *Manager) plan(o *CreateOpts) (*createPlan, error) {
 	if o.Kind == "cms" {
 		o.Kind = "php"
 		if o.CMS == "" {
@@ -446,7 +462,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 			return nil, ErrNoApps
 		}
 		// Only the site: OpenCloud is installed from its page.
-		o = CreateOpts{Domain: o.Domain, Kind: "docker", PanelAlias: o.PanelAlias, Cloudflare: o.Cloudflare, CFProxied: o.CFProxied,
+		*o = CreateOpts{Domain: o.Domain, Kind: "docker", PanelAlias: o.PanelAlias, Cloudflare: o.Cloudflare, CFProxied: o.CFProxied,
 			Image: opencloud.Defaults().Image(), ContainerPort: opencloud.Port}
 	}
 	install := o.CMS == "laravel" // cms is set once it is installed
@@ -490,6 +506,21 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 			return nil, err
 		}
 	}
+	return &createPlan{cloud, install, gitOpts}, nil
+}
+
+func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error) {
+	d, err := validate.Domain(o.Domain)
+	if err != nil {
+		return nil, err
+	}
+	if d == m.OLS.PanelHost {
+		return nil, errors.New("acest domeniu este folosit de panel")
+	}
+	p, err := m.plan(&o)
+	if err != nil {
+		return nil, err
+	}
 	if by, err := m.takenBy(d, "www."+d); err != nil {
 		return nil, err
 	} else if by != "" {
@@ -516,7 +547,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 		if err := m.checkPython(site, &py, o.Python); err != nil {
 			return nil, err
 		}
-		py.Stopped = gitOpts != nil // until the code is here
+		py.Stopped = p.git != nil // until the code is here
 	}
 
 	root := m.OLS.SiteRoot(d)
@@ -550,7 +581,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 		}
 	}
 	err = m.Store.CreateSite(site)
-	if err == nil && cloud {
+	if err == nil && p.cloud {
 		site.CMS, site.CMSStatus = cmsOpenCloud, cloudNew
 		if err = m.Store.SetSiteCMS(site.ID, site.CMS, site.CMSStatus); err != nil {
 			_ = m.Store.DeleteSite(site.ID)
@@ -568,12 +599,17 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 		return nil, err
 	}
 
-	// From here on the site exists; later failures are reported, not undone.
+	return site, m.finish(ctx, site, o, p)
+}
+
+// finish starts what was asked for on a site that was just recorded. The site
+// exists: failures are reported, not undone.
+func (m *Manager) finish(ctx context.Context, site *store.Site, o CreateOpts, p *createPlan) error {
 	var problems []string
-	if gitOpts != nil {
+	if p.git != nil {
 		// Fetch, build and start in the background; the result shows in the
 		// site's Git section.
-		if err := m.SaveGit(site.ID, *gitOpts); err != nil {
+		if err := m.SaveGit(site.ID, *p.git); err != nil {
 			problems = append(problems, "Git: "+err.Error())
 		} else {
 			go func() {
@@ -588,7 +624,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 				}
 			}()
 		}
-	} else if site.IsApp() && !cloud {
+	} else if site.IsApp() && !p.cloud {
 		if err := m.Deploy(ctx, site.ID); err != nil {
 			problems = append(problems, "pornirea aplicației: "+err.Error())
 		}
@@ -607,15 +643,15 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 		_ = m.Store.SetSiteCMS(site.ID, site.CMS, site.CMSStatus)
 		go m.installWordPress(site.ID, o.CMSAdmin)
 	}
-	if install {
+	if p.laravel {
 		if err := m.StartLaravel(site.ID, site.Domain, "install", LaravelOpts{}); err != nil {
 			problems = append(problems, "Laravel: "+err.Error())
 		}
 	}
 	if len(problems) > 0 {
-		return site, fmt.Errorf("site creat, dar: %s", strings.Join(problems, "; "))
+		return fmt.Errorf("site creat, dar: %s", strings.Join(problems, "; "))
 	}
-	return site, nil
+	return nil
 }
 
 func (m *Manager) makeDirs(site *store.Site) error {
@@ -648,6 +684,13 @@ func (m *Manager) makeDirs(site *store.Site) error {
 	if err := os.WriteFile(filepath.Join(root, site.DocRoot(), "index.html"), []byte(welcomePage(site.Domain)), 0o664); err != nil {
 		return err
 	}
+	return m.fillAppDirs(site)
+}
+
+// fillAppDirs puts the sample application where it goes and lets the
+// containers in.
+func (m *Manager) fillAppDirs(site *store.Site) error {
+	root := m.OLS.SiteRoot(site.Domain)
 	switch site.Kind {
 	case "node":
 		if err := writeNodeSample(filepath.Join(root, "app"), site.Domain); err != nil {
@@ -723,6 +766,15 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	if IsCloud(site) && m.Cloud(site).Run != nil && m.SiteUsers == nil {
 		if err := m.openCloudFiles(ctx, site); err != nil { // or the panel can't delete them
 			log.Printf("opencloud %s: %v", site.Domain, err)
+		}
+	}
+	if doms, err := m.dockerDomains(site); err != nil {
+		return err
+	} else if m.Apps != nil {
+		for i := range doms {
+			if err := m.dropDomainDocker(ctx, &doms[i]); err != nil {
+				return err
+			}
 		}
 	}
 	m.deleteSiteMail(ctx, site)
@@ -876,6 +928,7 @@ func (m *Manager) suspend(ctx context.Context, id int64, on bool) error {
 			return err
 		}
 	}
+	m.followDomains(ctx, id)
 	return m.Apply()
 }
 
@@ -954,6 +1007,7 @@ func (m *Manager) SuspendHost(ctx context.Context, siteID, hostID int64, on bool
 			return err
 		}
 	}
+	m.followDomains(ctx, siteID)
 	return m.Apply()
 }
 
@@ -964,6 +1018,12 @@ func (m *Manager) ServiceNeeds() map[string]bool {
 	all, _ := m.Store.Sites()
 	for _, s := range all {
 		if s.IsApp() && (!IsCloud(&s) || CloudInstalled(&s)) {
+			need["apps"] = true
+		}
+	}
+	rows, _ := m.Store.DomainDockers(0)
+	for _, d := range rows {
+		if d.Mode != ModeWebsite {
 			need["apps"] = true
 		}
 	}
@@ -985,6 +1045,9 @@ func (m *Manager) Restart(ctx context.Context, id int64) error {
 		if err := m.restartApp(ctx, site); err != nil {
 			return err
 		}
+	}
+	if err := m.restartDomains(ctx, id, -1); err != nil {
+		return err
 	}
 	if site.Kind == "php" || site.IsNative() {
 		if err := m.Store.BumpSiteRestart(id); err != nil {
@@ -1028,6 +1091,9 @@ func (m *Manager) RestartHost(ctx context.Context, siteID, hostID int64) error {
 		if err := m.restartApp(ctx, site); err != nil {
 			return err
 		}
+	}
+	if err := m.restartDomains(ctx, siteID, hostID); err != nil {
+		return err
 	}
 	if err := m.Store.BumpHostRestart(siteID, hostID); err != nil {
 		return err

@@ -78,6 +78,12 @@ type Site struct {
 	CertDomain string
 	// NoWWW: www.<domain> is not served (subdomains).
 	NoWWW bool
+	// NoHtaccess: DocRoot holds the source of the containers behind Upstream,
+	// not a website.
+	NoHtaccess bool
+	// MountPath ("/api/") is answered by the containers at MountUpstream, the
+	// rest by the website.
+	MountPath, MountUpstream string
 
 	// BotRules are rewrite rules that refuse robots (package bots).
 	BotRules string
@@ -93,6 +99,9 @@ type Site struct {
 	// administration (empty = everyone). WPXMLRPC closes xmlrpc.php too.
 	WPAllow  []string
 	WPXMLRPC bool
+
+	// Redirect sends all visitors elsewhere; the site's files are not served.
+	Redirect Redirect
 }
 
 // Cache is what a vhost needs for the page cache (package pagecache).
@@ -422,6 +431,8 @@ func (r *Renderer) RenderAll(sites []Site) error {
 		tpl := siteTpl
 		if s.Suspended {
 			tpl = suspendedTpl
+		} else if s.Redirect.To != "" {
+			tpl = redirectTpl
 		}
 		if err := r.writeVHost(vdir, name, tpl, map[string]any{
 			"R": r, "S": s, "Hide": rules.HideFiles, "Root": root, "Cert": cert, "Key": key,
@@ -432,7 +443,7 @@ func (r *Renderer) RenderAll(sites []Site) error {
 		// Only PHP sites bring their own handler (as the site's user). In any
 		// other site a .php file would run through the server-wide one, as
 		// the shared user that can read every site.
-		refs = append(refs, vhostRef{name, root, filepath.Join(vdir, name+".conf"), s.Kind != "php"})
+		refs = append(refs, vhostRef{name, root, filepath.Join(vdir, name+".conf"), s.Kind != "php" || s.Redirect.To != ""})
 		hosts := strings.Join(Hosts(s), ", ")
 		httpMaps = append(httpMaps, mapping{name, hosts})
 		if s.SSL {
@@ -560,7 +571,7 @@ func writeAtomicMode(path string, data []byte, mode os.FileMode, rename bool) er
 	return os.Rename(tmp.Name(), path)
 }
 
-var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe, "wafFile": waf.SiteFile, "wpPaths": wpPaths}
+var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe, "wafFile": waf.SiteFile, "wpPaths": wpPaths, "trim": func(s string) string { return strings.Trim(s, "/") }}
 
 // pathRe is a pattern for a file's URL path, relative to the served directory.
 func pathRe(rel string) string { return pagecache.PathPattern("/" + rel) }
@@ -692,6 +703,19 @@ accesslog {{.R.ShieldLog}} {
 }
 {{end}}`
 
+const siteLogs = `errorlog $VH_ROOT/logs/{{.S.LogPrefix}}error.log {
+  useServer               0
+  logLevel                ERROR
+  rollingSize             {{.R.LogMB}}M
+}
+
+accesslog $VH_ROOT/logs/{{.S.LogPrefix}}access.log {
+  useServer               0
+  rollingSize             {{.R.LogMB}}M
+  keepDays                {{.R.LogDays}}
+}
+`
+
 // Files that must never be public. Rewrite rules see the decoded path.
 // Moved secrets leave a link in public_html. With a user per site the web
 // server cannot read what it leads to; with the shared user it could, so
@@ -712,6 +736,10 @@ RewriteRule ^ - [F,L]
 RewriteCond %{REQUEST_URI} ^{{pathRe .}}$
 RewriteRule ^ - [F,L]
 {{- end}}
+{{- end}}{{if .S.MountUpstream}}
+RewriteCond %{REQUEST_URI} /((Dockerfile|Containerfile)[^/]*|[^/]+\.dockerfile|(docker-)?compose[^/]*\.ya?ml|\.dockerignore)$ [NC]
+RewriteCond %{REQUEST_URI} !^{{pathRe (trim .S.MountPath)}}/
+RewriteRule ^ - [F,L]
 {{- end}}{{range .S.DenyDirs}}
 RewriteCond %{REQUEST_URI} ^{{pathRe .}}(/|$)
 RewriteRule ^ - [F,L]
@@ -788,7 +816,7 @@ vhssl {
 // may use the styles and scripts. The server compares the decoded and
 // normalized path, so no other spelling goes round these. Addresses blocked
 // for the whole server stay blocked.
-const wpAccess = `{{if and .S.WPAllow (eq .S.Kind "php")}}{{range wpPaths .S.WPXMLRPC}}
+const wpAccess = `{{if and .S.WPAllow (eq .S.Kind "php") (not .S.Redirect.To)}}{{range wpPaths .S.WPXMLRPC}}
 context {{.Path}} {
   location                $DOC_ROOT{{.Path}}
   allowBrowse             1
@@ -821,18 +849,7 @@ var siteTpl = template.Must(template.New("site").Funcs(funcs).Parse(`# hpanel: {
 docRoot                   $VH_ROOT/{{or .S.DocRoot "public_html"}}
 enableGzip                1
 
-errorlog $VH_ROOT/logs/{{.S.LogPrefix}}error.log {
-  useServer               0
-  logLevel                ERROR
-  rollingSize             {{.R.LogMB}}M
-}
-
-accesslog $VH_ROOT/logs/{{.S.LogPrefix}}access.log {
-  useServer               0
-  rollingSize             {{.R.LogMB}}M
-  keepDays                {{.R.LogDays}}
-}
-` + shieldLog + `
+` + siteLogs + shieldLog + `
 {{if .S.Upstream}}
 extprocessor app_{{.S.Slug}} {
   type                    proxy
@@ -868,6 +885,25 @@ context /media/ {
 index {
   useServer               0
   indexFiles              {{if eq .S.Kind "php"}}index.php, {{end}}index.html
+}
+{{end}}{{if .S.MountUpstream}}
+extprocessor mount_{{.S.Slug}} {
+  type                    proxy
+  address                 {{.S.MountUpstream}}
+  maxConns                100
+  initTimeout             60
+  retryTimeout            0
+  respBuffer              0
+}
+
+context {{.S.MountPath}} {
+  type                    proxy
+  handler                 mount_{{.S.Slug}}
+  addDefaultCharset       off
+}
+
+websocket {{.S.MountPath}} {
+  address                 {{.S.MountUpstream}}
 }
 {{end}}
 {{if eq .S.Kind "php"}}
@@ -964,8 +1000,8 @@ module hpanel_body {
 {{end}}` + wpAccess + acmeContext + `
 rewrite {
   enable                  1
-  autoLoadHtaccess        1
-{{- if or .S.SSL (and .Hide (not .S.Cloud)) .S.DenyDirs .S.BotRules .S.Cache.Rules (and .S.Secrets (not .S.Upstream))}}
+  autoLoadHtaccess        {{if .S.NoHtaccess}}0{{else}}1{{end}}
+{{- if or .S.SSL .S.MountUpstream (and .Hide (not .S.Cloud)) .S.DenyDirs .S.BotRules .S.Cache.Rules (and .S.Secrets (not .S.Upstream))}}
   rules                   <<<END_rules{{if .S.BotRules}}
 {{.S.BotRules}}{{end}}{{if .S.Cache.Rules}}
 {{.S.Cache.Rules}}{{end}}` + hideFiles + `
@@ -1094,6 +1130,28 @@ rewrite {
 RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
 RewriteCond %{REQUEST_URI} !^/index\.html$
 RewriteRule ^ - [R=503,L]
+  END_rules
+}
+{{if .S.SSL}}
+vhssl {
+  keyFile                 {{.Key}}
+  certFile                {{.Cert}}
+  certChain               1
+}
+{{end}}`))
+
+// redirectTpl answers with the redirect before anything of the site runs. It
+// does not go through HTTPS first: one redirect less.
+var redirectTpl = template.Must(template.New("redirect").Funcs(funcs).Parse(`# hpanel: {{.S.Domain}} (redirecționat)
+docRoot                   $VH_ROOT/{{or .S.DocRoot "public_html"}}
+enableGzip                1
+
+` + siteLogs + shieldLog + acmeContext + `
+rewrite {
+  enable                  1
+  autoLoadHtaccess        0
+  rules                   <<<END_rules
+{{.S.RedirectRules}}
   END_rules
 }
 {{if .S.SSL}}

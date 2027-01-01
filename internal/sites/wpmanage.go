@@ -237,12 +237,20 @@ func (m *Manager) WPCanInstall(site *store.Site, h HostInfo) bool {
 	if m.WordPress == nil || m.DB == nil || h.WordPress || h.WebDir != "" || h.Stopped || site.CMSStatus == "installing" {
 		return false
 	}
-	fm, err := files.Open(m.OLS.SiteRoot(site.Domain))
-	if err != nil {
-		return false
+	return m.wpFree(site, h.Host) == nil
+}
+
+// wpFree refuses a domain that has something on it, like the install page.
+func (m *Manager) wpFree(site *store.Site, host string) error {
+	for _, t := range m.InstallTargets(site) {
+		if t.Host == host {
+			if t.Busy != "" {
+				return errors.New(t.Busy)
+			}
+			return nil
+		}
 	}
-	defer fm.Close()
-	return m.freshHost(site, fm, h.Host, h.Dir) == nil
+	return errors.New(host + " nu mai e în site")
 }
 
 // WPRun returns the last operation on a site, or nil.
@@ -776,7 +784,7 @@ func (j *wpJob) work(ctx context.Context, x wpOp, o WPOpts) error {
 
 // newWordPress installs WordPress in an empty domain.
 func (j *wpJob) newWordPress(ctx context.Context, admin cms.Admin) error {
-	if err := j.m.freshHost(j.site, j.fm, j.t.host, j.t.pub); err != nil {
+	if err := j.m.wpFree(j.site, j.t.host); err != nil {
 		return err
 	}
 	j.step("Descarc și configurez WordPress")

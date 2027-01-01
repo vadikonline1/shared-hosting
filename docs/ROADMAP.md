@@ -24,6 +24,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Site de tip reverse proxy, port alocat de panel, WebSocket
 - [x] Cloudflare: token în Setări, A/AAAA automat, proxy on/off, ștergere doar a înregistrărilor proprii
 - [x] Sincronizare DNS în ambele sensuri între panel (și BIND) și Cloudflare, cu „Sincronizează tot”
+- [x] Toate înregistrările DNS se pot modifica din panel, și cele automate, cu revenire la varianta panelului
 - [x] Importul domeniilor din contul Cloudflare, cu lista schimbărilor înainte de confirmare
 - [x] Reguli de securitate, cache și redirecționare în Cloudflare, în limitele planului Free
 - [x] SSL prin DNS-01 Cloudflare pentru site-urile din Cloudflare
@@ -66,6 +67,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Health check pentru fiecare domeniu: local, DNS și prin Cloudflare, cu locul unde se rupe traseul, ruta spre Cloudflare și notificări la cădere și revenire
 - [x] Expirarea certificatelor SSL: ale panelului, cele primite de vizitatori și cele găsite în fișierele site-urilor (/home), cu notificări la 30, 15, 3, 2 și 1 zile
 - [x] Folder propriu pentru fiecare domeniu (`public_html/<domeniu>`), subdomenii și domenii suplimentare în același site, cu DNS și SSL proprii
+- [x] Pagina Instalare a site-ului: alegi domeniul sau subdomeniul și ce instalezi pe el (PHP, WordPress, Laravel, OpenCloud, Docker, Node.js, Python, Rust, proxy)
 - [x] Un certificat pentru domeniu și toate subdomeniile lui: wildcard cu DNS în Cloudflare, altfel subdomeniul e adăugat și certificatul se emite din nou
 - [x] La adăugarea unui domeniu din Cloudflare, certificatul wildcard și răspunsul pe orice subdomeniu pornesc singure
 - [x] `private_html/` per site pentru fișiere secrete, nevăzut de serverul web; `.env`, cheile și copiile de baze de date ajunse în `public_html/` se mută automat acolo
@@ -83,6 +85,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Filtru web pentru site-uri: SQL injection, XSS și alte atacuri oprite înainte să ajungă la site, cu alegere pe server și pe site și excepții din panel
 - [x] Logurile site-urilor: rotire pe zile și după mărime, ultimele 100/300/500 de rânduri în pagină, restul prin descărcare
 - [x] Laravel: detectare, instalare, configurare, comenzi, programator și coadă, deploy din Git și import din backup FastPanel (site → Laravel)
+- [x] WordPress gestionat din panel: pluginuri, teme, utilizatori, setări, actualizări cu revenire, întreținere și acces la login doar de la anumite IP-uri (site → WordPress)
 - [x] OpenCloud (fișiere și partajare): instalat doar la cerere, toate setările din panel, preluarea unui `opencloud.env`, S3 sau disc local, actualizare automată cu revenire, parola admin, backup și restaurare (site → OpenCloud)
 - [x] Cache de pagini per site, cu golire automată la modificări și măsurarea vitezei (site → Viteză); pornit implicit la WordPress nou
 - [x] PHP fără memorie ocupată de site-urile nevizitate

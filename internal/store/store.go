@@ -195,6 +195,34 @@ CREATE TABLE IF NOT EXISTS site_hosts (
   cf_zone TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS site_docker (
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  host_id INTEGER NOT NULL,               -- site_hosts.id, 0 = the site's own domain
+  mode TEXT NOT NULL,
+  path TEXT NOT NULL,
+  dir TEXT NOT NULL,
+  service TEXT NOT NULL,
+  port INTEGER NOT NULL,
+  env TEXT NOT NULL,
+  mount_path TEXT NOT NULL,
+  host_port INTEGER NOT NULL,
+  live INTEGER NOT NULL,
+  build TEXT NOT NULL,
+  run_service TEXT NOT NULL,
+  run_port INTEGER NOT NULL,
+  private TEXT NOT NULL,
+  status TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (site_id, host_id)
+);
+CREATE TABLE IF NOT EXISTS site_redirects (
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  host_id INTEGER NOT NULL,               -- site_hosts.id, 0 = the site's own domain
+  target TEXT NOT NULL,
+  code INTEGER NOT NULL,
+  keep_path INTEGER NOT NULL,
+  PRIMARY KEY (site_id, host_id)
+);
 CREATE TABLE IF NOT EXISTS site_dns (
   site_id INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
   serial INTEGER NOT NULL DEFAULT 0,
@@ -897,6 +925,16 @@ func (s *Store) UpdateApp(st *Site) error {
 	return err
 }
 
+// SetSiteKind turns a site into another kind, with the fields of its
+// application; the rest of the site stays.
+func (s *Store) SetSiteKind(st *Site) error {
+	_, err := s.db.Exec(`UPDATE sites SET kind=?, php_version=?, upstream=?, image=?, cmd=?, container_port=?, host_port=?, env=?,
+		mount_path=?, app_source=?, web_service=?, build_kind='' WHERE id=?`,
+		st.Kind, st.PHPVersion, st.Upstream, st.Image, st.Cmd, st.ContainerPort, st.HostPort, st.Env,
+		st.MountPath, st.AppSource, st.WebService, st.ID)
+	return err
+}
+
 // SetSiteZone records the Cloudflare zone of a site and its proxy choice.
 func (s *Store) SetSiteZone(id int64, zone string, proxied bool) error {
 	_, err := s.db.Exec(`UPDATE sites SET cf_zone=?, cf_proxied=? WHERE id=?`, zone, proxied, id)
@@ -905,7 +943,7 @@ func (s *Store) SetSiteZone(id int64, zone string, proxied bool) error {
 
 // UsedHostPorts lists ports already given to apps.
 func (s *Store) UsedHostPorts() (map[int]bool, error) {
-	rows, err := s.db.Query(`SELECT host_port FROM sites WHERE host_port > 0`)
+	rows, err := s.db.Query(`SELECT host_port FROM sites WHERE host_port > 0 UNION SELECT host_port FROM site_docker WHERE host_port > 0`)
 	if err != nil {
 		return nil, err
 	}

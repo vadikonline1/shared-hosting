@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -207,7 +208,16 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 		return "", "", err
 	}
 	m.openPrivate(site)
-	unread, err := backup.WriteArchive(filepath.Join(bdir, backup.ArchiveName(site.Domain, time.Now())), target, nil, "")
+	// What the containers write stays in place, so it needs no copy.
+	kept, err := m.dockerKept(site, fm, g.Target, stage)
+	if err != nil {
+		return "", "", err
+	}
+	unread, err := backup.WriteArchive(filepath.Join(bdir, backup.ArchiveName(site.Domain, time.Now())), target, topLevel(kept), "")
+	unread = slices.DeleteFunc(unread, func(p string) bool {
+		rel, err := filepath.Rel(target, p)
+		return err == nil && slices.ContainsFunc(kept, func(k string) bool { return inside(filepath.ToSlash(rel), k) })
+	})
 	if err == nil && len(unread) > 0 {
 		// The deploy replaces them: nothing may be lost.
 		err = fmt.Errorf("fișier care nu poate fi citit: %s", unread[0])
@@ -246,32 +256,13 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 		}
 	}
 	pub, public := inPublic(g.Target)
-	cur, err := fm.ReadDir(g.Target)
-	if err != nil {
-		return "", "", err
-	}
-	for _, e := range cur {
+	err = replaceTree(fm, stage, g.Target, "", kept, keep, func(p string) bool {
 		// The link of a secret moved to private_html stays too: the
 		// repository rarely has that file, and the site needs it.
-		if !keep[e.Name()] && !(public && fm.MovedLink(pub+e.Name())) {
-			if err := fm.Remove(g.Target + "/" + e.Name()); err != nil {
-				return "", "", err
-			}
-		}
-	}
-	ents, err := fm.ReadDir(stage)
+		return public && fm.MovedLink(pub+p)
+	})
 	if err != nil {
 		return "", "", err
-	}
-	for _, e := range ents {
-		if keep[e.Name()] {
-			if _, err := os.Lstat(filepath.Join(target, e.Name())); err == nil {
-				continue
-			}
-		}
-		if err := fm.Rename(stage+"/"+e.Name(), g.Target+"/"+e.Name()); err != nil {
-			return "", "", err
-		}
 	}
 	if public {
 		m.SweepSecretsLogged(site.ID) // the repository may hold a .env
@@ -287,6 +278,18 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 		if err := m.Deploy(ctx, site.ID); err != nil {
 			return "", "", fmt.Errorf("fișierele sunt aduse, dar build-ul a eșuat: %w", err)
 		}
+	} else if d := m.dockerTarget(site, g.Target); d != nil {
+		if err := m.DockerAction(ctx, site.ID, d.HostID, "deploy"); err != nil {
+			return "", "", fmt.Errorf("fișierele sunt aduse, dar Docker nu a pornit: %w", err)
+		}
+		if d.Mode == ModeBoth && site.Kind == "php" {
+			if err := m.Store.BumpHostRestart(site.ID, d.HostID); err != nil {
+				return "", "", err
+			}
+			if err := m.Apply(); err != nil {
+				return "", "", err
+			}
+		}
 	} else if site.IsNative() {
 		// New requirements (a new build) too, then a restart.
 		if err := m.Store.BumpPythonSetup(site.ID); err != nil {
@@ -301,6 +304,12 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 		}
 	}
 	return ref, sha, nil
+}
+
+// topLevel are the paths without a directory in them, except .env: the backup
+// before a deploy has it.
+func topLevel(paths []string) []string {
+	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return strings.Contains(p, "/") || p == ".env" })
 }
 
 // GitLoop checks the sites with an interval and deploys when the remote

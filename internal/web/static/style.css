@@ -195,7 +195,7 @@ th:first-child,td:first-child{padding-left:var(--sp-5)}
 th:last-child,td:last-child{padding-right:var(--sp-5)}
 thead th,tr:first-child > th{background:var(--surface-2);color:var(--muted);font-weight:600;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap}
 tbody tr,table tr{transition:background .12s var(--ease)}
-tr:hover > td{background:var(--surface-2)}
+tr:hover > td,tr.editing > td{background:var(--surface-2)}
 tr:last-child > td{border-bottom:0}
 td.actions{text-align:right;white-space:nowrap}
 td.actions > *{vertical-align:middle}
@@ -258,6 +258,8 @@ label{font-size:.8125rem;font-weight:500;color:var(--text-2)}
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--sp-4)}
 .form-grid .span-all{grid-column:1/-1}
 .stack{display:flex;flex-direction:column;gap:var(--sp-4)}
+.docker-form{margin-top:var(--sp-4)}
+.docker-form .check input{flex-shrink:0}
 .stack > label:not(.check){display:flex;flex-direction:column;gap:6px}
 .stack > label:not(.check) > input,.stack > label:not(.check) > select{width:100%}
 .row{display:flex;gap:var(--sp-2);flex-wrap:wrap;align-items:center}
@@ -641,3 +643,7 @@ input.num{width:7.5rem}
 .wp-row > .check{min-height:40px}
 .wp-host{margin:0 0 var(--sp-3)}
 @media (max-width:640px){.wp-t td.actions{white-space:normal}.wp-t td.actions > *{margin:2px 0}}
+
+/* Instalare: the name is asked only for a new subdomain */
+.install:has([name=host] option:not([value=""]):checked) .new-sub{display:none}
+.install .card-foot{margin-top:var(--sp-4)}
