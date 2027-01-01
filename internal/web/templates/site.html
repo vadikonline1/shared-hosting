@@ -10,7 +10,7 @@
 <section id="overview" data-tab>
   {{with .Data.DockerFound}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#box"/></svg><div>Am găsit un proiect Docker: {{range $i, $v := .}}{{if $i}}, {{end}}<code>{{$v.File}}</code> în {{$v.Host}}{{end}}. Acum e servit ca website simplu. <a href="#docker">Alege cum rulează: Docker, website sau ambele</a>.</div></div>{{end}}
   {{with .Data.LaravelFound}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#layers"/></svg><div>Am găsit un proiect Laravel în {{range $i, $h := .}}{{if $i}}, {{end}}{{$h}}{{end}}, dar nu e configurat: vizitatorii pot ajunge la toate fișierele lui, nu doar la <code>public/</code>. <a href="/sites/{{$s.ID}}/laravel">Configurează-l</a>.</div></div>{{end}}
-  {{if eq $s.CMS "wordpress"}}{{if eq $s.CMSStatus "ok"}}<div class="alert ok"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>WordPress e instalat. Administrare: <a href="https://{{$s.Domain}}/wp-admin/" target="_blank" rel="noopener noreferrer">{{$s.Domain}}/wp-admin/</a>. Actualizările minore se fac automat; editorul de cod din WordPress e dezactivat pentru siguranță.</div></div>
+  {{if eq $s.CMS "wordpress"}}{{if eq $s.CMSStatus "ok"}}<div class="alert ok"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>WordPress e instalat. <a href="/sites/{{$s.ID}}/wordpress">Gestionează pluginurile, temele, utilizatorii și accesul</a>. Administrare: <a href="https://{{$s.Domain}}/wp-admin/" target="_blank" rel="noopener noreferrer">{{$s.Domain}}/wp-admin/</a>. Actualizările minore se fac automat; editorul de cod din WordPress e dezactivat pentru siguranță.</div></div>
   {{else if eq $s.CMSStatus "installing"}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>WordPress se instalează (descărcare, bază de date, configurare). Reîncarcă pagina în câteva momente.</div></div>
   {{else}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Instalarea WordPress a eșuat: {{$s.CMSStatus}}</div></div>{{end}}{{end}}
   {{$subs := subSites $s .User .Admin}}{{if or $subs (gt (len .Data.Hosts) 1)}}<div class="card" id="overview-domains">
@@ -23,7 +23,8 @@
         <td><span class="tag">{{if .WordPress}}WordPress{{else if .WebDir}}Laravel{{else if not .ID}}{{template "kind" $s}}{{else if eq $s.Kind "php"}}PHP {{$s.PHPVersion}}{{else}}HTML static{{end}}</span></td>
         <td>{{if .Stopped}}<span class="badge warn">oprit</span>{{else if .Redirect.Target}}<span class="badge info">redirecționat</span><div class="cell-sub wrap-any">{{.Redirect.Target}}</div>{{else}}<span class="badge on">pornit</span>{{end}}</td>
         <td>{{if .SSL}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
-        <td class="actions">{{if .WordPress}}<a class="btn ghost sm" href="http{{if .SSL}}s{{end}}://{{.Host}}/wp-admin/" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#cms"/></svg>wp-admin</a>{{end}}
+        <td class="actions">{{if .WordPress}}<a class="btn ghost sm" href="/sites/{{$s.ID}}/wordpress?host={{.Host}}"><svg><use href="/static/icons.svg#settings"/></svg>WordPress</a>
+          <a class="btn ghost sm" href="http{{if .SSL}}s{{end}}://{{.Host}}/wp-admin/" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#cms"/></svg>wp-admin</a>{{end}}
           <a class="btn ghost sm" href="/sites/{{$s.ID}}/files?p={{.Dir}}"><svg><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
           <a class="btn ghost sm" href="/sites/{{$s.ID}}/logs?host={{.Host}}"><svg><use href="/static/icons.svg#file-text"/></svg>Loguri</a></td>
       </tr>{{end}}

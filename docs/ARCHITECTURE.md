@@ -643,6 +643,23 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Instalarea se termină prin `wp-admin/install.php`, apelat prin serverul web local (127.0.0.1:443, apoi :80) cu Host-ul site-ului, după ce OLS își reîncarcă configurația. Parola administratorului WordPress e introdusă de utilizator și nu se salvează în panel.
 - Rulează în fundal; starea (`se instalează`, `instalat`, eroarea) apare pe pagina site-ului și se trimite notificare.
 
+### Gestionare din panel (site → Dezvoltare → WordPress)
+
+Merge pentru WordPress din orice domeniu al unui site PHP (`internal/sites/wpmanage.go`, `internal/web/wordpress.go`); într-un domeniu gol se poate instala unul nou.
+
+- **Ce se poate:** pluginuri și teme (căutare pe wordpress.org, arhivă .zip scanată de antivirus, activare, dezactivare, actualizare, actualizare automată, ștergere, mai multe odată), actualizarea WordPress și a traducerilor, utilizatori, setările generale, limba, conectare fără parolă, mentenanță, verificarea și reinstalarea fișierelor, curățenia bazei, căutare și înlocuire (întâi probă), cache, cron, depanare, chei noi.
+- **Cum:** ce încarcă WordPress rulează cu WP-CLI ca utilizatorul Linux al site-ului, prin `hpanel-term` (`term.Run`), niciodată ca panel. `wp-cli.phar` e descărcat de panel săptămânal, verificat cu `.sha512`, și copiat în `tmp/` al site-ului doar cât durează comanda. Lista (pluginuri, utilizatori, setări) o scrie `internal/cms/helper.php` într-un fișier pe care panelul îl citește; se reface după fiecare operație și la deschiderea paginii, dacă e mai veche de 30 de minute. Parolele ajung la helper într-un fișier șters imediat, nu în linia de comandă.
+- **Schimbări care strică site-ul:** înainte și după activare sau actualizare se cer prima pagină și `wp-login.php`. Dacă după schimbare răspund cu 5xx, pluginul e dezactivat, tema dinainte revine sau versiunea veche e pusă la loc dintr-o copie. Versiunea WordPress nu se dă înapoi singură: pentru ea e backup-ul. Un plugin care oprește WordPress cu totul nu oprește și pagina: lista se citește cu `--skip-plugins --skip-themes`.
+- **Conectare fără parolă:** un fișier PHP cu nume secret, care se șterge singur la prima deschidere și nu mai e valabil după un minut.
+- **wp-config.php** e modificat de panel, fiindcă PHP-ul site-ului nu îl poate scrie.
+- **Limite:** rețelele multisite nu se gestionează; e nevoie de câte un utilizator Linux pe site (nu merge cu `--shared-sites-user`); căutarea și înlocuirea acceptă doar adrese și căi.
+
+#### Accesul la wp-login.php și wp-admin
+
+Implicit intră oricine, în afară de IP-urile blocate. Cu „Doar lista”, vhost-ul primește contexte OpenLiteSpeed cu `accessControl` pentru `/wp-login.php`, `/wp-admin/` și, la alegere, `/xmlrpc.php`: celelalte adrese primesc 403 înainte ca PHP să pornească. Rămân deschise `admin-ajax.php`, `admin-post.php` și fișierele de stil din `wp-admin`, folosite de paginile publice. Lista e separată pentru fiecare domeniu, acceptă IPv4, IPv6 și rețele, iar în spatele Cloudflare se compară adresa reală a vizitatorului. O adresă blocată de protecție (firewall sau lista serverului web) rămâne blocată și când e în listă. 127.0.0.1 e mereu permis, pentru verificările panelului.
+
+Verificat cu OpenLiteSpeed, WordPress 7.2 și WP-CLI reale în stiva de dezvoltare; neverificat cu trafic IPv6.
+
 ## Operații lungi
 
 O modificare (orice POST, în afară de phpMyAdmin și pgAdmin) se duce până la capăt și dacă pagina se închide între timp. Backupul, restaurarea, importul SQL, deploy-ul Git și pornirea sau crearea aplicațiilor (`Server.long`, `internal/web/long.go`) răspund în cel mult 60 de secunde: dacă nu s-au terminat, continuă în fundal, iar rezultatul vine ca notificare la administrator și la proprietar. Limita e sub cea a Cloudflare (100 de secunde) și a serverului web (5 minute).

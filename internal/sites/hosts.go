@@ -209,6 +209,9 @@ func (m *Manager) DeleteHost(ctx context.Context, siteID, hostID int64, withFile
 			return err
 		}
 	}
+	if err := m.dropWPCron(siteID, h.DocRoot()); err != nil {
+		return err
+	}
 	if m.Apps != nil {
 		if err := m.dropDomainDocker(ctx, &dockerDomain{site: site, id: h.ID, host: h.Host, docRoot: h.DocRoot()}); err != nil {
 			return err
@@ -216,6 +219,11 @@ func (m *Manager) DeleteHost(ctx context.Context, siteID, hostID int64, withFile
 	}
 	if err := m.Store.DeleteSiteHost(h.ID); err != nil {
 		return err
+	}
+	for _, k := range []string{wpInfoKey(siteID, h.Host), wpAccessKey(siteID, h.Host)} {
+		if err := m.Store.DropSettings(k); err != nil {
+			log.Printf("%s: %v", h.Host, err)
+		}
 	}
 	m.removeHostDNS(ctx, site, hosts, h)
 	if err := m.Apply(); err != nil {
@@ -494,10 +502,11 @@ func (m *Manager) UseDomainDir(siteID int64) (note string, err error) {
 		m.moveLaravelCron(siteID, path.Join(files.PublicDir, path.Dir(site.WebDir)), path.Join(dst, path.Dir(site.WebDir)))
 		note = "Pentru fișierele încărcate în Laravel, apasă „Leagă storage” în pagina Laravel"
 	}
+	m.moveWPCron(siteID, files.PublicDir, dst)
 	jobs, _ := m.Store.CronJobs(siteID)
 	for _, j := range jobs {
 		if strings.HasPrefix(j.Command, "cd '"+dst) {
-			continue // Laravel's, just written
+			continue // Laravel's or WordPress's, just written
 		}
 		if strings.Contains(j.Command, files.PublicDir) {
 			if note != "" {

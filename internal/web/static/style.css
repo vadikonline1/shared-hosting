@@ -637,6 +637,13 @@ input.num{width:7.5rem}
 .engine-key{margin-top:8px}
 .engine-key p{margin:6px 0 0}
 
+/* WordPress page */
+.wp-row{margin-top:var(--sp-4)}
+.row.wp-row{align-items:flex-end}
+.wp-row > .check{min-height:40px}
+.wp-host{margin:0 0 var(--sp-3)}
+@media (max-width:640px){.wp-t td.actions{white-space:normal}.wp-t td.actions > *{margin:2px 0}}
+
 /* Instalare: the name is asked only for a new subdomain */
 .install:has([name=host] option:not([value=""]):checked) .new-sub{display:none}
 .install .card-foot{margin-top:var(--sp-4)}

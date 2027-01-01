@@ -124,7 +124,8 @@
         if (all) { all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; }
       };
       boxes.forEach((x) => x.addEventListener("change", sync));
-      if (all) all.addEventListener("change", () => { boxes.forEach((x) => { x.checked = all.checked; }); sync(); });
+      if (all) all.addEventListener("change", () => { // Rows that the filter hides are not picked.
+      boxes.forEach((x) => { x.checked = all.checked && !x.closest("[hidden]"); }); sync(); });
       window.addEventListener("pageshow", sync); // the browser may restore them
       sync();
     });
@@ -292,9 +293,10 @@
     });
   });
 
-  // Asks before submitting forms marked data-confirm (deletions).
+  // Asks before submitting forms, or with buttons, marked data-confirm
+  // (deletions).
   document.addEventListener("submit", (e) => {
-    const msg = e.target.dataset && e.target.dataset.confirm;
+    const msg = (e.submitter && e.submitter.dataset.confirm) || (e.target.dataset && e.target.dataset.confirm);
     if (msg && !window.confirm(msg)) e.preventDefault();
   }, true);
 })();

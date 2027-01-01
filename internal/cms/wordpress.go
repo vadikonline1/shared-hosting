@@ -126,7 +126,8 @@ func phpString(s string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
 }
 
-func salt() string {
+// Salt is a new secret key for wp-config.php.
+func Salt() string {
 	const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&()*+,-./:;<=>?@[]^_{|}~"
 	b := make([]byte, 64)
 	_, _ = rand.Read(b)
@@ -135,6 +136,9 @@ func salt() string {
 	}
 	return string(b)
 }
+
+// SaltNames are the secrets that sign WordPress's cookies.
+var SaltNames = []string{"AUTH_KEY", "SECURE_AUTH_KEY", "LOGGED_IN_KEY", "NONCE_KEY", "AUTH_SALT", "SECURE_AUTH_SALT", "LOGGED_IN_SALT", "NONCE_SALT"}
 
 // Config renders wp-config.php.
 func Config(domain, dbName, dbUser, dbPass, dbHost string) string {
@@ -147,8 +151,8 @@ func Config(domain, dbName, dbUser, dbPass, dbHost string) string {
 	def("DB_HOST", phpString(dbHost))
 	def("DB_CHARSET", "'utf8mb4'")
 	def("DB_COLLATE", "''")
-	for _, k := range []string{"AUTH_KEY", "SECURE_AUTH_KEY", "LOGGED_IN_KEY", "NONCE_KEY", "AUTH_SALT", "SECURE_AUTH_SALT", "LOGGED_IN_SALT", "NONCE_SALT"} {
-		def(k, phpString(salt()))
+	for _, k := range SaltNames {
+		def(k, phpString(Salt()))
 	}
 	b.WriteString("$table_prefix = 'wp_';\n")
 	def("WP_DEBUG", "false")

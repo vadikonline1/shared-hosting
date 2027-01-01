@@ -431,6 +431,7 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 			Spool: filepath.Join(cfg.DataDir, "run", "siteusers"), Result: filepath.Join(stateDir, "siteusers.json"),
 			Root: cfg.SitesRoot,
 		}
+		m.WPCLI = &cms.WPCLI{URL: cms.WPCLIURL, Dir: filepath.Join(cfg.DataDir, "cms-cache")}
 		m.Composer = &laravel.Composer{URL: laravel.ComposerURL, Dir: filepath.Join(cfg.DataDir, "composer")}
 		m.RunSite = func(ctx context.Context, s *store.Site, script string, out io.Writer) error {
 			return term.Run(ctx, term.Socket, term.Request{Domain: s.Domain, Slug: s.Slug, Script: script}, out)
