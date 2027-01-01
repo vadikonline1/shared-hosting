@@ -105,16 +105,54 @@ func (m *Manager) dockerDomain(siteID, hostID int64) (*dockerDomain, error) {
 type DockerView struct {
 	store.DomainDocker
 	Host, DocRoot string
-	// Found is the file that makes the project a Docker one ("" = none);
+	// Found is the file that makes the project a Docker one ("" = none), in
+	// the folder FoundDir of the domain's own ("" = directly there).
 	// Asked: the user has chosen already, so it is not news.
-	Found    string
-	Asked    bool
-	Services []string
-	State    docker.State
-	StateErr string
+	Found, FoundDir string
+	Asked           bool
+	Services        []string
+	State           docker.State
+	StateErr        string
 }
 
-// DockerViews lists the domains of a site with their choice. Without state
+// findDocker looks for a domain's Docker project: in the folder that was
+// chosen, then in the domain's own and in the folders directly in it, where a
+// compose file goes before a Dockerfile.
+func (m *Manager) findDocker(x *dockerDomain, chosen string) (dir, kind, file string) {
+	top := ""
+	for _, d := range []string{chosen, ""} {
+		p, err := m.projectDir(x, d)
+		if err != nil {
+			continue
+		}
+		if kind, file := docker.DetectBuild(p); file != "" {
+			return d, kind, file
+		}
+		top = p
+	}
+	if top == "" {
+		return "", "", ""
+	}
+	if x.docRoot == files.PublicDir {
+		return "", "", "" // the folders in it can be other domains
+	}
+	list, _ := os.ReadDir(top)
+	for _, e := range list {
+		n := e.Name()
+		if !e.IsDir() || n == "node_modules" || n == "vendor" || !projectRe.MatchString(n) {
+			continue
+		}
+		if k, f := docker.DetectBuild(filepath.Join(top, n)); k == "compose" {
+			return n, k, f
+		} else if f != "" && file == "" {
+			dir, kind, file = n, k, f
+		}
+	}
+	return dir, kind, file
+}
+
+// DockerViews lists the domains of a site that have a Docker project or run in
+// Docker, with their choice; the others are only websites. Without state
 // the Docker daemon is not asked.
 func (m *Manager) DockerViews(ctx context.Context, site *store.Site, state bool) []DockerView {
 	if m.Apps == nil {
@@ -135,10 +173,13 @@ func (m *Manager) DockerViews(ctx context.Context, site *store.Site, state bool)
 			v.DomainDocker, v.Asked = rows[i], true
 		}
 		v.SiteID, v.HostID = site.ID, x.id
-		if dir, err := m.projectDir(&x, v.Dir); err == nil {
-			kind, file := docker.DetectBuild(dir)
-			v.Found = file
-			if kind == "compose" {
+		dir, kind, file := m.findDocker(&x, v.Dir)
+		if file != "" {
+			v.Found, v.FoundDir = file, dir
+			if v.Mode == ModeWebsite {
+				v.Dir = dir
+			}
+			if dir, err := m.projectDir(&x, dir); err == nil && kind == "compose" {
 				if p, err := docker.ParseCompose(dir, file, m.secretsRoot(site)); err == nil {
 					for n := range p.Services {
 						v.Services = append(v.Services, n)
@@ -146,6 +187,9 @@ func (m *Manager) DockerViews(ctx context.Context, site *store.Site, state bool)
 					slices.Sort(v.Services)
 				}
 			}
+		}
+		if v.Found == "" && v.Mode == ModeWebsite {
+			continue
 		}
 		if state && v.Mode != ModeWebsite && v.Build != "" {
 			if v.State, err = m.Apps.Inspect(ctx, dockerContainer(site, &v.DomainDocker)); err != nil {
@@ -157,10 +201,18 @@ func (m *Manager) DockerViews(ctx context.Context, site *store.Site, state bool)
 	return out
 }
 
+// HasDocker tells whether a site has something to show about Docker.
+func (m *Manager) HasDocker(site *store.Site) bool {
+	return len(m.DockerViews(context.Background(), site, false)) > 0
+}
+
+// File is the found file, from the domain's folder.
+func (v DockerView) File() string { return path.Join(v.FoundDir, v.Found) }
+
 // DockerFound are the domains whose directory holds a Docker project that
 // nobody has chosen how to run.
 func (m *Manager) DockerFound(site *store.Site) []DockerView {
-	return slices.DeleteFunc(m.DockerViews(context.Background(), site, false), func(v DockerView) bool { return v.Found == "" || v.Asked })
+	return slices.DeleteFunc(m.DockerViews(context.Background(), site, false), func(v DockerView) bool { return v.Asked })
 }
 
 // secretsRoot is where links to the site's moved secrets lead.

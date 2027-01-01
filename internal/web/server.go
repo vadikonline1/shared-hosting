@@ -454,6 +454,7 @@ type page struct {
 	Admin     bool
 	Title     string
 	Apps      bool
+	DockerTab bool // the site on the page has a Docker project
 	CSRF      string
 	PanelHost string
 	Flash     string
@@ -518,6 +519,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	p := page{}
+	if m, ok := data.(map[string]any); ok && s.Sites != nil {
+		if site, ok := m["Site"].(*store.Site); ok && site != nil {
+			p.DockerTab = s.Sites.HasDocker(site)
+		}
+	}
 	if u := user(r); u != nil {
 		p.User, p.Admin = u.Name, u.IsAdmin()
 		p.Limited = accessFrom(r).Level != accessFull
@@ -534,7 +540,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 			p.Attacks = s.attacksNow(u)
 		}
 	}
-	if err := s.pages[name].Execute(w, page{Limited: p.Limited, AskConfirm: p.AskConfirm, Attacks: p.Attacks, ShieldOn: s.Shield != nil, WAFOn: s.Sites != nil && s.Sites.WAFOn(), Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
+	if err := s.pages[name].Execute(w, page{DockerTab: p.DockerTab, Limited: p.Limited, AskConfirm: p.AskConfirm, Attacks: p.Attacks, ShieldOn: s.Shield != nil, WAFOn: s.Sites != nil && s.Sites.WAFOn(), Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }
