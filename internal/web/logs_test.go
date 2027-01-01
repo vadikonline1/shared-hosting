@@ -38,6 +38,19 @@ func TestLogsPage(t *testing.T) {
 		}
 	}
 
+	// PHP's own errors go to a file of the site, which its page shows.
+	if c := e.conff("vhosts/site_edoc_md.conf"); !strings.Contains(c, `php_value error_log "`+filepath.Join(dir, "php-error.log")+`"`) {
+		t.Fatal("PHP errors stay in the server's log")
+	}
+	os.WriteFile(filepath.Join(dir, "php-error.log"), []byte("PHP Fatal error:  Uncaught Error\n"), 0o644)
+	if _, body := e.get("/sites/1/logs"); !strings.Contains(body, "Uncaught Error") || !strings.Contains(body, "f=php-error.log") {
+		t.Fatal("PHP errors not shown")
+	}
+	e.post("/sites", url.Values{"domain": {"html.md"}, "kind": {"static"}})
+	if _, body := e.get("/sites/2/logs"); strings.Contains(body, "php-error.log") {
+		t.Fatal("PHP errors on a static site")
+	}
+
 	// The first round only remembers the day; the next day makes an archive.
 	m, now := e.srv.Sites, time.Now()
 	m.RotateLogs(context.Background(), now)

@@ -138,6 +138,11 @@ func TestApplyReal(t *testing.T) {
 	if out, err := exec.Command("setfacl", "-m", "u:nobody:rwX,u:daemon:rX,m::rx", pub).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
+	// Closed to the site's user, like the database in a restored backup.
+	restored := filepath.Join(home, "restore-1")
+	os.Mkdir(restored, 0o700)
+	exec.Command("setfacl", "-b", restored).Run()
+	os.Chmod(restored, 0o700)
 	c.Submit(Request{Op: "access", Domain: domain, Slug: slug})
 	a.Apply()
 	if rs := readResults(a.Result); rs[len(rs)-1].Error != "" || rs[len(rs)-1].Op != "access" {

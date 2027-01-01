@@ -85,7 +85,8 @@ func (m *Manager) AddBackupTarget(ctx context.Context, name, kind string, c back
 		return "", err
 	}
 	if kind != "site" {
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		// restic retries a wrong key or address for 15 minutes; the page waits.
+		ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 		defer cancel()
 		if err := m.Backups.Runner.Init(ctx, t); err != nil {
 			return "", err

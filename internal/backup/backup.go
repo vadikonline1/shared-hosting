@@ -52,7 +52,7 @@ type Target struct {
 }
 
 var (
-	bucketRe = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,62}$`)
+	bucketRe = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{2,62}$`)
 	hostRe   = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
 	pathRe   = regexp.MustCompile(`^[A-Za-z0-9._/-]*$`)
 )
@@ -154,8 +154,14 @@ func (r *Runner) output(ctx context.Context, t *Target, args ...string) (stdout,
 	return stdout, errOut.Bytes(), err
 }
 
+var retryRe = regexp.MustCompile(`(?m)^.* returned error, retrying after [^:]+: (.+)$`)
+
 func resticErr(op string, err error, stderr []byte) error {
 	msg := strings.TrimSpace(string(stderr))
+	// It repeats the same reason until it gives up or is stopped.
+	if all := retryRe.FindAllStringSubmatch(msg, -1); len(all) > 0 {
+		msg = all[len(all)-1][1]
+	}
 	if len(msg) > 2000 {
 		msg = msg[len(msg)-2000:]
 	}
@@ -176,6 +182,8 @@ func baseEnv() []string {
 func (r *Runner) Init(ctx context.Context, t *Target) error {
 	if _, err := r.run(ctx, t, "cat", "config"); err == nil {
 		return nil
+	} else if ctx.Err() != nil { // no time left for init, whose error would say nothing
+		return fmt.Errorf("destinația nu răspunde sau refuză datele de acces: %w", err)
 	}
 	if t.Kind == "local" {
 		if err := os.MkdirAll(t.Config.Path, 0o700); err != nil {

@@ -870,6 +870,7 @@ php_admin_value session.save_path "{{.Root}}/tmp"
 php_admin_value sys_temp_dir "{{.Root}}/tmp"
 php_admin_value sendmail_path "/usr/sbin/sendmail -t -i"
 php_admin_flag mail.add_x_header on
+php_value error_log "{{.Root}}/logs/php-error.log"
 {{- if .S.DisableFunctions}}
 php_admin_value disable_functions "{{.S.DisableFunctions}}"
 {{- end}}

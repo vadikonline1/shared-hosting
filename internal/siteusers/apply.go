@@ -268,7 +268,10 @@ func (a *Applier) Access(r Request) error {
 		}
 		args = append(args, "-name", d)
 	}
-	args = append(args, ")", "-prune", "-o", "-user", name,
+	args = append(args, ")", "-prune", "-o",
+		// The panel's own, such as the database in a restored backup: nothing
+		// here for the site's user, and find would report an error.
+		"-type", "d", "!", "-user", name, "!", "-readable", "-prune", "-o", "-user", name,
 		// --set would drop nothing else: a directory keeps its default ACL.
 		"-type", "d", "!", "-perm", "-g=rx", "-exec", "setfacl", "--set", "u::rwx,o::-,"+acl, "--", "{}", "+", "-o",
 		"-user", name, "-type", "f", "!", "-perm", "-g=r", "-exec", "setfacl", "-b", "-m", acl, "--", "{}", "+", "-o",

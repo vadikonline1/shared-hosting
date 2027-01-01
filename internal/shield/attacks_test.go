@@ -225,6 +225,33 @@ func TestFlood(t *testing.T) {
 	x.told(2)
 }
 
+// A flood that begins while the usual traffic is still being learned does not
+// pass for it.
+func TestFloodAfterRestart(t *testing.T) {
+	x := newAttackEnv(t)
+	s := x.Settings()
+	s.SiteFlood = MinSiteFlood
+	if err := x.SaveSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	*x.now = x.now.Truncate(time.Minute)
+	minute := func(n int) {
+		for i := 0; i < n; i++ {
+			x.req(fmt.Sprintf("198.18.%d.%d", i/250, i%250), "GET /", 200)
+		}
+		x.step(time.Minute)
+	}
+	for i := 0; i < floodWarmUp-3; i++ {
+		minute(2)
+	}
+	for i := 0; i < 6; i++ { // under the higher limit of the first minutes
+		minute(450)
+	}
+	if l := x.list(); len(l) != 1 || !l[0].Big {
+		t.Fatalf("%+v", l)
+	}
+}
+
 // A scan of every site is one message for the administrator, not one each.
 func TestAdminMessagesAreJoined(t *testing.T) {
 	x := newAttackEnv(t)

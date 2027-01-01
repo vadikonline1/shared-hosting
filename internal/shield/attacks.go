@@ -97,15 +97,15 @@ func (e *Engine) watchLocked(slug string) *siteWatch {
 }
 
 // roll closes the minutes that have passed.
-func (w *siteWatch) roll(minute int64) {
+func (w *siteWatch) roll(minute int64, set int) {
 	gap := minute - w.minute
 	if gap == 0 {
 		return
 	}
 	if w.minute != 0 && gap > 0 {
-		w.learn(w.req)
+		w.learn(w.req, set)
 		for i := int64(1); i < min(gap, 600); i++ {
-			w.learn(0)
+			w.learn(0, set)
 		}
 	}
 	w.prev = 0
@@ -117,9 +117,14 @@ func (w *siteWatch) roll(minute int64) {
 }
 
 // learn adds a minute to the usual traffic: an average over about half an
-// hour, which a flood moves only slowly.
-func (w *siteWatch) learn(n int) {
+// hour, which a flood moves only slowly. In the first minutes nothing says
+// what is a flood, so none counts for more than the limit: otherwise one that
+// begins right after a restart would pass for the usual traffic.
+func (w *siteWatch) learn(n, set int) {
 	w.learned++
+	if w.learned <= floodWarmUp {
+		n = min(n, set)
+	}
 	d := float64(min(w.learned, 30))
 	if w.learned > floodWarmUp && float64(n) > floodTimes*w.usual {
 		d = 240
@@ -162,7 +167,7 @@ func (e *Engine) watch(r Request, evs []Event) {
 	}
 	now := e.now()
 	w := e.watchLocked(slug)
-	w.roll(now.Unix() / 60)
+	w.roll(now.Unix()/60, e.settings.SiteFlood)
 	w.req++
 	if len(w.ips) < maxAttackIPs {
 		w.ips[r.IP] = struct{}{}
@@ -349,7 +354,7 @@ func (e *Engine) attackStep() (send []func()) {
 	e.init()
 	now := e.now()
 	for _, w := range e.watches {
-		w.roll(now.Unix() / 60)
+		w.roll(now.Unix()/60, e.settings.SiteFlood)
 		for ip, t := range w.over {
 			if now.Sub(t) >= bigWindow {
 				delete(w.over, ip)

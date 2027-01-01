@@ -54,6 +54,9 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 		{Title: "Cron", Icon: "clock", Path: "cron.log"},
 		{Title: "Acces", Icon: "activity", Path: prefix + "access.log"},
 	}
+	if site.Kind == "php" {
+		web = slices.Insert(web, 0, logCard{Title: "Erori PHP", Icon: "alert", Path: "php-error.log"})
+	}
 	var archives []sitelogs.File
 	if d, err := sitelogs.Open(s.Sites.OLS.SiteRoot(site.Domain)); err == nil {
 		defer d.Close()
