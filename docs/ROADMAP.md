@@ -24,6 +24,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Site de tip reverse proxy, port alocat de panel, WebSocket
 - [x] Cloudflare: token în Setări, A/AAAA automat, proxy on/off, ștergere doar a înregistrărilor proprii
 - [x] Sincronizare DNS în ambele sensuri între panel (și BIND) și Cloudflare, cu „Sincronizează tot”
+- [x] Toate înregistrările DNS se pot modifica din panel, și cele automate, cu revenire la varianta panelului
 - [x] Importul domeniilor din contul Cloudflare, cu lista schimbărilor înainte de confirmare
 - [x] Reguli de securitate, cache și redirecționare în Cloudflare, în limitele planului Free
 - [x] SSL prin DNS-01 Cloudflare pentru site-urile din Cloudflare

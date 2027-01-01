@@ -703,7 +703,7 @@ func (m *Manager) SyncMailDNS(ctx context.Context, siteID int64) ([]MailRecord, 
 	}
 	for i, r := range recs {
 		if released[autoKey(r.Type, r.Name, r.Content)] {
-			recs[i].Status = "modificată în Cloudflare, lăsată neschimbată"
+			recs[i].Status = "modificată de mână, lăsată neschimbată"
 			continue
 		}
 		cr := cloudflare.Record{Type: r.Type, Name: r.Name, Content: r.Content}

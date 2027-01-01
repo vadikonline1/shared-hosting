@@ -27,8 +27,8 @@ import (
 // looked like after the last sync, so a later difference tells which side
 // changed, and a missing record on one side was deleted there. When both
 // changed, the newer change wins. A record the panel makes itself that is
-// changed or deleted in Cloudflare is released: the panel stops making it
-// and the one from Cloudflare becomes an ordinary record.
+// changed or deleted in Cloudflare, or edited by a user (UpdateAutoDNS), is
+// released: the panel stops making it and the new one is an ordinary record.
 //
 // Record types the panel doesn't know (NS, HTTPS, TLSA...) are left alone.
 
@@ -395,7 +395,11 @@ func (s *cfSync) push(ctx context.Context, key string, here, want cfRec, old clo
 		}
 		return s.create(ctx, key, here, want)
 	}
-	r, err := s.c.PatchRecord(ctx, s.t.zone, old.ID, want.toCF(""))
+	comment := ""
+	if strings.HasPrefix(key, "rec:") && old.Comment == cloudflare.Marker {
+		comment = cloudflare.UserMarker // an automatic one that the user changed
+	}
+	r, err := s.c.PatchRecord(ctx, s.t.zone, old.ID, want.toCF(comment))
 	if err != nil {
 		if cloudflare.Rejected(err) {
 			s.res.reject(key, err)
@@ -948,7 +952,7 @@ func (m *Manager) CFSyncLoop(ctx context.Context) {
 	}
 }
 
-// ReleasedRecords lists the automatic records left to Cloudflare, by key.
+// ReleasedRecords lists the automatic records the panel no longer makes, by key.
 func (m *Manager) ReleasedRecords(site *store.Site) []string {
 	rel, _ := m.Store.ReleasedDNS(site.ID)
 	return slices.Sorted(maps.Keys(rel))
