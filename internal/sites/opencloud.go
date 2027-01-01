@@ -259,6 +259,42 @@ func cloudReady(ctx context.Context, addr string) (string, bool) {
 	return v.ProductVersion, err == nil && resp.StatusCode == http.StatusOK && v.Installed
 }
 
+// waitCloudLogin waits until the administrator can log in.
+func (m *Manager) waitCloudLogin(ctx context.Context, site *store.Site, password string) error {
+	login := m.CloudLogin
+	if login == nil {
+		login = cloudLogin
+	}
+	deadline := time.Now().Add(5 * time.Minute)
+	for !login(ctx, m.upstream(site), password) {
+		if time.Now().After(deadline) {
+			return errors.New("OpenCloud a pornit, dar contul admin nu a fost creat în 5 minute. " + m.cloudWhy(ctx, containerName(site)))
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+	return nil
+}
+
+func cloudLogin(ctx context.Context, addr, password string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/graph/v1.0/me", nil)
+	if err != nil {
+		return false
+	}
+	req.SetBasicAuth("admin", password)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
 // cloudWhy is what OpenCloud last complained about.
 func (m *Manager) cloudWhy(ctx context.Context, name string) string {
 	out, err := m.Apps.Logs(ctx, name, 200)
@@ -474,7 +510,17 @@ func (j *cloudJob) install(ctx context.Context, c opencloud.Config) error {
 	if _, err := m.Apps.RunOnce(ctx, m.cloudTool(site, c, "find /etc/opencloud /var/lib/opencloud -mindepth 1 -delete")); err != nil {
 		return fmt.Errorf("pregătirea directoarelor: %w", err)
 	}
-	if err := m.startCloud(ctx, site, c, j.step); err != nil {
+	// The first start writes the users into OpenCloud's database. Its first
+	// answer can come before that, and a database left empty stays empty: then
+	// nobody could ever log in. So the administrator logs in before the restart.
+	first := c
+	first.BasicAuth = true
+	err = m.startCloud(ctx, site, first, j.step)
+	if err == nil {
+		j.step("Se creează contul admin")
+		err = m.waitCloudLogin(ctx, site, c.AdminPassword)
+	}
+	if err != nil {
 		_ = m.Apps.Remove(ctx, containerName(site))
 		return err
 	}

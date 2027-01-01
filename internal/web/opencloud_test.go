@@ -50,6 +50,16 @@ func newCloud(t *testing.T) *env {
 	e := newEnv(t)
 	e.login()
 	e.srv.Sites.CloudReady = func(context.Context, string) (string, bool) { return "9.3.0", true }
+	// Right after the first answer the administrator does not exist yet.
+	tries := 0
+	e.srv.Sites.CloudLogin = func(_ context.Context, _, password string) bool {
+		tries++
+		env := e.apps.specs["hpapp-cloud_ro"].Env
+		if !slices.Contains(env, "IDM_ADMIN_PASSWORD="+password) || !slices.Contains(env, "PROXY_ENABLE_BASIC_AUTH=true") {
+			t.Error("OpenCloud was started again before its administrator existed")
+		}
+		return tries > 1
+	}
 	if _, body := e.post("/sites", url.Values{"domain": {"cloud.ro"}, "kind": {"opencloud"}}); !strings.Contains(body, "Instalează OpenCloud") {
 		t.Fatal("creating the site does not lead to the OpenCloud page")
 	}
