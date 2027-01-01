@@ -120,6 +120,8 @@ type Manager struct {
 	RunSite    func(ctx context.Context, site *store.Site, script string, out io.Writer) error
 	RunSiteOff func() string
 	Composer   *laravel.Composer
+	// WPCLI runs in the sites the same way, for the WordPress page.
+	WPCLI *cms.WPCLI
 
 	// AV scans uploaded files (ClamAV); nil or empty = off.
 	AV *av.Scanner
@@ -192,6 +194,7 @@ type Manager struct {
 	dnsZones int // zones written last time (-1 before the first write)
 
 	cfRulesMu sync.Mutex // one change of Cloudflare's rules at a time
+	wpMu      sync.Mutex // one change of a WordPress access list at a time
 	cfMu      sync.Mutex // one change of Cloudflare's records at a time
 	cfStMu    sync.Mutex
 	cfStates  map[int64]CFState
@@ -350,9 +353,12 @@ func (m *Manager) Apply() error {
 				o.DenyDirs = append(o.DenyDirs, h.Host)
 			}
 		}
+		o.WPAllow, o.WPXMLRPC = m.wpAllow(s.ID, s.Domain)
 		list = append(list, o)
 		for i := range hosts[s.ID] {
-			list = append(list, m.hostOLS(&s, hosts[s.ID], &hosts[s.ID][i], o))
+			h := m.hostOLS(&s, hosts[s.ID], &hosts[s.ID][i], o)
+			h.WPAllow, h.WPXMLRPC = m.wpAllow(s.ID, h.Domain) // each domain has its own WordPress
+			list = append(list, h)
 		}
 	}
 	if err := m.OLS.RenderAll(list); err != nil {
@@ -741,6 +747,7 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	if err := m.Store.DeleteSite(id); err != nil {
 		return err
 	}
+	m.forgetWP(id)
 	if IsCloud(site) { // it holds passwords
 		if err := m.Store.SetSetting(cloudKey(id), ""); err != nil {
 			log.Printf("opencloud %s: %v", site.Domain, err)

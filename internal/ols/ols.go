@@ -88,6 +88,11 @@ type Site struct {
 
 	// Cache is the page cache of a PHP site.
 	Cache Cache
+
+	// WPAllow are the only addresses that reach WordPress's login and
+	// administration (empty = everyone). WPXMLRPC closes xmlrpc.php too.
+	WPAllow  []string
+	WPXMLRPC bool
 }
 
 // Cache is what a vhost needs for the page cache (package pagecache).
@@ -555,7 +560,7 @@ func writeAtomicMode(path string, data []byte, mode os.FileMode, rename bool) er
 	return os.Rename(tmp.Name(), path)
 }
 
-var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe, "wafFile": waf.SiteFile}
+var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe, "wafFile": waf.SiteFile, "wpPaths": wpPaths}
 
 // pathRe is a pattern for a file's URL path, relative to the served directory.
 func pathRe(rel string) string { return pagecache.PathPattern("/" + rel) }
@@ -778,6 +783,40 @@ vhssl {
 }
 `))
 
+// wpAccess shuts WordPress's login and administration to other addresses.
+// Plugins call admin-ajax.php and admin-post.php for visitors too, and themes
+// may use the styles and scripts. The server compares the decoded and
+// normalized path, so no other spelling goes round these. Addresses blocked
+// for the whole server stay blocked.
+const wpAccess = `{{if and .S.WPAllow (eq .S.Kind "php")}}{{range wpPaths .S.WPXMLRPC}}
+context {{.Path}} {
+  location                $DOC_ROOT{{.Path}}
+  allowBrowse             1
+  accessControl {
+{{- if .Open}}
+    allow                 ALL
+{{- else}}
+    allow                 {{join $.S.WPAllow ", "}}
+    deny                  ALL
+{{- end}}
+  }
+}
+{{end}}{{end}}`
+
+type wpPath struct {
+	Path string
+	Open bool
+}
+
+func wpPaths(xmlrpc bool) []wpPath {
+	out := []wpPath{{"/wp-login.php", false}, {"/wp-admin/", false}, {"/wp-admin/admin-ajax.php", true}, {"/wp-admin/admin-post.php", true},
+		{"/wp-admin/css/", true}, {"/wp-admin/js/", true}, {"/wp-admin/images/", true}}
+	if xmlrpc {
+		out = append(out, wpPath{"/xmlrpc.php", false})
+	}
+	return out
+}
+
 var siteTpl = template.Must(template.New("site").Funcs(funcs).Parse(`# hpanel: {{.S.Domain}}
 docRoot                   $VH_ROOT/{{or .S.DocRoot "public_html"}}
 enableGzip                1
@@ -922,7 +961,7 @@ module mod_security {
 module hpanel_body {
   ls_enabled              1
 }
-{{end}}` + acmeContext + `
+{{end}}` + wpAccess + acmeContext + `
 rewrite {
   enable                  1
   autoLoadHtaccess        1

@@ -239,6 +239,7 @@
         {{if .Data.Site.IsProxied}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
         {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}#php"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>PHP</a>
         <a href="/sites/{{$id}}#speed"><svg class="i i-sm"><use href="/static/icons.svg#zap"/></svg>Viteză</a>{{end}}
+        {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}/wordpress"{{if eq .Path (printf "/sites/%d/wordpress" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#cms"/></svg>WordPress</a>{{end}}
         {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}/laravel"{{if eq .Path (printf "/sites/%d/laravel" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#layers"/></svg>Laravel</a>{{end}}
         {{if ne .Data.Site.Kind "proxy"}}<a href="/sites/{{$id}}#git"><svg class="i i-sm"><use href="/static/icons.svg#git"/></svg>Git</a>{{end}}
         <a href="/sites/{{$id}}#cron"><svg class="i i-sm"><use href="/static/icons.svg#clock"/></svg>Cron</a>

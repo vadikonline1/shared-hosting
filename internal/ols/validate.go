@@ -25,7 +25,7 @@ var (
 )
 
 // Block kinds the panel generates; anything else means an interpolated value
-// broke out of its directive. Blocks are never nested.
+// broke out of its directive. Only a context's accessControl is nested.
 var (
 	mainBlocks  = map[string]bool{"virtualhost": true, "listener": true, "extprocessor": true, "accessControl": true, "module": true}
 	vhostBlocks = map[string]bool{"extprocessor": true, "context": true, "websocket": true, "index": true,
@@ -35,6 +35,12 @@ var (
 func checkKinds(name string, p *parsed, allowed map[string]bool) error {
 	seen := map[string]bool{}
 	for _, b := range p.blocks {
+		if len(b.path) == 1 && b.head == "accessControl" && strings.HasPrefix(b.path[0], "context ") {
+			if err := checkACL(name, b); err != nil {
+				return err
+			}
+			continue
+		}
 		if len(b.path) > 0 {
 			return fmt.Errorf("%s: bloc imbricat neașteptat %q", name, b.head)
 		}
@@ -46,6 +52,18 @@ func checkKinds(name string, p *parsed, allowed map[string]bool) error {
 			return fmt.Errorf("%s: bloc duplicat %q", name, b.head)
 		}
 		seen[b.head] = true
+	}
+	return nil
+}
+
+func checkACL(name string, b parsedBlock) error {
+	for _, l := range b.lines {
+		_, v := field(l)
+		for _, a := range strings.Split(v, ",") {
+			if a = strings.TrimSpace(a); a != "" && !aclRe.MatchString(a) {
+				return fmt.Errorf("%s: adresă invalidă în accessControl: %q", name, a)
+			}
+		}
 	}
 	return nil
 }
@@ -139,13 +157,8 @@ func Validate(mainConf string, vhosts map[string]string, vhostDir string) error 
 		kind, name := field(b.head)
 		switch kind {
 		case "accessControl":
-			for _, l := range b.lines {
-				_, v := field(l)
-				for _, a := range strings.Split(v, ",") {
-					if a = strings.TrimSpace(a); a != "" && !aclRe.MatchString(a) {
-						return fmt.Errorf("main.conf: adresă invalidă în accessControl: %q", a)
-					}
-				}
+			if err := checkACL("main.conf", b); err != nil {
+				return err
 			}
 		case "extprocessor":
 			serverProcs[name] = true

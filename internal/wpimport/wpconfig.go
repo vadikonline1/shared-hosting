@@ -250,3 +250,33 @@ func Credentials(src string) (s Settings, err error) {
 	}
 	return s, nil
 }
+
+// Constant is a define() of a wp-config.php; Value is PHP source.
+type Constant struct{ Name, Value string }
+
+// SetConstants returns src with the constants changed. What is missing (or
+// only in another file) is added at the start, where it comes first.
+func SetConstants(src string, set []Constant) (string, error) {
+	if !strings.Contains(src, "<?php") {
+		return "", errors.New("wp-config.php nu e un fișier PHP")
+	}
+	defs := defines(src)
+	sort.Slice(defs, func(i, j int) bool { return defs[i].start > defs[j].start })
+	has := map[string]bool{}
+	for _, d := range defs {
+		for _, c := range set {
+			if c.Name == d.name {
+				has[c.Name] = true
+				src = src[:d.start] + c.Value + src[d.end:]
+			}
+		}
+	}
+	add := ""
+	for _, c := range set {
+		if !has[c.Name] {
+			add += "\ndefine('" + c.Name + "', " + c.Value + ");"
+		}
+	}
+	i := strings.Index(src, "<?php") + 5
+	return src[:i] + add + src[i:], nil
+}

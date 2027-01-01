@@ -719,6 +719,12 @@ func (s *Store) SetSetting(key, value string) error {
 	return err
 }
 
+// DropSettings deletes a setting and those whose key continues it after a ":".
+func (s *Store) DropSettings(key string) error {
+	_, err := s.db.Exec(`DELETE FROM settings WHERE key=? OR substr(key, 1, ?)=?`, key, len(key)+1, key+":")
+	return err
+}
+
 func (s *Store) Close() error { return s.db.Close() }
 
 // --- admins & sessions ---

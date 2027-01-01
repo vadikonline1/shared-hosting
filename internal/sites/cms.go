@@ -13,6 +13,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"github.com/vadikonline1/shared-hosting/internal/files"
 	"github.com/vadikonline1/shared-hosting/internal/pagecache"
+	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
 // installWordPress runs in the background after a CMS site is created and
@@ -20,7 +21,17 @@ import (
 func (m *Manager) installWordPress(siteID int64, admin cms.Admin) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	err := m.doInstallWordPress(ctx, siteID, admin)
+	err := func() error {
+		site, err := m.Store.Site(siteID)
+		if err != nil {
+			return err
+		}
+		t, err := m.wpTarget(site, site.Domain, false)
+		if err != nil {
+			return err
+		}
+		return m.doInstallWordPress(ctx, site, t, admin)
+	}()
 	status := "ok"
 	if err != nil {
 		status = err.Error()
@@ -43,11 +54,8 @@ func (m *Manager) installWordPress(siteID int64, admin cms.Admin) {
 	}
 }
 
-func (m *Manager) doInstallWordPress(ctx context.Context, siteID int64, admin cms.Admin) error {
-	site, err := m.Store.Site(siteID)
-	if err != nil {
-		return err
-	}
+// doInstallWordPress installs WordPress in one of the site's domains.
+func (m *Manager) doInstallWordPress(ctx context.Context, site *store.Site, t wpTarget, admin cms.Admin) (err error) {
 	tarball, err := m.WordPress.Fetch(ctx)
 	if err != nil {
 		return err
@@ -82,39 +90,38 @@ func (m *Manager) doInstallWordPress(ctx context.Context, siteID int64, admin cm
 	if _, err := fm.Stat(from + "/wp-settings.php"); err != nil {
 		return fmt.Errorf("arhiva WordPress nu conține wordpress/wp-settings.php")
 	}
-	pub := site.DocRoot()
-	_ = fm.Remove(pub + "/index.html")
-	ents, err := fm.ReadDir(from)
+	pub := t.pub
+	db, pass, drop, err := m.newSiteDB(ctx, site, t.host, "wp")
 	if err != nil {
 		return err
 	}
-	for _, e := range ents {
-		if err := fm.Rename(from+"/"+e.Name(), pub+"/"+e.Name()); err != nil {
-			return fmt.Errorf("mutarea %s: %w", e.Name(), err)
+	moved := false
+	defer func() {
+		if err != nil && !moved {
+			err = drop(err)
 		}
-	}
-
-	db, pass, err := m.CreateDatabase(ctx, site.ID, "wp")
-	if err != nil {
-		return fmt.Errorf("baza de date: %w", err)
-	}
-	if err := m.Store.SetDatabaseHost(db.ID, site.Domain); err != nil {
-		return err
-	}
-	host := m.PHPDBHost
-	if host == "" {
-		host = "localhost"
-	}
-	cfg, err := fm.OpenFile(pub+"/wp-config.php", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
+	}()
+	cfg, err := fm.OpenFile(from+"/wp-config.php", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
 	if err != nil {
 		return err
 	}
-	_, err = io.WriteString(cfg, cms.Config(site.Domain, db.Name, db.User, pass, host))
+	_, err = io.WriteString(cfg, cms.Config(t.host, db.Name, db.User, pass, m.dbHost()))
 	if cerr := cfg.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return err
+	}
+	_ = fm.Remove(pub + "/index.html")
+	ents, err := fm.ReadDir(from)
+	if err != nil {
+		return err
+	}
+	moved = true // from now on the domain's files name the database
+	for _, e := range ents {
+		if err := fm.Rename(from+"/"+e.Name(), pub+"/"+e.Name()); err != nil {
+			return fmt.Errorf("mutarea %s: %w", e.Name(), err)
+		}
 	}
 	// PHP runs as the sites user, in the sites group: WordPress must be
 	// able to write its files for updates, plugins and uploads.
@@ -130,5 +137,5 @@ func (m *Manager) doInstallWordPress(ctx context.Context, siteID int64, admin cm
 		}
 		return os.Chmod(p, 0o664)
 	})
-	return m.WordPress.Install(ctx, site.Domain, admin, 3*time.Minute)
+	return m.WordPress.Install(ctx, t.host, admin, 3*time.Minute)
 }

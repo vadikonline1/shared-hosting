@@ -1,0 +1,319 @@
+{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>WordPress</span>{{end}}
+
+{{define "wpf"}}<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="tab" value="{{.Tab}}">{{end}}
+
+{{define "wpitems"}}
+{{$d := .}}{{$k := .Kind}}{{$base := printf "/sites/%d/wordpress/" .Site.ID}}
+  <div class="toolbar">
+    <input type="search" data-filter="#wp-{{$k}}s" placeholder="Caută în listă" aria-label="Caută în listă" autocomplete="off">
+    {{if eq $k "plugin"}}<button class="ghost sm" form="wp-bulk" formaction="{{$base}}plugin-activate" data-needs-check="wp-bulk" disabled>Activează <span data-check-count></span></button>
+    <button class="ghost sm" form="wp-bulk" formaction="{{$base}}plugin-deactivate" data-needs-check="wp-bulk" disabled>Dezactivează <span data-check-count></span></button>{{end}}
+    <button class="ghost sm" form="wp-bulk" formaction="{{$base}}{{$k}}-update" data-needs-check="wp-bulk" disabled>Actualizează <span data-check-count></span></button>
+    <button class="ghost sm" form="wp-bulk" formaction="{{$base}}{{$k}}-auto?on=1" data-needs-check="wp-bulk" disabled>Automat: da <span data-check-count></span></button>
+    <button class="ghost sm" form="wp-bulk" formaction="{{$base}}{{$k}}-auto?on=0" data-needs-check="wp-bulk" disabled>Automat: nu <span data-check-count></span></button>
+    <button class="danger-ghost sm" form="wp-bulk" formaction="{{$base}}{{$k}}-delete" data-needs-check="wp-bulk" data-confirm="Ștergi definitiv ce ai bifat, cu fișiere{{if eq $k "plugin"}} și cu datele pe care pluginurile le șterg la dezinstalare{{end}}?" disabled>Șterge <span data-check-count></span></button>
+  </div>
+  <form id="wp-bulk" method="post" action="{{$base}}refresh" hidden>{{template "wpf" .F}}</form>
+  <div class="table-wrap"><table id="wp-{{$k}}s">
+    <thead><tr><th><input type="checkbox" data-check-all="wp-bulk" aria-label="Bifează tot"></th><th>{{if eq $k "plugin"}}Plugin{{else}}Temă{{end}}</th><th class="hide-sm">Versiune</th><th class="hide-sm">Actualizare automată</th><th></th></tr></thead>
+    <tbody>
+    {{range .Items}}
+    <tr data-row>
+      <td><input type="checkbox" name="item" value="{{.Slug}}" form="wp-bulk" aria-label="Alege {{.Name}}"></td>
+      <td><b>{{.Name}}</b> {{if .Active}}<span class="badge on">{{if eq $k "plugin"}}activ{{else}}activă{{end}}</span>{{else if .Used}}<span class="badge info">folosită de tema activă</span>{{else}}<span class="badge">{{if eq $k "plugin"}}inactiv{{else}}inactivă{{end}}</span>{{end}}{{if .New}} {{if .Locked}}<span class="badge warn" title="Actualizarea cere o licență activă: activeaz-o în WordPress">{{.New}}, cere licență</span>{{else}}<span class="badge warn">nouă: {{.New}}</span>{{end}}{{end}}<div class="cell-sub" title="{{.About}}">{{.Slug}}{{if .Author}} · {{.Author}}{{end}}{{if .Parent}} · temă copil pentru {{.Parent}}{{end}}</div>{{if .Error}}<div class="cell-sub"><span class="badge err">{{.Error}}</span></div>{{end}}</td>
+      <td class="hide-sm">{{.Version}}</td>
+      <td class="hide-sm">{{if .Auto}}<button class="ghost sm" form="wp-bulk" formaction="{{$base}}{{$k}}-auto?on=0" name="only" value="{{.Slug}}" title="Oprește actualizarea automată"{{if $d.Busy}} disabled{{end}}><svg><use href="/static/icons.svg#check"/></svg>Pornită</button>{{else}}<button class="ghost sm" form="wp-bulk" formaction="{{$base}}{{$k}}-auto?on=1" name="only" value="{{.Slug}}" title="Pornește actualizarea automată"{{if $d.Busy}} disabled{{end}}>Oprită</button>{{end}}</td>
+      <td class="actions">
+        {{if .Updatable}}<button class="sm" form="wp-bulk" formaction="{{$base}}{{$k}}-update" name="only" value="{{.Slug}}"{{if $d.Busy}} disabled{{end}}>Actualizează</button>{{end}}
+        {{if eq $k "plugin"}}{{if .Active}}<button class="ghost sm" form="wp-bulk" formaction="{{$base}}plugin-deactivate" name="only" value="{{.Slug}}"{{if $d.Busy}} disabled{{end}}>Dezactivează</button>{{else}}<button class="ghost sm" form="wp-bulk" formaction="{{$base}}plugin-activate" name="only" value="{{.Slug}}"{{if $d.Busy}} disabled{{end}}>Activează</button>{{end}}
+        {{else if and (not .Active) (not .Error)}}<button class="ghost sm" form="wp-bulk" formaction="{{$base}}theme-activate" name="only" value="{{.Slug}}"{{if $d.Busy}} disabled{{end}}>Activează</button>{{end}}
+        {{if not (or (and (eq $k "theme") .Active) .Used)}}<button class="danger-ghost sm icon" form="wp-bulk" formaction="{{$base}}{{$k}}-delete" name="only" value="{{.Slug}}" data-confirm="Ștergi definitiv {{.Name}}?" aria-label="Șterge {{.Name}}"{{if $d.Busy}} disabled{{end}}><svg><use href="/static/icons.svg#trash"/></svg></button>{{end}}
+      </td>
+    </tr>
+    {{else}}<tr><td colspan="5" class="empty">{{if eq $k "plugin"}}Niciun plugin.{{else}}Nicio temă.{{end}}</td></tr>{{end}}
+    <tr data-none hidden><td colspan="5" class="empty">Nimic cu acest nume.</td></tr>
+    </tbody>
+  </table></div>
+{{end}}
+
+{{define "wpadd"}}
+{{$d := .}}{{$v := .WP}}{{$k := .Kind}}{{$base := printf "/sites/%d/wordpress" .Site.ID}}
+<section class="card" id="add">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#plus"/></svg>{{if eq $k "plugin"}}Adaugă un plugin{{else}}Adaugă o temă{{end}}</h2><p>De pe wordpress.org sau dintr-o arhivă .zip de la dezvoltator.</p></div></div>
+  <form method="get" action="{{$base}}#add" class="row">
+    <input type="hidden" name="host" value="{{$v.Host.Host}}"><input type="hidden" name="tab" value="{{$v.Tab}}">
+    <input type="search" name="q" value="{{$v.Query}}" maxlength="100" placeholder="Caută pe wordpress.org" aria-label="Caută pe wordpress.org" required>
+    <button class="ghost"><svg><use href="/static/icons.svg#search"/></svg>Caută</button>
+  </form>
+  {{if $v.FoundErr}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{$v.FoundErr}}</div></div>
+  {{else if $v.Query}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Nume</th><th class="hide-sm">Detalii</th><th></th></tr></thead>
+    <tbody>{{range $v.Found}}
+    <tr><td><b>{{.Name}}</b> <span class="mute">{{.Version}}</span><div class="cell-sub">{{.About}}</div></td>
+      <td class="hide-sm nowrap">{{.Used}}<div class="cell-sub">{{if .Rating}}nota {{.Rating}}%{{if .Updated}} · {{end}}{{end}}{{if .Updated}}actualizat {{.Updated}}{{end}}</div><div class="cell-sub">{{if .Author}}{{.Author}}{{end}}{{if .PHP}} · cere PHP {{.PHP}}{{end}}</div></td>
+      <td class="actions"><a class="btn ghost sm" href="https://wordpress.org/{{$k}}s/{{.Slug}}/" target="_blank" rel="noopener noreferrer">Detalii</a>
+      {{if $v.Have .Slug}}<span class="badge on">instalat</span>{{else}}<form method="post" action="{{$base}}/{{$k}}-install" class="inline">{{template "wpf" $d.F}}<input type="hidden" name="slug" value="{{.Slug}}"><button class="ghost sm"{{if $d.Busy}} disabled{{end}}>Instalează</button> <button class="sm" name="activate" value="1"{{if $d.Busy}} disabled{{end}}>Instalează și activează</button></form>{{end}}</td></tr>
+    {{else}}<tr><td colspan="3" class="empty">Nimic găsit pentru „{{$v.Query}}”.</td></tr>{{end}}</tbody>
+  </table></div>{{end}}
+  <form method="post" action="{{$base}}/{{$k}}-install" enctype="multipart/form-data" class="row wp-row">
+    {{template "wpf" .F}}
+    <label>Arhivă .zip<input type="file" name="file" accept=".zip,application/zip" required></label>
+    <label class="check"><input type="checkbox" name="activate" value="1"> Activează după instalare</label>
+    <button class="ghost"{{if .Busy}} disabled{{end}}><svg><use href="/static/icons.svg#upload"/></svg>Urcă și instalează</button>
+  </form>
+  <p class="note wp-row"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Arhiva e scanată de antivirus. Dacă {{if eq $k "plugin"}}pluginul există{{else}}tema există{{end}} deja, e înlocuit{{if eq $k "theme"}}ă{{end}} cu versiunea din arhivă. Dacă activarea strică site-ul, panoul o anulează singur.</span></p>
+</section>
+{{end}}
+
+{{define "wpswitch"}}<tr><td>{{.Name}}<div class="cell-sub">{{.Help}}</div></td><td>{{if .On}}<span class="badge {{or .Badge "on"}}">pornit</span>{{else}}<span class="badge">oprit</span>{{end}}</td><td class="actions">
+  <form method="post" action="/sites/{{.Site.ID}}/wordpress/{{.Op}}" class="inline"{{if and (not .On) .Confirm}} data-confirm="{{.Confirm}}"{{end}}>{{template "wpf" .F}}<input type="hidden" name="on" value="{{if .On}}0{{else}}1{{end}}"><button class="ghost sm"{{if .Busy}} disabled{{end}}>{{if .On}}Oprește{{else}}Pornește{{end}}</button></form></td></tr>{{end}}
+
+{{define "wpuserform"}}
+  <div class="field"><label for="{{.ID}}-mail">E-mail</label><input id="{{.ID}}-mail" name="email" type="email" value="{{.U.Email}}" required autocomplete="off"></div>
+  <div class="field"><label for="{{.ID}}-name">Nume afișat</label><input id="{{.ID}}-name" name="name" value="{{.U.Name}}" maxlength="80" autocomplete="off"></div>
+  <div class="field"><label for="{{.ID}}-role">Rol</label><select id="{{.ID}}-role" name="role" required>{{$r := .U.Role}}{{if not $r}}<option value="">Alege rolul</option>{{end}}{{range .Roles}}<option value="{{.Key}}"{{if eq .Key $r}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+  <div class="field"><label for="{{.ID}}-pass">{{if .New}}Parolă{{else}}Parolă nouă{{end}}</label>
+    <div class="input-group"><input id="{{.ID}}-pass" name="pass" class="mono" value="{{if .New}}{{genpass}}{{end}}" minlength="10"{{if .New}} required{{else}} placeholder="lasă gol ca să rămână cea veche"{{end}} autocomplete="off" autocapitalize="none" spellcheck="false">
+      <button type="button" class="ghost" data-newpass="{{.ID}}-pass" title="Generează"><svg><use href="/static/icons.svg#refresh"/></svg><span class="sr-only">Generează o parolă</span></button>
+      <button type="button" class="ghost" data-copyfrom="{{.ID}}-pass" title="Copiază"><svg><use href="/static/icons.svg#copy"/></svg><span class="sr-only">Copiază parola</span></button></div>
+    <span class="hint">Cel puțin 10 caractere.{{if not .New}} O parolă nouă îl deconectează de peste tot.{{end}} Copiaz-o acum, panoul nu o păstrează.</span></div>
+{{end}}
+
+{{define "content"}}
+{{$s := .Data.Site}}
+{{template "siteHead" .}}
+{{template "siteTabs" .}}
+{{if .Data.Off}}
+<section class="card"><div class="empty-state"><span class="stat-icon"><svg class="i i-lg"><use href="/static/icons.svg#cms"/></svg></span><h3>WordPress nu poate fi gestionat de aici</h3><p>{{.Data.Off}}</p></div></section>
+{{else}}
+{{$v := .Data.WP}}{{$busy := .Data.Busy}}{{$h := $v.Host}}{{$base := printf "/sites/%d/wordpress" $s.ID}}
+{{$f := dict "CSRF" .CSRF "Host" $h.Host "Tab" $v.Tab}}
+{{if gt (len .Data.Hosts) 1}}<form method="get" action="{{$base}}" class="row wp-row wp-host">
+  <label>Domeniu<select name="host">{{range .Data.Hosts}}<option value="{{.Host}}"{{if eq .Host $h.Host}} selected{{end}}>{{.Host}}{{if .WordPress}} (WordPress){{end}}</option>{{end}}</select></label>
+  <input type="hidden" name="tab" value="{{$v.Tab}}"><button class="ghost">Arată</button></form>{{end}}
+{{with .Data.Run}}
+{{if .Running}}<section class="card">
+  <div class="alert info" data-poll="{{$base}}/state"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>{{.Title}} în {{.Host}}: <span data-step>{{.Step}}</span>…</div></div>
+  <pre class="log" id="poll-output" {{if not $.Data.Output}}hidden{{end}}>{{$.Data.Output}}</pre>
+</section>
+{{else if or (eq .Host $h.Host) .Error}}
+{{if .Error}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.Title}} în {{.Host}} din {{time .Started}} a eșuat: {{.Error}}</div></div>
+{{else}}<div class="alert {{if .Warnings}}warn{{else}}ok{{end}}"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>{{.Title}} în {{.Host}}: gata la {{time .Ended}}.{{range .Warnings}}
+Atenție: {{.}}.{{end}}</div></div>{{end}}
+{{if .Output}}<details class="fold gap"{{if eq .Op "replace" "check"}} open{{end}}><summary>Ce au afișat comenzile</summary><pre class="log">{{.Output}}</pre></details>{{end}}
+{{end}}{{end}}
+
+{{if not $h.WordPress}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cms"/></svg>{{if $v.CanInstall}}Instalează WordPress în {{$h.Host}}{{else}}Niciun WordPress în {{$h.Host}}{{end}}</h2><p>{{if $v.CanInstall}}Ultima versiune, cu bază de date nouă și administratorul de mai jos.{{else}}Directorul <code>{{$h.Dir}}</code>{{end}}</p></div></div>
+  {{if $v.CanInstall}}
+  <form method="post" action="{{$base}}/install" class="stack">{{template "wpf" $f}}
+    <div class="form-grid">
+      <div class="field"><label for="wi-title">Titlul site-ului</label><input id="wi-title" name="wp_title" value="{{$h.Host}}" required></div>
+      <div class="field"><label for="wi-user">Utilizator administrator</label><input id="wi-user" name="wp_user" required autocomplete="off" autocapitalize="none" spellcheck="false"><span class="hint">Nu „admin”: e primul încercat de atacatori.</span></div>
+      <div class="field"><label for="wi-pass">Parolă</label><div class="input-group"><input id="wi-pass" name="wp_password" class="mono" value="{{genpass}}" minlength="10" required autocomplete="off" spellcheck="false">
+        <button type="button" class="ghost" data-newpass="wi-pass" title="Generează alta"><svg><use href="/static/icons.svg#refresh"/></svg><span class="sr-only">Generează altă parolă</span></button>
+        <button type="button" class="ghost" data-copyfrom="wi-pass" title="Copiază"><svg><use href="/static/icons.svg#copy"/></svg><span class="sr-only">Copiază parola</span></button></div></div>
+      <div class="field"><label for="wi-mail">E-mail administrator</label><input id="wi-mail" name="wp_email" type="email" value="{{.Data.MyEmail}}" required></div>
+    </div>
+    <div class="row"><button{{if $busy}} disabled{{end}}><svg><use href="/static/icons.svg#download"/></svg>Instalează WordPress</button></div>
+  </form>
+  {{else}}<p class="mute">{{if $h.Stopped}}Domeniul e oprit: pornește-l din <a href="/sites/{{$s.ID}}#domains">Domenii</a>.{{else}}Domeniul are alte fișiere sau alt fel de site. Ca să instalezi aici WordPress, golește-l întâi din <a href="/sites/{{$s.ID}}#domains">Domenii</a>.{{end}}</p>{{end}}
+</section>
+{{else}}
+{{$i := $v.Info}}
+<nav class="tabs" aria-label="WordPress">
+  {{range list "overview" "plugins" "themes" "users" "access" "settings" "tools"}}<a href="{{$base}}?host={{$h.Host}}&amp;tab={{.}}"{{if eq . $v.Tab}} aria-current="page"{{end}}>
+  {{- if eq . "overview"}}Stare{{else if eq . "plugins"}}Pluginuri{{if $i}}{{with $i.PluginUpdates}} <span class="count" title="versiuni noi">{{.}}</span>{{end}}{{end}}{{else if eq . "themes"}}Teme{{if $i}}{{with $i.ThemeUpdates}} <span class="count" title="versiuni noi">{{.}}</span>{{end}}{{end}}{{else if eq . "users"}}Utilizatori{{else if eq . "access"}}Acces la login{{else if eq . "settings"}}Setări{{else}}Instrumente{{end}}</a>{{end}}
+</nav>
+
+{{if eq $v.Tab "access"}}
+{{$a := $v.Access}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#lock"/></svg>Cine poate deschide wp-login.php și wp-admin</h2><p>Restul site-ului rămâne deschis pentru toți. IP-urile blocate de protecție rămân blocate și dacă sunt în listă.</p></div>
+  {{if $a.Only}}<span class="badge on">doar lista</span>{{else}}<span class="badge">toată lumea</span>{{end}}</div>
+  {{if and $a.Only (not $v.MyIPOK)}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Adresa ta de acum{{if $v.MyIP}}, {{$v.MyIP}},{{end}} nu e în listă: nu poți deschide administrarea WordPress.</div></div>{{end}}
+  <form method="post" action="{{$base}}/access" class="stack">{{template "wpf" $f}}
+    <label class="check"><input type="radio" name="only" value="0"{{if not $a.Only}} checked{{end}}> Toată lumea, în afară de IP-urile blocate</label>
+    <label class="check"><input type="radio" name="only" value="1"{{if $a.Only}} checked{{end}}> Doar adresele din lista de mai jos</label>
+    <label class="check"><input type="checkbox" name="xmlrpc" value="1"{{if $a.XMLRPC}} checked{{end}}> Când accesul e doar pentru listă, închide și xmlrpc.php (îl folosesc aplicația mobilă WordPress și Jetpack)</label>
+    <div class="row"><button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button></div>
+  </form>
+  <p class="note wp-row"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Cu lista pornită, ceilalți primesc eroarea 403 și nu se mai pot înregistra, conecta sau recupera parola prin wp-login.php, iar articolele protejate cu parolă nu se mai deschid pentru ei. Un magazin cu pagina lui de cont merge mai departe.</span></p>
+</section>
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#users"/></svg>Adrese cu acces</h2><p>IPv4, IPv6 sau o rețea întreagă, de exemplu 203.0.113.0/24.</p></div>
+  {{if and $v.MyIP (not (and $a.Only $v.MyIPOK))}}<form method="post" action="{{$base}}/access-add" class="inline">{{template "wpf" $f}}<input type="hidden" name="ip" value="{{$v.MyIP}}"><input type="hidden" name="note" value="{{$.User}}"><button class="ghost sm"><svg><use href="/static/icons.svg#plus"/></svg>Adaugă IP-ul meu ({{$v.MyIP}})</button></form>{{end}}</div>
+  <div class="table-wrap"><table><thead><tr><th>Adresă</th><th>Cine</th><th></th></tr></thead><tbody>
+  {{range $v.Guests}}<tr><td><code>{{.Name}}</code>{{if .Banned}} <span class="badge err">blocat {{.Banned}}</span>{{end}}</td><td>{{.Note}}</td><td class="actions"><form method="post" action="{{$base}}/access-delete" class="inline" data-confirm="Scoți {{.Name}} din listă?">{{template "wpf" $f}}<input type="hidden" name="ip" value="{{.CIDR}}"><button class="danger-ghost sm icon" aria-label="Scoate {{.Name}}"><svg><use href="/static/icons.svg#trash"/></svg></button></form></td></tr>
+  {{else}}<tr><td colspan="3" class="empty">Lista e goală.</td></tr>{{end}}</tbody></table></div>
+  <form method="post" action="{{$base}}/access-add" class="row wp-row">{{template "wpf" $f}}
+    <label>Adresă IP<input name="ip" required placeholder="203.0.113.7" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label>Cine este<input name="note" maxlength="60" placeholder="Ana, birou"></label>
+    <button class="ghost"><svg><use href="/static/icons.svg#plus"/></svg>Adaugă</button>
+  </form>
+</section>
+
+{{else if or (not $i) (not $i.Version)}}
+<section class="card">
+  {{if $v.Refreshing}}<div class="alert info" data-poll="{{$base}}/state?host={{$h.Host}}"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div><span data-step>Citesc ce are WordPress</span>…</div></div>
+  {{else if not $busy}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>WordPress nu a putut fi citit{{if $i}}: {{$i.Err}}{{end}}</div></div>
+  <form method="post" action="{{$base}}/refresh" class="row">{{template "wpf" $f}}<button class="ghost"><svg><use href="/static/icons.svg#refresh"/></svg>Încearcă din nou</button></form>{{end}}
+</section>
+{{else if $i.Multisite}}
+<section class="card"><div class="empty-state"><span class="stat-icon"><svg class="i i-lg"><use href="/static/icons.svg#cms"/></svg></span><h3>Rețea de site-uri (multisite)</h3><p>Panoul gestionează doar instalările WordPress cu un singur site. Folosește administrarea rețelei. Lista de acces la login merge și aici.</p></div></section>
+{{else}}
+{{if $i.Broken}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Un plugin sau tema oprește WordPress: {{$i.Broken}}. Lista e citită fără ele. Dezactivează ce ai schimbat ultima dată.</div></div>
+{{else if $i.Err}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Lista e mai veche: ultima citire a eșuat ({{$i.Err}}).</div></div>{{end}}
+
+{{if eq $v.Tab "overview"}}
+{{$t := $i.Theme}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#cms"/></svg>{{index $i.Options "blogname"}}</h2><p><a href="{{$v.URL}}" target="_blank" rel="noopener noreferrer">{{$v.URL}}</a>, citit la {{time $i.At}}</p></div>
+    <div class="row">{{if $v.Admin.ID}}<form method="post" action="{{$base}}/login" target="_blank" class="inline">{{template "wpf" $f}}<input type="hidden" name="user" value="{{$v.Admin.ID}}"><button class="sm" title="Te conectează ca {{$v.Admin.Login}}, fără parolă"><svg><use href="/static/icons.svg#external"/></svg>Intră în administrare</button></form>{{end}}
+    <form method="post" action="{{$base}}/refresh" class="inline">{{template "wpf" $f}}<button class="ghost sm"{{if $busy}} disabled{{end}}><svg><use href="/static/icons.svg#refresh"/></svg>Reîmprospătează</button></form></div></div>
+  <dl class="kv">
+    <dt>WordPress</dt><dd>{{$i.Version}}{{if $i.Update}} <span class="badge warn">nouă: {{$i.Update}}</span>{{else}} <span class="badge on">la zi</span>{{end}}</dd>
+    <dt>Pluginuri</dt><dd><a href="{{$base}}?host={{$h.Host}}&amp;tab=plugins">{{len $i.Plugins}} instalate, {{$i.ActivePlugins}} active</a>{{with $i.PluginUpdates}} <span class="badge warn">{{.}} de actualizat</span>{{end}}{{with $i.MU}}<div class="cell-sub">Obligatorii: {{range $n, $x := .}}{{if $n}}, {{end}}{{$x}}{{end}}</div>{{end}}</dd>
+    <dt>Temă</dt><dd><a href="{{$base}}?host={{$h.Host}}&amp;tab=themes">{{$t.Name}} {{$t.Version}}</a>{{with $i.ThemeUpdates}} <span class="badge warn">{{.}} de actualizat</span>{{end}}</dd>
+    <dt>Conținut</dt><dd>Articole: {{index $i.Counts "posts"}}, pagini: {{index $i.Counts "pages"}}, fișiere media: {{index $i.Counts "media"}}, comentarii: {{index $i.Counts "comments"}}{{with index $i.Counts "pending"}} <span class="badge info">{{.}} în așteptare</span>{{end}}</dd>
+    <dt>Utilizatori</dt><dd><a href="{{$base}}?host={{$h.Host}}&amp;tab=users">{{$i.UserCount}}</a></dd>
+    <dt>Acces la login</dt><dd><a href="{{$base}}?host={{$h.Host}}&amp;tab=access">{{if $v.Access.Only}}doar {{len $v.Access.List}} adrese{{else}}toată lumea{{end}}</a></dd>
+    <dt>PHP și baza de date</dt><dd>PHP {{$i.PHP}}, MariaDB/MySQL {{$i.DB}}, {{$i.Tables}} tabele, {{size $i.Size}}</dd>
+    <dt>Limbă</dt><dd>{{$i.Locale}}{{with $i.LangUpdates}} <span class="badge warn">traduceri noi: {{.}}</span>{{end}}</dd>
+    {{if index $i.Options "blog_public" | eq "0"}}<dt>Motoare de căutare</dt><dd><span class="badge warn">site-ul le cere să nu îl indexeze</span></dd>{{end}}
+  </dl>
+  <div class="row">
+    {{if $i.Updates}}<form method="post" action="{{$base}}/update-all" class="inline" data-confirm="Actualizezi tot în {{$h.Host}}? Dacă un plugin sau o temă strică site-ul, panoul revine la versiunea veche.">{{template "wpf" $f}}<button{{if $busy}} disabled{{end}}><svg><use href="/static/icons.svg#arrow-up"/></svg>Actualizează tot ({{$i.Updates}})</button></form>{{end}}
+    {{if $i.Update}}<form method="post" action="{{$base}}/core-update" class="inline" data-confirm="Actualizezi WordPress la {{$i.Update}}? Fă întâi un backup: versiunea WordPress nu poate fi dată înapoi singură.">{{template "wpf" $f}}<button class="ghost"{{if $busy}} disabled{{end}}>Doar WordPress {{$i.Update}}</button></form>{{end}}
+    {{if $i.LangUpdates}}<form method="post" action="{{$base}}/lang-update" class="inline">{{template "wpf" $f}}<button class="ghost"{{if $busy}} disabled{{end}}>Doar traducerile</button></form>{{end}}
+  </div>
+  {{if $i.Updates}}<p class="note wp-row"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Pluginurile și temele care strică site-ul revin singure la versiunea veche. Pentru WordPress însuși fă întâi un <a href="/sites/{{$s.ID}}/backups">backup</a>.</span></p>{{end}}
+</section>
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#shield-check"/></svg>Stare și siguranță</h2></div></div>
+  <div class="table-wrap"><table class="wp-t"><tbody>
+    {{template "wpswitch" dict "Site" $s "F" $f "Busy" $busy "Op" "maintenance" "On" $v.Maint "Badge" "warn" "Name" "Mentenanță" "Help" "vizitatorii văd doar mesajul „revenim imediat”" "Confirm" "Vizitatorii nu vor mai vedea site-ul până oprești mentenanța. Continui?"}}
+    <tr><td>Fișiere originale<div class="cell-sub">compară WordPress și pluginurile cu cele de pe wordpress.org; arată ce a fost modificat sau adăugat</div></td><td></td><td class="actions"><form method="post" action="{{$base}}/check" class="inline">{{template "wpf" $f}}<button class="ghost sm"{{if $busy}} disabled{{end}}>Verifică</button></form>
+      <form method="post" action="{{$base}}/core-repair" class="inline" data-confirm="Pui din nou fișierele WordPress {{$i.Version}}? Pluginurile, temele, imaginile și wp-config.php rămân neschimbate.">{{template "wpf" $f}}<button class="ghost sm"{{if $busy}} disabled{{end}}>Reinstalează fișierele</button></form></td></tr>
+  </tbody></table></div>
+</section>
+
+{{else if eq $v.Tab "plugins"}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#layers"/></svg>Pluginuri</h2><p>{{len $i.Plugins}} instalate, {{$i.ActivePlugins}} active</p></div><div class="row"><a class="btn sm" href="#add"><svg><use href="/static/icons.svg#plus"/></svg>Adaugă</a></div></div>
+  {{template "wpitems" dict "Kind" "plugin" "Items" $i.Plugins "F" $f "Site" $s "Busy" $busy}}
+</section>
+{{template "wpadd" dict "Kind" "plugin" "WP" $v "F" $f "Site" $s "Busy" $busy}}
+
+{{else if eq $v.Tab "themes"}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#layout"/></svg>Teme</h2><p>{{len $i.Themes}} instalate</p></div><div class="row"><a class="btn sm" href="#add"><svg><use href="/static/icons.svg#plus"/></svg>Adaugă</a></div></div>
+  {{template "wpitems" dict "Kind" "theme" "Items" $i.Themes "F" $f "Site" $s "Busy" $busy}}
+</section>
+{{template "wpadd" dict "Kind" "theme" "WP" $v "F" $f "Site" $s "Busy" $busy}}
+
+{{else if eq $v.Tab "users"}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#users"/></svg>Utilizatori WordPress</h2><p>Conturi: {{$i.UserCount}}{{if gt $i.UserCount (len $i.Users)}}, aici primele {{len $i.Users}}{{end}}</p></div><button type="button" class="sm" data-open="wu-new"{{if $busy}} disabled{{end}}><svg><use href="/static/icons.svg#plus"/></svg>Utilizator nou</button></div>
+  <div class="toolbar"><input type="search" data-filter="#wp-users" placeholder="Caută un utilizator" aria-label="Caută un utilizator" autocomplete="off"></div>
+  <div class="table-wrap"><table id="wp-users" class="wp-t"><thead><tr><th>Utilizator</th><th>Rol</th><th class="hide-sm">Articole și pagini</th><th></th></tr></thead><tbody>
+  {{range $i.Users}}<tr data-row><td><b>{{.Login}}</b>{{if ne .Name .Login}} <span class="mute">{{.Name}}</span>{{end}}<div class="cell-sub">{{.Email}}</div></td>
+    <td><span class="badge{{if eq .Role "administrator"}} info{{end}}">{{$i.RoleName .Role}}</span></td><td class="hide-sm">{{.Posts}}</td>
+    <td class="actions"><form method="post" action="{{$base}}/login" target="_blank" class="inline">{{template "wpf" $f}}<input type="hidden" name="user" value="{{.ID}}"><button class="ghost sm" title="Deschide WordPress conectat ca {{.Login}}"><svg><use href="/static/icons.svg#external"/></svg>Intră</button></form>
+      <button type="button" class="ghost sm" data-open="wu-{{.ID}}"{{if $busy}} disabled{{end}}><svg><use href="/static/icons.svg#pencil"/></svg>Modifică</button>
+      <button type="button" class="danger-ghost sm icon" data-open="wd-{{.ID}}" aria-label="Șterge {{.Login}}"{{if $busy}} disabled{{end}}><svg><use href="/static/icons.svg#trash"/></svg></button></td></tr>{{end}}
+  <tr data-none hidden><td colspan="4" class="empty">Niciun utilizator găsit.</td></tr></tbody></table></div>
+</section>
+<dialog id="wu-new" aria-labelledby="wu-new-title"><form method="post" action="{{$base}}/user-add">{{template "wpf" $f}}
+  <div class="dialog-head"><h2 id="wu-new-title">Utilizator nou</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+  <div class="dialog-body stack"><div class="field"><label for="wu-new-login">Nume de utilizator</label><input id="wu-new-login" name="login" required maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false"><span class="hint">Nu se mai poate schimba.</span></div>
+  {{template "wpuserform" dict "ID" "wu-new" "New" true "Roles" $i.Roles "U" (dict "Email" "" "Name" "" "Role" (index $i.Options "default_role"))}}</div>
+  <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#plus"/></svg>Creează</button></div></form></dialog>
+{{range $u := $i.Users}}
+<dialog id="wu-{{.ID}}" aria-labelledby="wu-{{.ID}}-title"><form method="post" action="{{$base}}/user-save">{{template "wpf" $f}}<input type="hidden" name="user" value="{{.ID}}">
+  <div class="dialog-head"><h2 id="wu-{{.ID}}-title">{{.Login}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+  <div class="dialog-body stack">{{template "wpuserform" dict "ID" (printf "wu-%d" .ID) "New" false "Roles" $i.Roles "U" $u}}</div>
+  <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button></div></form></dialog>
+<dialog id="wd-{{.ID}}" aria-labelledby="wd-{{.ID}}-title"><form method="post" action="{{$base}}/user-delete">{{template "wpf" $f}}<input type="hidden" name="user" value="{{.ID}}">
+  <div class="dialog-head"><h2 id="wd-{{.ID}}-title">Ștergi utilizatorul {{.Login}}?</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+  <div class="dialog-body stack"><div class="field"><label for="wd-{{.ID}}-to">Ce se întâmplă cu articolele lui</label><select id="wd-{{.ID}}-to" name="to">{{range $i.Users}}{{if and (ne .ID $u.ID) (ne .Role "subscriber") (ne .Role "customer")}}<option value="{{.ID}}">Trec la {{.Login}}</option>{{end}}{{end}}<option value="0">Se șterg împreună cu el</option></select></div></div>
+  <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button class="danger"><svg><use href="/static/icons.svg#trash"/></svg>Șterge</button></div></form></dialog>
+{{end}}
+
+{{else if eq $v.Tab "settings"}}
+{{$o := $i.Options}}
+<form method="post" action="{{$base}}/options" class="card wp-form"><div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#settings"/></svg>Setări generale</h2></div></div>
+  <div class="form-grid">
+    <div class="field"><label for="wo-name">Titlul site-ului</label><input id="wo-name" name="blogname" value="{{index $o "blogname"}}" required></div>
+    <div class="field"><label for="wo-desc">Slogan</label><input id="wo-desc" name="blogdescription" value="{{index $o "blogdescription"}}"></div>
+    <div class="field"><label for="wo-mail">E-mail de administrare</label><input id="wo-mail" name="admin_email" type="email" value="{{index $o "admin_email"}}" required></div>
+    <div class="field"><label for="wo-zone">Fus orar</label>{{$z := index $o "timezone_string"}}<select id="wo-zone" name="timezone_string">{{$has := false}}{{range $i.Zones}}{{if eq . $z}}{{$has = true}}{{end}}{{end}}{{if not $has}}<option value="{{$z}}" selected>{{$z}}</option>{{end}}{{range $i.Zones}}<option{{if eq . $z}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <div class="field"><label for="wo-date">Formatul datei</label><input id="wo-date" name="date_format" value="{{index $o "date_format"}}" class="mono" required><span class="hint">d.m.Y înseamnă 31.01.2027</span></div>
+    <div class="field"><label for="wo-time">Formatul orei</label><input id="wo-time" name="time_format" value="{{index $o "time_format"}}" class="mono" required><span class="hint">H:i înseamnă 14:30</span></div>
+    <div class="field"><label for="wo-week">Săptămâna începe</label><select id="wo-week" name="start_of_week">{{$w := index $o "start_of_week"}}<option value="1"{{if eq $w "1"}} selected{{end}}>luni</option><option value="2"{{if eq $w "2"}} selected{{end}}>marți</option><option value="3"{{if eq $w "3"}} selected{{end}}>miercuri</option><option value="4"{{if eq $w "4"}} selected{{end}}>joi</option><option value="5"{{if eq $w "5"}} selected{{end}}>vineri</option><option value="6"{{if eq $w "6"}} selected{{end}}>sâmbătă</option><option value="0"{{if eq $w "0"}} selected{{end}}>duminică</option></select></div>
+    <div class="field"><label for="wo-per">Articole pe pagină</label><input id="wo-per" name="posts_per_page" type="number" min="1" max="100" value="{{index $o "posts_per_page"}}" required></div>
+    <div class="field"><label for="wo-front">Prima pagină</label>{{$p := index $o "page_on_front"}}{{if ne (index $o "show_on_front") "page"}}{{$p = "0"}}{{end}}<select id="wo-front" name="page_on_front"><option value="0">Ultimele articole</option>{{range $i.Pages}}<option value="{{.ID}}"{{if eq (print .ID) $p}} selected{{end}}>{{.Title}}</option>{{end}}</select></div>
+    <div class="field"><label for="wo-posts">Pagina cu articole</label>{{$q := index $o "page_for_posts"}}<select id="wo-posts" name="page_for_posts"><option value="0">Niciuna</option>{{range $i.Pages}}<option value="{{.ID}}"{{if eq (print .ID) $q}} selected{{end}}>{{.Title}}</option>{{end}}</select><span class="hint">Doar când prima pagină e o pagină fixă.</span></div>
+    <div class="field"><label for="wo-link">Legături permanente</label>{{$l := index $o "permalink_structure"}}<select id="wo-link" name="permalink_structure">{{range $v.Permalinks}}<option value="{{.Code}}"{{if eq .Code $l}} selected{{end}}>{{.Name}}</option>{{end}}</select><span class="hint">Schimbarea strică linkurile deja distribuite.</span></div>
+    <div class="field"><label for="wo-role">Rolul celor care se înregistrează</label>{{$r := index $o "default_role"}}<select id="wo-role" name="default_role">{{range $i.Roles}}{{if or (ne .Key "administrator") (eq $r "administrator")}}<option value="{{.Key}}"{{if eq .Key $r}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select></div>
+  </div>
+  <div class="stack wp-row">{{template "wpf" $f}}
+    <label class="check"><input type="checkbox" name="users_can_register" value="1"{{if eq (index $o "users_can_register") "1"}} checked{{end}}> Oricine își poate face cont</label>
+    <label class="check"><input type="checkbox" name="default_comment_status" value="1"{{if eq (index $o "default_comment_status") "open"}} checked{{end}}> Articolele noi acceptă comentarii</label>
+    <label class="check"><input type="checkbox" name="blog_public" value="1"{{if ne (index $o "blog_public") "0"}} checked{{end}}> Motoarele de căutare pot indexa site-ul</label>
+    <div class="row"><button{{if $busy}} disabled{{end}}><svg><use href="/static/icons.svg#check"/></svg>Salvează setările</button></div>
+  </div>
+</form>
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>Limba site-ului</h2><p>Descarcă traducerile pentru WordPress, pluginuri și teme.</p></div></div>
+  <form method="post" action="{{$base}}/language" class="row">{{template "wpf" $f}}
+    <select name="lang" aria-label="Limba">{{range $v.Langs}}<option value="{{.Code}}"{{if eq .Code $i.Locale}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+    <button class="ghost"{{if $busy}} disabled{{end}}>Schimbă limba</button></form>
+</section>
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#code"/></svg>wp-config.php</h2></div></div>
+  <form method="post" action="{{$base}}/core-auto" class="row wp-row">{{template "wpf" $f}}
+    <label>WordPress se actualizează singur<select name="new"><option value="minor"{{if eq $i.CoreAuto "minor"}} selected{{end}}>doar versiunile de siguranță</option><option value="true"{{if eq $i.CoreAuto "true"}} selected{{end}}>toate versiunile</option><option value="false"{{if eq $i.CoreAuto "false"}} selected{{end}}>niciodată</option></select></label>
+    <button class="ghost"{{if $busy}} disabled{{end}}>Salvează</button></form>
+  <div class="table-wrap"><table class="wp-t"><tbody>
+    {{template "wpswitch" dict "Site" $s "F" $f "Busy" $busy "Op" "debug" "On" (index $i.Const "WP_DEBUG") "Badge" "warn" "Name" "Depanare (WP_DEBUG)" "Help" (printf "erorile se scriu în logs/wordpress-%s.log, vizitatorii nu le văd" $h.Host)}}
+    {{template "wpswitch" dict "Site" $s "F" $f "Busy" $busy "Op" "editor" "On" (not (or (index $i.Const "DISALLOW_FILE_EDIT") (index $i.Const "DISALLOW_FILE_MODS"))) "Badge" "warn" "Name" "Editorul de cod din wp-admin" "Help" "oprit, cine află o parolă de administrator nu poate scrie cod de acolo"}}
+    {{template "wpswitch" dict "Site" $s "F" $f "Busy" $busy "Op" "real-cron" "On" $v.RealCron "Name" "Sarcini pornite de server" "Help" "la 5 minute, în loc să aștepte o vizită; publicările programate ies la timp"}}
+  </tbody></table></div>
+</section>
+
+{{else}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#eraser"/></svg>Curățenie în baza de date</h2><p>{{$i.Cleanable}} elemente de șters; baza are {{size $i.Size}}.</p></div></div>
+  <form method="post" action="{{$base}}/clean" class="stack" data-confirm="Ștergi definitiv ce ai bifat?">{{template "wpf" $f}}
+    <label class="check"><input type="checkbox" name="what" value="revisions"> Revizii vechi ale articolelor ({{index $i.Counts "revisions"}})</label>
+    <label class="check"><input type="checkbox" name="what" value="trash"> Articole din coș și ciorne automate ({{index $i.Counts "trash"}})</label>
+    <label class="check"><input type="checkbox" name="what" value="spam"> Comentarii spam și din coș ({{index $i.Counts "spam"}})</label>
+    <label class="check"><input type="checkbox" name="what" value="transients" checked> Date temporare expirate ({{index $i.Counts "transients"}})</label>
+    <label class="check"><input type="checkbox" name="what" value="optimize"> Optimizează tabelele{{with $i.Free}} (până la {{size .}} eliberați){{end}}</label>
+    <div class="row"><button class="ghost"{{if $busy}} disabled{{end}}>Curăță</button></div>
+  </form>
+</section>
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#search"/></svg>Caută și înlocuiește în baza de date</h2><p>Pentru adrese vechi rămase după o mutare. Întâi se face doar o probă, care arată câte schimbări ar fi.</p></div></div>
+  <form method="post" action="{{$base}}/replace" class="stack">{{template "wpf" $f}}
+    <div class="form-grid"><div class="field"><label for="wr-old">Caută</label><input id="wr-old" name="old" required minlength="3" maxlength="200" placeholder="http://site-vechi.md" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+    <div class="field"><label for="wr-new">Înlocuiește cu</label><input id="wr-new" name="new" required minlength="3" maxlength="200" placeholder="https://{{$h.Host}}" autocomplete="off" autocapitalize="none" spellcheck="false"></div></div>
+    <div class="row"><button class="ghost"{{if $busy}} disabled{{end}}>Fă o probă</button> <button class="danger" name="on" value="1" data-confirm="Înlocuiești textul în toată baza de date? Nu se poate anula: fă întâi un backup."{{if $busy}} disabled{{end}}>Înlocuiește</button></div>
+  </form>
+</section>
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#zap"/></svg>Întreținere</h2></div></div>
+  <div class="table-wrap"><table class="wp-t"><tbody>
+    <tr><td>Golește cache-urile<div class="cell-sub">cache-ul de obiecte, datele expirate, regulile de adrese și cache-ul de pagini al panoului</div></td><td class="actions"><form method="post" action="{{$base}}/cache" class="inline">{{template "wpf" $f}}<button class="ghost sm"{{if $busy}} disabled{{end}}>Golește</button></form></td></tr>
+    <tr><td>Sarcini programate<div class="cell-sub">{{with index $i.Counts "cron_late"}}{{.}} întârziate{{else}}niciuna întârziată{{end}}</div></td><td class="actions"><form method="post" action="{{$base}}/cron" class="inline">{{template "wpf" $f}}<button class="ghost sm"{{if $busy}} disabled{{end}}>Rulează acum</button></form></td></tr>
+    <tr><td>Deconectează pe toată lumea<div class="cell-sub">chei noi în wp-config.php; util dacă o parolă a fost furată</div></td><td class="actions"><form method="post" action="{{$base}}/salts" class="inline" data-confirm="Toți utilizatorii WordPress vor trebui să se conecteze din nou. Continui?">{{template "wpf" $f}}<button class="ghost sm"{{if $busy}} disabled{{end}}>Deconectează</button></form></td></tr>
+  </tbody></table></div>
+</section>
+{{end}}
+{{end}}
+{{end}}
+{{end}}
+{{end}}
