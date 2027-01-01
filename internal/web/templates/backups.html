@@ -24,11 +24,7 @@
       <td class="actions">
         <form method="post" action="/backups/targets/{{.ID}}/run" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#play"/></svg>Rulează acum</button></form>
         <form method="post" action="/backups/targets/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm">{{if .Enabled}}Oprește{{else}}Pornește{{end}}</button></form>
-        <details class="more"><summary class="btn ghost sm icon" aria-label="Programare" title="Programare și păstrare"><svg><use href="/static/icons.svg#clock"/></svg></summary>
-          <div class="pop"><form method="post" action="/backups/targets/{{.ID}}/schedule" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <label class="field">Programare<select name="schedule">{{$cur := .Schedule}}{{range $.Data.Schedules}}<option value="{{.Key}}"{{if eq .Key $cur}} selected{{end}}>{{.Name}} (implicit {{.Keep}})</option>{{end}}</select></label>
-            <label class="field">Copii păstrate<input name="keep" value="{{.KeepLast}}" inputmode="numeric" size="4"></label>
-            <button class="sm">Salvează</button></form></div></details>
+        <button type="button" class="ghost sm icon" data-open="target-{{.ID}}" aria-label="Modifică {{.Name}}" title="Modifică programarea și păstrarea"><svg><use href="/static/icons.svg#pencil"/></svg></button>
         {{if .Password}}<details class="more"><summary class="btn ghost sm icon" aria-label="Parola depozitului" title="Parola depozitului restic"><svg><use href="/static/icons.svg#key"/></svg></summary>
           <div class="pop"><p class="section-title">Parola depozitului restic</p><p class="secret">{{.Password}}</p><p class="mute small">Păstreaz-o în siguranță: fără ea backup-ul nu poate fi restaurat de pe alt server.</p></div></details>{{end}}
         <form method="post" action="/backups/targets/{{.ID}}/delete" class="inline" data-confirm="Scoți destinația {{.Name}}? Datele din depozit rămân acolo."><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger-ghost sm icon" aria-label="Scoate" title="Scoate"><svg><use href="/static/icons.svg#trash"/></svg></button></form>
@@ -51,6 +47,19 @@
   </table></div>
 </section>
 
+{{range .Data.Targets}}
+<dialog id="target-{{.ID}}" aria-labelledby="target-{{.ID}}-title">
+  <form method="post" action="/backups/targets/{{.ID}}/schedule">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="dialog-head"><h2 id="target-{{.ID}}-title">Modifică {{.Name}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <label class="field">Programare<select name="schedule">{{$cur := .Schedule}}{{range $.Data.Schedules}}<option value="{{.Key}}"{{if eq .Key $cur}} selected{{end}}>{{.Name}} (implicit {{.Keep}})</option>{{end}}</select></label>
+      <label class="field">Copii păstrate <span class="hint">gol = implicit</span><input name="keep" value="{{if .KeepLast}}{{.KeepLast}}{{end}}" inputmode="numeric"></label>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button></div>
+  </form>
+</dialog>
+{{end}}
 <dialog id="new-target" aria-labelledby="new-target-t">
   <form method="post" action="/backups/targets">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
