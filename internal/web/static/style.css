@@ -636,3 +636,7 @@ input.num{width:7.5rem}
 .card-head + .engine{border-top:0;padding-top:0}
 .engine-key{margin-top:8px}
 .engine-key p{margin:6px 0 0}
+
+/* Instalare: the name is asked only for a new subdomain */
+.install:has([name=host] option:not([value=""]):checked) .new-sub{display:none}
+.install .card-foot{margin-top:var(--sp-4)}

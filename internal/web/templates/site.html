@@ -13,7 +13,7 @@
   {{if eq $s.CMS "wordpress"}}{{if eq $s.CMSStatus "ok"}}<div class="alert ok"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>WordPress e instalat. Administrare: <a href="https://{{$s.Domain}}/wp-admin/" target="_blank" rel="noopener noreferrer">{{$s.Domain}}/wp-admin/</a>. Actualizările minore se fac automat; editorul de cod din WordPress e dezactivat pentru siguranță.</div></div>
   {{else if eq $s.CMSStatus "installing"}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>WordPress se instalează (descărcare, bază de date, configurare). Reîncarcă pagina în câteva momente.</div></div>
   {{else}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Instalarea WordPress a eșuat: {{$s.CMSStatus}}</div></div>{{end}}{{end}}
-  {{if gt (len .Data.Hosts) 1}}<div class="card" id="overview-domains">
+  {{$subs := subSites $s .User .Admin}}{{if or $subs (gt (len .Data.Hosts) 1)}}<div class="card" id="overview-domains">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>Domeniul și subdomeniile</h2></div><a class="btn ghost sm" href="#domains"><svg><use href="/static/icons.svg#settings"/></svg>Administrează</a></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Domeniu</th><th>Conține</th><th>Stare</th><th>SSL</th><th></th></tr></thead>
@@ -26,6 +26,13 @@
         <td class="actions">{{if .WordPress}}<a class="btn ghost sm" href="http{{if .SSL}}s{{end}}://{{.Host}}/wp-admin/" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#cms"/></svg>wp-admin</a>{{end}}
           <a class="btn ghost sm" href="/sites/{{$s.ID}}/files?p={{.Dir}}"><svg><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
           <a class="btn ghost sm" href="/sites/{{$s.ID}}/logs?host={{.Host}}"><svg><use href="/static/icons.svg#file-text"/></svg>Loguri</a></td>
+      </tr>{{end}}
+      {{range $subs}}<tr>
+        <td><a href="http{{if https .}}s{{end}}://{{.Domain}}" target="_blank" rel="noopener noreferrer">{{.Domain}}</a><div class="cell-sub">subdomeniu, cu pagina lui</div></td>
+        <td><span class="tag">{{template "kind" .}}</span></td>
+        <td>{{if .Suspended}}<span class="badge warn">oprit</span>{{else}}<span class="badge on">pornit</span>{{end}}</td>
+        <td>{{if https .}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
+        <td class="actions"><a class="btn ghost sm" href="/sites/{{.ID}}{{if eq .CMS "opencloud"}}/opencloud{{end}}">Administrează<svg><use href="/static/icons.svg#chevron-right"/></svg></a></td>
       </tr>{{end}}
       </tbody>
     </table></div>
@@ -224,6 +231,7 @@
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Domenii și subdomenii</h2>
       <p>Fiecare domeniu are folderul lui în <code>public_html/</code>, cu DNS propriu. Subdomeniile folosesc certificatul SSL al domeniului lor.</p></div>
       <div class="row"><button type="button" class="sm" data-open="new-sub"><svg><use href="/static/icons.svg#plus"/></svg>Subdomeniu nou</button>
+      <a class="btn ghost sm" href="/sites/{{$s.ID}}/install"><svg><use href="/static/icons.svg#download"/></svg>Instalează o aplicație</a>
       {{if .Admin}}<button type="button" class="ghost sm" data-open="new-host"><svg><use href="/static/icons.svg#globe"/></svg>Alt domeniu</button>{{end}}</div></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Domeniu</th><th>Folder</th><th>SSL</th><th></th></tr></thead>

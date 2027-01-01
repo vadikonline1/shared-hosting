@@ -181,8 +181,8 @@ var funcs = template.FuncMap{
 
 func (s *Server) Handler() (http.Handler, error) {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "laravel", "opencloud", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks", "access", "view", "cfzones", "cfimport"} {
-		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https, "domains": s.domains}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/channels.html", "templates/"+p+".html")
+	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "install", "laravel", "opencloud", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks", "access", "view", "cfzones", "cfimport"} {
+		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https, "domains": s.domains, "subSites": s.subSites}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/channels.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
 		}
@@ -271,6 +271,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /sites/{id}/backups/wordpress", s.wpImportState)
 	authed.HandleFunc("POST /sites/{id}/backups/wordpress", s.wpImport)
 	authed.HandleFunc("POST /sites/{id}/backups/{op}", s.siteBackupOp)
+	authed.HandleFunc("GET /sites/{id}/install", s.installPage)
+	authed.HandleFunc("POST /sites/{id}/install", s.install)
 	authed.HandleFunc("GET /sites/{id}/laravel", s.laravelPage)
 	authed.HandleFunc("GET /sites/{id}/laravel/state", s.laravelState)
 	authed.HandleFunc("POST /sites/{id}/laravel/{op}", s.laravelOp)

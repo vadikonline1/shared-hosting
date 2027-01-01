@@ -1,0 +1,39 @@
+{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Instalare</span>{{end}}
+{{define "content"}}
+{{$s := .Data.Site}}{{$host := or .Data.Host ""}}
+{{template "siteHead" .}}
+{{template "siteTabs" .}}
+<form method="post" action="/sites/{{$s.ID}}/install" class="install">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <section class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg>Unde instalezi</h2><p>Un subdomeniu nou sau un domeniu pe care nu e încă nimic.</p></div></div>
+    <div class="stack">
+      <label class="field">Domeniu sau subdomeniu<select name="host">
+        <option value="">Subdomeniu nou…</option>
+        {{range .Data.Targets}}<option value="{{.Host}}"{{if .Busy}} disabled{{else if eq .Host $host}} selected{{end}}>{{.Host}}{{if not .ID}} (domeniul principal){{end}}{{if .Busy}}: ocupat{{end}}</option>{{end}}
+      </select></label>
+      <div class="form-grid new-sub">
+        <label class="field">Numele subdomeniului<input name="name" placeholder="cloud" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label class="field">Al domeniului<select name="parent">{{range .Data.Parents}}<option>{{.}}</option>{{end}}</select></label>
+      </div>
+      {{range .Data.Targets}}{{if .Busy}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{.Busy}}.</span></p>{{end}}{{end}}
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#layers"/></svg>Ce instalezi</h2><p>DNS-ul și certificatul SSL se fac la fel ca pentru {{$s.Domain}}.</p></div></div>
+    <div class="stack">
+      {{template "kindFields" .}}
+    </div>
+    <div class="card-foot"><button><svg><use href="/static/icons.svg#download"/></svg>Instalează</button></div>
+  </section>
+</form>
+{{with subSites $s .User .Admin}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#check-circle"/></svg>Instalate pe subdomenii</h2></div></div>
+  <div class="table-wrap"><table><tbody>{{range .}}
+    <tr><td><b>{{.Domain}}</b></td><td><span class="tag">{{template "kind" .}}</span></td>
+      <td class="actions"><a class="btn ghost sm" href="/sites/{{.ID}}{{if eq .CMS "opencloud"}}/opencloud{{end}}">Administrează<svg><use href="/static/icons.svg#chevron-right"/></svg></a></td></tr>{{end}}
+  </tbody></table></div>
+</section>
+{{end}}
+{{end}}
