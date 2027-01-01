@@ -47,12 +47,16 @@ func TestNotificationChannels(t *testing.T) {
 	on := func() int { l, _ := e.srv.Channels.Targets(*u); return len(l) }
 	hook := "https://hooks.slack.com/services/T0123ABC/B0123ABC/abcdefghijklmnopqrstuvwx"
 
-	if _, body := e.get("/account"); !strings.Contains(body, "niciun canal propriu") || !strings.Contains(body, "root@host.ro") {
+	if _, body := e.get("/account"); !strings.Contains(body, "1 canal activ") || !strings.Contains(body, "root@host.ro (adresa dată la instalare)") {
 		t.Fatal("channels card missing")
 	}
-	// The server's address can't be turned off while it is the only one.
-	if _, body := e.post("/account/notify/server/off", url.Values{}); !strings.Contains(body, "conectează mai întâi") || !e.srv.Channels.ServerMailOn() {
-		t.Fatal("server address turned off")
+	// The installation address is the admin's E-mail channel.
+	if _, body := e.post("/account/notify/email/off", url.Values{}); !strings.Contains(body, "nu mai primește") || !strings.Contains(body, "niciun canal") || e.srv.Channels.ServerMailOn() {
+		t.Fatal("server address not turned off")
+	}
+	e.post("/account/notify/email/on", url.Values{})
+	if !e.srv.Channels.ServerMailOn() {
+		t.Fatal("server address not turned on again")
 	}
 	// A failing test connects nothing and keeps what was typed.
 	refuse = true
@@ -148,6 +152,19 @@ func TestNotificationChannels(t *testing.T) {
 	}
 	if code, _ := e.post("/account/notify/pigeon/test", url.Values{}); code != 404 {
 		t.Fatal("unknown channel")
+	}
+
+	// The installation address connected by the admin: one switch for both,
+	// and disconnecting it must not bring the messages back.
+	st.SetSetting(notify.SettingServerMail, "")
+	for _, op := range []string{"off", "remove"} {
+		st.SetChannelPending(u.ID, "email", notify.Config{To: "root@host.ro"}.String(), "h", time.Now().Add(time.Minute))
+		st.ConfirmChannel(u.ID, "email", "h", time.Now())
+		st.SetSetting(notify.SettingServerMail, "")
+		e.post("/account/notify/email/"+op, url.Values{})
+		if e.srv.Channels.ServerMailOn() {
+			t.Fatalf("still on after %s", op)
+		}
 	}
 
 	// A client: own channels only, on by default at the account's address.

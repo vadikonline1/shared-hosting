@@ -197,7 +197,7 @@ func TestRouting(t *testing.T) {
 	h := &hook{}
 	ts := httptest.NewServer(h)
 	defer ts.Close()
-	p := &Personal{Store: st, Mailer: &Mailer{Addr: addr, From: "h@x.ro"}, Base: map[string]string{KindSlack: ts.URL, KindDiscord: ts.URL}}
+	p := &Personal{Store: st, ServerMail: "Root@x.ro", Mailer: &Mailer{Addr: addr, From: "h@x.ro"}, Base: map[string]string{KindSlack: ts.URL, KindDiscord: ts.URL}}
 	hub := &Hub{Mailer: &Mailer{Addr: addr, From: "h@x.ro", To: "Root@x.ro"}, Personal: p}
 	expect := func(what string, posts int, to ...string) {
 		t.Helper()
@@ -247,15 +247,24 @@ func TestRouting(t *testing.T) {
 	hub.Notify("a", "b")
 	expect("server address off", 1)
 
-	// The only channel breaks: recorded, and the server address steps in.
+	// The only channel breaks: recorded, but off stays off.
 	h.ans = func(_ int, w http.ResponseWriter) { w.WriteHeader(404); w.Write([]byte("no_service")) }
 	hub.Notify("a", "b")
-	expect("broken channel", 1, "Root@x.ro")
+	expect("broken channel", 1)
 	c, _ := st.UserChannels(ana.ID)
 	if !strings.Contains(c[KindSlack].LastError, "nu mai există") {
 		t.Fatalf("%+v", c)
 	}
 	h.ans = nil
+
+	// E-mail to the installation address turned off in an admin's account.
+	st.SetSetting(SettingServerMail, "")
+	connect(t, st, ana.ID, KindEmail, Config{To: "root@x.ro"})
+	hub.Notify("a", "b")
+	expect("own address is the server's", 1, "Root@x.ro")
+	st.SetChannelEnabled(ana.ID, KindEmail, false)
+	hub.Notify("a", "b")
+	expect("e-mail off in the account", 1)
 
 	// The client chooses Discord only.
 	connect(t, st, cid, KindDiscord, Config{URL: discordURL + discordTok})
@@ -264,8 +273,20 @@ func TestRouting(t *testing.T) {
 	expect("client on Discord", 1)
 	h.ans = func(_ int, w http.ResponseWriter) { w.WriteHeader(500) }
 	p.ToUser(*ion, "a", "b")
-	expect("client fallback", 1, "ion@x.ro")
+	expect("e-mail off, Discord broken", 1)
+	h.ans = nil
+	st.DeleteChannel(cid, KindEmail)
+	st.SetEmail(cid, "")
+	ion, _ = st.User(cid)
+	p.ToUser(*ion, "a", "b")
+	expect("client without an address", 1)
+	st.SetEmail(cid, "ion@x.ro")
+	ion, _ = st.User(cid)
+	h.ans = func(_ int, w http.ResponseWriter) { w.WriteHeader(500) }
+	p.ToUser(*ion, "a", "b")
+	expect("client, e-mail on", 1, "ion@x.ro")
 	st.SetChannelEnabled(cid, KindDiscord, false)
+	st.SetChannelEnabled(cid, KindEmail, false)
 	p.ToUser(*ion, "a", "b")
 	expect("client turned all off", 0)
 }

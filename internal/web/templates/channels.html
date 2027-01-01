@@ -9,7 +9,7 @@
   <details class="channel" id="notify-{{.Kind}}" {{if .Open}}open{{end}}>
     <summary>
       <svg class="i"><use href="/static/icons.svg#{{.Icon}}"/></svg>
-      <span class="channel-name"><strong>{{.Name}}</strong><span class="cell-sub">{{if .Connected}}{{.Label}}{{if .Account}} (adresa contului){{end}}{{else}}neconectat{{end}}</span></span>
+      <span class="channel-name"><strong>{{.Name}}</strong><span class="cell-sub">{{if .Connected}}{{.Label}}{{if .Account}} (adresa contului){{else if .Server}} (adresa dată la instalare){{end}}{{else}}neconectat{{end}}</span></span>
       {{if .Pending}}<span class="badge info">așteaptă codul</span>{{end}}
       {{if and .On .LastError}}<span class="badge err">nu merge</span>{{else if .On}}<span class="badge on">activ</span>{{else if .Connected}}<span class="badge">oprit</span>{{end}}
       <svg class="i chevron"><use href="/static/icons.svg#chevron-down"/></svg>
@@ -51,7 +51,7 @@
       <form method="post" action="/account/notify/{{.Kind}}/{{if .On}}off{{else}}on{{end}}" class="row channel-state">
         <input type="hidden" name="csrf" value="{{$csrf}}">
         <button class="ghost">{{if .On}}Oprește notificările{{else}}Pornește notificările{{end}}</button>
-        {{if not .Account}}<button class="danger" formaction="/account/notify/{{.Kind}}/remove">Deconectează</button>{{end}}
+        {{if not (or .Account .Server)}}<button class="danger" formaction="/account/notify/{{.Kind}}/remove">Deconectează</button>{{end}}
         {{if not .LastOK.IsZero}}<span class="small mute">Ultimul mesaj livrat: {{time .LastOK}}</span>{{end}}
       </form>
       {{end}}
@@ -61,10 +61,10 @@
   {{if $v.ServerMail}}
   <form method="post" action="/account/notify/server/{{if $v.ServerMailOn}}off{{else}}on{{end}}" class="row channel-server">
     <input type="hidden" name="csrf" value="{{$csrf}}">
-    <span class="small">Adresa dată la instalare, <strong>{{$v.ServerMail}}</strong>, {{if $v.ServerMailOn}}primește și ea alertele serverului.{{else}}e oprită. Primește doar mesajele care nu ajung la niciun administrator.{{end}}</span>
-    {{if $v.ServerMailOn}}{{if $v.ServerCanOff}}<button class="ghost">Oprește</button>{{end}}{{else}}<button class="ghost">Pornește</button>{{end}}
+    <span class="small">Adresa dată la instalare, <strong>{{$v.ServerMail}}</strong>, {{if $v.ServerMailOn}}primește și ea alertele serverului.{{else}}e oprită.{{end}}</span>
+    <button class="ghost">{{if $v.ServerMailOn}}Oprește{{else}}Pornește{{end}}</button>
   </form>
   {{end}}
-  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Un canal se conectează doar cu codul din mesajul de test. Dacă un canal nu mai merge, apare aici, iar dacă nu merge niciunul, mesajul se trimite pe e-mail.</span></p>
+  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Un canal se conectează doar cu codul din mesajul de test. Dacă un canal nu mai merge, apare aici. Pe un canal oprit nu se trimite nimic, nici dacă celelalte nu merg.</span></p>
 </section>
 {{end}}
