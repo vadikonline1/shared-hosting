@@ -595,6 +595,7 @@ func (m *Manager) Create(ctx context.Context, o CreateOpts) (*store.Site, error)
 	if err := m.Apply(); err != nil {
 		problems = append(problems, "configurarea OLS: "+err.Error())
 	}
+	m.sslSoon(site.Domain)
 	if o.CMS != "" {
 		site.CMS, site.CMSStatus = o.CMS, "installing"
 		_ = m.Store.SetSiteCMS(site.ID, site.CMS, site.CMSStatus)
@@ -1060,6 +1061,9 @@ func (m *Manager) SetWildcard(ctx context.Context, id int64, on bool) error {
 			err = fmt.Errorf("*.%s e activ, dar certificatul acoperă doar domeniile create în panel: %w", site.Domain, res.Problem)
 		}
 		return err
+	}
+	if on {
+		m.sslSoon(site.Domain)
 	}
 	return m.Apply()
 }

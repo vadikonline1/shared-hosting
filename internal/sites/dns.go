@@ -62,7 +62,25 @@ func (m *Manager) dnsNames(site *store.Site) []string {
 // SyncDNS connects a site to Cloudflare: its host names are pointed at this
 // server there, then the other records are synced both ways. For a site
 // already connected it only syncs, and applies a changed proxy choice.
+//
+// A domain connected for the first time also answers on any subdomain, and
+// its wildcard certificate is asked for.
 func (m *Manager) SyncDNS(ctx context.Context, id int64, proxied bool) error {
+	before, err := m.Store.Site(id)
+	if err != nil {
+		return err
+	}
+	err = m.syncDNS(ctx, id, proxied)
+	if site, serr := m.Store.Site(id); serr == nil && before.CFZone == "" && site.CFZone != "" {
+		if site.Wildcard != before.Wildcard {
+			err = errors.Join(err, m.Apply())
+		}
+		m.sslSoon(site.Domain)
+	}
+	return err
+}
+
+func (m *Manager) syncDNS(ctx context.Context, id int64, proxied bool) error {
 	site, err := m.Store.Site(id)
 	if err != nil {
 		return err
@@ -78,7 +96,7 @@ func (m *Manager) SyncDNS(ctx context.Context, id int64, proxied bool) error {
 	m.cfMu.Lock()
 	defer m.cfMu.Unlock()
 	if site.CFZone == "" {
-		zone, _, err := c.ZoneFor(ctx, site.Domain)
+		zone, zoneName, err := c.ZoneFor(ctx, site.Domain)
 		if err != nil {
 			return err
 		}
@@ -93,6 +111,14 @@ func (m *Manager) SyncDNS(ctx context.Context, id int64, proxied bool) error {
 			return err
 		}
 		site.CFZone, site.CFProxied = zone, proxied
+		if zoneName == site.Domain && !site.Wildcard {
+			// The sync below makes the * record, unless there is one already:
+			// that one stays as it is.
+			if err := m.Store.SetSiteWildcard(id, true); err != nil {
+				return err
+			}
+			site.Wildcard = true
+		}
 		for i := range hosts {
 			// Other domains only when their DNS is managed here already.
 			if h := &hosts[i]; h.CFZone != "" || under(h.Host, site.Domain) {

@@ -102,6 +102,7 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 
 - Tokenul se salvează în Setări (verificat la salvare) și stă în baza panelului (0700).
 - La crearea unui site (sau cu „Sincronizează DNS”) panelul găsește zona, creează/actualizează A/AAAA pentru `domeniu`, `www` și, dacă e activ aliasul, `panel`/`admin`, cu sau fără proxy (nor portocaliu). Înregistrările create poartă comentariul `hpanel`; la ștergerea site-ului se șterg doar acelea.
+- La prima legare a unui domeniu de Cloudflare (creare, „Leagă de Cloudflare”, import) se pornește și „Site-ul răspunde pe orice subdomeniu”: înregistrarea `*` și rutarea ei spre site. O înregistrare `*` existentă nu e atinsă. Nu se aplică site-urilor făcute pe un subdomeniu (`app.domeniu`), nici celor legate dinainte. Se oprește din pagina site-ului.
 - Site-urile din Cloudflare primesc certificatul prin **DNS-01** (`acme.sh --dns dns_cf`), deci funcționează și cu proxy-ul Cloudflare pornit.
 
 ### Sincronizare DNS în ambele sensuri
@@ -537,7 +538,7 @@ Internet ──:80/:443──► OpenLiteSpeed (master root, workeri hpsites)
 - Certificatele emise înainte pentru domeniile din Cloudflare devin wildcard la prima verificare orară (dacă emiterea automată e pornită).
 - Autoritatea se alege în Setări → SSL. Dacă prima refuză (limite, întreruperi), se încearcă a doua. ZeroSSL deschide contul singur, cu adresa de e-mail de acolo.
 - La HTTP-01, un nume fără DNS spre server ar bloca tot certificatul, așa că `www`, `panel` etc. care nu duc aici sunt lăsate deoparte și adăugate automat când DNS-ul lor e corect.
-- La fiecare oră panelul (`Manager.CheckSSL`) emite certificatele lipsă pentru domeniile al căror DNS duce direct la IP-ul public al serverului. Cele din spatele unui proxy nu se emit automat: dacă proxy-ul vorbește HTTP cu serverul, redirecționarea spre HTTPS ar face buclă. Eșecurile se reiau după 1, 2, 4… până la 24 de ore (autoritățile limitează validările eșuate).
+- La fiecare oră panelul (`Manager.CheckSSL`) emite certificatele lipsă pentru domeniile al căror DNS duce direct la IP-ul public al serverului. Domeniile legate de Cloudflare se emit mereu, prin DNS-01, și cu norul portocaliu: panelul trece modul SSL pe „Full” dacă tokenul are voie, iar OLS nu redirecționează cererile venite cu `X-Forwarded-Proto: https`, deci nici modul „Flexible” nu face buclă. Cele din spatele altui proxy nu se emit automat. Crearea unui site și legarea de Cloudflare pornesc verificarea după 20 de secunde. Eșecurile se reiau după 1, 2, 4… până la 24 de ore (autoritățile limitează validările eșuate).
 - Tot atunci reînnoiește certificatele cărora le-a rămas mai puțin de o treime din durată (cron-ul acme.sh nu a reușit) și anunță administratorul dacă nu merge. Pragul e o fracțiune, nu un număr de zile: Let's Encrypt trece de la 90 la 64 de zile (februarie 2027), apoi la 45 (2028).
 - Reînnoirea: cron-ul lui `hpanel` (pus de acme.sh). După reînnoire acme.sh rulează `hpanel reload`, care declanșează unitatea de reload.
 
