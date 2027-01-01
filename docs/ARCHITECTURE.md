@@ -139,7 +139,7 @@ Izolarea completă, cu câte un utilizator Linux per site (ca în cPanel), cere 
 
 - **Cron**: panelul scrie `/srv/hpanel/cron/jobs.json`; `hpanel-cron.service` (`hpanel cron-daemon`) rulează ca `hpsites`, în directorul site-ului, cu `umask 002`, timeout 1h și ieșirea în `<site>/logs/cron.log`. `php` din PATH e versiunea implicită a serverului. Nu se folosește crontab-ul de sistem.
 - **SFTP**: server SFTP integrat în panel (`golang.org/x/crypto/ssh` + `pkg/sftp`), implicit pe portul 2222. Conturile sunt virtuale (în baza panelului, parolă bcrypt și/sau chei publice), fiecare închis prin `os.Root` în directorul unui site. Fără shell, exec, port forwarding sau symlink-uri. Fișierele rămân `hpanel:hpsites`, deci PHP le poate citi. SSH-ul de sistem (22) rămâne doar pentru administratorul serverului.
-- **Backup**: restic, cu destinații local (`/var/backups/hpanel/...`), S3 sau Google Drive (prin rclone, configurat din variabile de mediu, fără fișier). Parola repo-ului e generată de panel. Fiecare backup conține fișierele site-ului și câte un dump `mariadb-dump` per bază. Programare zilnică (ora din panel, sau oprit), retenție `--keep-daily/--keep-weekly`. La adăugarea unei destinații panelul o încearcă pe loc, cel mult 40 de secunde, și spune motivul dacă nu merge (cheie greșită, server care nu răspunde). Restaurarea nu suprascrie nimic: merge în `<site>/restore-<data>/`, iar un dump se poate importa apoi din panel.
+- **Backup**: restic, cu destinații local (`/var/backups/hpanel/...`), S3 sau Google Drive (prin rclone, configurat din variabile de mediu, fără fișier). Parola repo-ului e generată de panel. Fiecare backup conține fișierele site-ului și câte un dump `mariadb-dump` per bază. Programare zilnică (ora din panel, sau oprit), retenție `--keep-daily/--keep-weekly`. La adăugarea unei destinații panelul o încearcă pe loc, cel mult 40 de secunde, și spune motivul dacă nu merge (cheie greșită, server care nu răspunde). Restaurarea nu suprascrie nimic: merge în `<site>/restore-<data>/`, iar un dump se poate importa apoi din panel. Un restic oprit la mijloc lasă depozitul blocat: înainte de ștergerea copiilor vechi, panelul scoate blocajele rămase (`restic unlock`, doar cele fără proces), iar cât rulează altul așteaptă.
 
 ## Prima configurare
 
@@ -624,6 +624,10 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Tipul „CMS” din dialogul „Site nou” creează un site PHP cu WordPress gata instalat. Panelul (utilizatorul hpanel, fără root) descarcă `https://wordpress.org/latest.tar.gz` (verificat cu `.sha1`, păstrat 12 ore în `cms-cache/`; altă sursă prin `cms.wordpress_url` sau `HPANEL_WORDPRESS_URL`), îl despachetează prin `tmp/` în `public_html/<domeniu>/`, creează baza `<slug>_wp` și scrie `wp-config.php` (chei generate, `DISALLOW_FILE_EDIT`, `FS_METHOD direct`, actualizări minore automate, adresa urmează schema cererii).
 - Instalarea se termină prin `wp-admin/install.php`, apelat prin serverul web local (127.0.0.1:443, apoi :80) cu Host-ul site-ului, după ce OLS își reîncarcă configurația. Parola administratorului WordPress e introdusă de utilizator și nu se salvează în panel.
 - Rulează în fundal; starea (`se instalează`, `instalat`, eroarea) apare pe pagina site-ului și se trimite notificare.
+
+## Operații lungi
+
+O modificare (orice POST, în afară de phpMyAdmin și pgAdmin) se duce până la capăt și dacă pagina se închide între timp. Backupul, restaurarea, importul SQL, deploy-ul Git și pornirea sau crearea aplicațiilor (`Server.long`, `internal/web/long.go`) răspund în cel mult 60 de secunde: dacă nu s-au terminat, continuă în fundal, iar rezultatul vine ca notificare la administrator și la proprietar. Limita e sub cea a Cloudflare (100 de secunde) și a serverului web (5 minute).
 
 ## Programarea backup-urilor
 

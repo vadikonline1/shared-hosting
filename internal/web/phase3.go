@@ -212,18 +212,25 @@ func (s *Server) siteBackupOp(w http.ResponseWriter, r *http.Request) {
 	tid, _ := strconv.ParseInt(r.FormValue("target"), 10, 64)
 	switch r.PathValue("op") {
 	case "now":
-		t, err := s.Store.BackupTarget(tid)
-		if err == nil {
-			err = s.Sites.BackupSite(r.Context(), t, site)
-		}
-		back(w, r, to, err, "Backup creat")
+		s.long(w, r, to, "Backup "+site.Domain, site.ID, func(ctx context.Context) longDone {
+			t, err := s.Store.BackupTarget(tid)
+			if err == nil {
+				err = s.Sites.BackupSite(ctx, t, site)
+			}
+			return longDone{to, "Backup creat", err}
+		})
 	case "restore":
-		dir, err := s.Sites.RestoreSnapshot(r.Context(), tid, site, r.FormValue("snapshot"))
-		back(w, r, to, err, "Restaurat în "+dir+"/ (fișierele curente nu au fost atinse). Bazele de date sunt în "+dir+"/…/databases/.")
+		snap := r.FormValue("snapshot")
+		s.long(w, r, to, "Restaurare "+site.Domain, site.ID, func(ctx context.Context) longDone {
+			dir, err := s.Sites.RestoreSnapshot(ctx, tid, site, snap)
+			return longDone{to, "Restaurat în " + dir + "/ (fișierele curente nu au fost atinse). Bazele de date sunt în " + dir + "/…/databases/.", err}
+		})
 	case "import":
 		dbID, _ := strconv.ParseInt(r.FormValue("db"), 10, 64)
-		err := s.Sites.ImportSQL(r.Context(), site, dbID, r.FormValue("path"))
-		back(w, r, to, err, "Fișierul SQL a fost importat")
+		file := r.FormValue("path")
+		s.long(w, r, to, "Import SQL "+site.Domain, site.ID, func(ctx context.Context) longDone {
+			return longDone{to, "Fișierul SQL a fost importat", s.Sites.ImportSQL(ctx, site, dbID, file)}
+		})
 	default:
 		http.NotFound(w, r)
 	}

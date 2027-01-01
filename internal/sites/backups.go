@@ -40,6 +40,7 @@ type Backups struct {
 	Notify   func(subject, body string)
 
 	running sync.Mutex // one backup run at a time
+	perSite sync.Map   // domain -> *sync.Mutex: its dumps use one directory
 }
 
 // Excluded from site backups: rebuildable or transient data.
@@ -101,6 +102,9 @@ func (m *Manager) AddBackupTarget(ctx context.Context, name, kind string, c back
 // BackupSite dumps the site's databases and snapshots its files.
 func (m *Manager) BackupSite(ctx context.Context, tgt *store.BackupTarget, site *store.Site) error {
 	b := m.Backups
+	mu, _ := b.perSite.LoadOrStore(site.Domain, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
 	runID, err := m.Store.StartBackupRun(tgt.ID, site.Domain)
 	if err != nil {
 		return err

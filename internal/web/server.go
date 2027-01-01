@@ -392,7 +392,16 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		if s.Shield != nil && u.IsAdmin() && acc.Level == accessFull {
 			s.Shield.SeenAdmin(u.Name, clientIP(r))
 		}
-		ctx := context.WithValue(r.Context(), csrfKey, csrf)
+		ctx := r.Context()
+		// A change goes on to its end also when the page is closed meanwhile:
+		// stopped halfway it would leave a site half made or a locked backup.
+		// The database tools stop with their page.
+		if r.Method == http.MethodPost && !strings.HasPrefix(r.URL.Path, dbAdminPrefix) {
+			c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Hour)
+			defer cancel()
+			ctx = c
+		}
+		ctx = context.WithValue(ctx, csrfKey, csrf)
 		ctx = context.WithValue(ctx, accessKey, acc)
 		ctx = context.WithValue(ctx, userKey, u)
 		ctx = context.WithValue(ctx, tokenKey, token)

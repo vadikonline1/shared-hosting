@@ -57,13 +57,16 @@ func (s *Server) gitDeploy(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
-	defer cancel()
-	sha, err := s.Sites.DeployGit(ctx, site.ID)
-	if len(sha) > 12 {
-		sha = sha[:12]
-	}
-	back(w, r, fmt.Sprintf("/sites/%d#git", site.ID), err, "Deploy făcut: commit "+sha+". Fișierele vechi sunt în backup/git/.")
+	to := fmt.Sprintf("/sites/%d#git", site.ID)
+	s.long(w, r, to, "Deploy "+site.Domain, site.ID, func(ctx context.Context) longDone {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+		defer cancel()
+		sha, err := s.Sites.DeployGit(ctx, site.ID)
+		if len(sha) > 12 {
+			sha = sha[:12]
+		}
+		return longDone{to, "Deploy făcut: commit " + sha + ". Fișierele vechi sunt în backup/git/.", err}
+	})
 }
 
 // gitHook is the public webhook: POST /hooks/git/{id}/{secret}. It only

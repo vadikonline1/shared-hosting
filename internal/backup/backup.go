@@ -200,7 +200,7 @@ func (r *Runner) Init(ctx context.Context, t *Target) error {
 // Backup snapshots paths for one site and returns the snapshot id, with the
 // files that could not be read (the snapshot has everything else).
 func (r *Runner) Backup(ctx context.Context, t *Target, site string, paths, excludes []string) (string, []string, error) {
-	args := []string{"backup", "--json", "--host", "hpanel", "--tag", "site:" + site}
+	args := []string{"backup", "--json", "--retry-lock", "30m", "--host", "hpanel", "--tag", "site:" + site}
 	for _, e := range excludes {
 		args = append(args, "--exclude", e)
 	}
@@ -255,18 +255,25 @@ func (r *Runner) Forget(ctx context.Context, t *Target, site string) error {
 	if t.KeepLast > 0 {
 		return r.ForgetKeep(ctx, t, site, t.KeepLast)
 	}
-	_, err := r.run(ctx, t, "forget", "--tag", "site:"+site, "--group-by", "tags",
+	r.unlock(ctx, t)
+	_, err := r.run(ctx, t, "forget", "--retry-lock", "30m", "--tag", "site:"+site, "--group-by", "tags",
 		"--keep-daily", strconv.Itoa(t.KeepDaily), "--keep-weekly", strconv.Itoa(t.KeepWeekly),
 		"--keep-monthly", strconv.Itoa(t.KeepMonthly), "--prune")
 	return err
 }
+
+// unlock removes the locks left by a restic that was killed (a restart of the
+// server during a backup); those in use stay. Without it nothing old could be
+// deleted for the next half hour.
+func (r *Runner) unlock(ctx context.Context, t *Target) { _, _ = r.run(ctx, t, "unlock") }
 
 // ForgetKeep keeps only the newest keep snapshots of a site and prunes.
 func (r *Runner) ForgetKeep(ctx context.Context, t *Target, site string, keep int) error {
 	if keep < 1 {
 		keep = 1
 	}
-	_, err := r.run(ctx, t, "forget", "--tag", "site:"+site, "--group-by", "tags",
+	r.unlock(ctx, t)
+	_, err := r.run(ctx, t, "forget", "--retry-lock", "30m", "--tag", "site:"+site, "--group-by", "tags",
 		"--keep-last", strconv.Itoa(keep), "--prune")
 	return err
 }
@@ -284,7 +291,7 @@ var snapRe = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 func ValidSnapshot(id string) bool { return snapRe.MatchString(id) }
 
 func (r *Runner) Snapshots(ctx context.Context, t *Target, site string) ([]Snapshot, error) {
-	out, err := r.run(ctx, t, "snapshots", "--json", "--tag", "site:"+site)
+	out, err := r.run(ctx, t, "snapshots", "--json", "--no-lock", "--tag", "site:"+site)
 	if err != nil {
 		return nil, err
 	}
@@ -305,6 +312,6 @@ func (r *Runner) Restore(ctx context.Context, t *Target, snapshot, target string
 	if !snapRe.MatchString(snapshot) {
 		return errors.New("snapshot invalid")
 	}
-	_, err := r.run(ctx, t, "restore", snapshot, "--target", target)
+	_, err := r.run(ctx, t, "restore", snapshot, "--target", target, "--retry-lock", "30m")
 	return err
 }
