@@ -250,6 +250,7 @@
         <a href="/sites/{{$id}}#speed"><svg class="i i-sm"><use href="/static/icons.svg#zap"/></svg>Viteză</a>{{end}}
         {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}/laravel"{{if eq .Path (printf "/sites/%d/laravel" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#layers"/></svg>Laravel</a>{{end}}
         {{if ne .Data.Site.Kind "proxy"}}<a href="/sites/{{$id}}#git"><svg class="i i-sm"><use href="/static/icons.svg#git"/></svg>Git</a>{{end}}
+        {{if .Data.Docker}}<a href="/sites/{{$id}}#docker"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Docker</a>{{else if and .Apps (or (eq .Data.Site.Kind "php") (eq .Data.Site.Kind "static"))}}<a href="/sites/{{$id}}#docker"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Docker</a>{{end}}
         <a href="/sites/{{$id}}#cron"><svg class="i i-sm"><use href="/static/icons.svg#clock"/></svg>Cron</a>
         <a href="/sites/{{$id}}/terminal"{{if eq .Path (printf "/sites/%d/terminal" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>Terminal</a>
       </div>

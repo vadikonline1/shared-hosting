@@ -195,6 +195,26 @@ CREATE TABLE IF NOT EXISTS site_hosts (
   cf_zone TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS site_docker (
+  site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  host_id INTEGER NOT NULL,               -- site_hosts.id, 0 = the site's own domain
+  mode TEXT NOT NULL,
+  path TEXT NOT NULL,
+  dir TEXT NOT NULL,
+  service TEXT NOT NULL,
+  port INTEGER NOT NULL,
+  env TEXT NOT NULL,
+  mount_path TEXT NOT NULL,
+  host_port INTEGER NOT NULL,
+  live INTEGER NOT NULL,
+  build TEXT NOT NULL,
+  run_service TEXT NOT NULL,
+  run_port INTEGER NOT NULL,
+  private TEXT NOT NULL,
+  status TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (site_id, host_id)
+);
 CREATE TABLE IF NOT EXISTS site_redirects (
   site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
   host_id INTEGER NOT NULL,               -- site_hosts.id, 0 = the site's own domain
@@ -907,7 +927,7 @@ func (s *Store) SetSiteZone(id int64, zone string, proxied bool) error {
 
 // UsedHostPorts lists ports already given to apps.
 func (s *Store) UsedHostPorts() (map[int]bool, error) {
-	rows, err := s.db.Query(`SELECT host_port FROM sites WHERE host_port > 0`)
+	rows, err := s.db.Query(`SELECT host_port FROM sites WHERE host_port > 0 UNION SELECT host_port FROM site_docker WHERE host_port > 0`)
 	if err != nil {
 		return nil, err
 	}

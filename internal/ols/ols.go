@@ -78,6 +78,12 @@ type Site struct {
 	CertDomain string
 	// NoWWW: www.<domain> is not served (subdomains).
 	NoWWW bool
+	// NoHtaccess: DocRoot holds the source of the containers behind Upstream,
+	// not a website.
+	NoHtaccess bool
+	// MountPath ("/api/") is answered by the containers at MountUpstream, the
+	// rest by the website.
+	MountPath, MountUpstream string
 
 	// BotRules are rewrite rules that refuse robots (package bots).
 	BotRules string
@@ -560,7 +566,7 @@ func writeAtomicMode(path string, data []byte, mode os.FileMode, rename bool) er
 	return os.Rename(tmp.Name(), path)
 }
 
-var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe, "wafFile": waf.SiteFile}
+var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe, "wafFile": waf.SiteFile, "trim": func(s string) string { return strings.Trim(s, "/") }}
 
 // pathRe is a pattern for a file's URL path, relative to the served directory.
 func pathRe(rel string) string { return pagecache.PathPattern("/" + rel) }
@@ -725,6 +731,10 @@ RewriteRule ^ - [F,L]
 RewriteCond %{REQUEST_URI} ^{{pathRe .}}$
 RewriteRule ^ - [F,L]
 {{- end}}
+{{- end}}{{if .S.MountUpstream}}
+RewriteCond %{REQUEST_URI} /((Dockerfile|Containerfile)[^/]*|[^/]+\.dockerfile|(docker-)?compose[^/]*\.ya?ml|\.dockerignore)$ [NC]
+RewriteCond %{REQUEST_URI} !^{{pathRe (trim .S.MountPath)}}/
+RewriteRule ^ - [F,L]
 {{- end}}{{range .S.DenyDirs}}
 RewriteCond %{REQUEST_URI} ^{{pathRe .}}(/|$)
 RewriteRule ^ - [F,L]
@@ -837,6 +847,25 @@ index {
   useServer               0
   indexFiles              {{if eq .S.Kind "php"}}index.php, {{end}}index.html
 }
+{{end}}{{if .S.MountUpstream}}
+extprocessor mount_{{.S.Slug}} {
+  type                    proxy
+  address                 {{.S.MountUpstream}}
+  maxConns                100
+  initTimeout             60
+  retryTimeout            0
+  respBuffer              0
+}
+
+context {{.S.MountPath}} {
+  type                    proxy
+  handler                 mount_{{.S.Slug}}
+  addDefaultCharset       off
+}
+
+websocket {{.S.MountPath}} {
+  address                 {{.S.MountUpstream}}
+}
 {{end}}
 {{if eq .S.Kind "php"}}
 # persistConn 0: every OLS worker keeps its own idle connections, and with few
@@ -932,8 +961,8 @@ module hpanel_body {
 {{end}}` + acmeContext + `
 rewrite {
   enable                  1
-  autoLoadHtaccess        1
-{{- if or .S.SSL (and .Hide (not .S.Cloud)) .S.DenyDirs .S.BotRules .S.Cache.Rules (and .S.Secrets (not .S.Upstream))}}
+  autoLoadHtaccess        {{if .S.NoHtaccess}}0{{else}}1{{end}}
+{{- if or .S.SSL .S.MountUpstream (and .Hide (not .S.Cloud)) .S.DenyDirs .S.BotRules .S.Cache.Rules (and .S.Secrets (not .S.Upstream))}}
   rules                   <<<END_rules{{if .S.BotRules}}
 {{.S.BotRules}}{{end}}{{if .S.Cache.Rules}}
 {{.S.Cache.Rules}}{{end}}` + hideFiles + `

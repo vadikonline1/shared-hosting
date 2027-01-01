@@ -281,6 +281,7 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	s.botData(site, data)
 	s.wafData(site, data)
 	s.hostsData(site, data)
+	s.dockerData(r, site, data)
 	s.pythonData(site, data)
 	s.keysData(site, data)
 	s.mailData(site, data)

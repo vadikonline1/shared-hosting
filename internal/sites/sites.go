@@ -328,6 +328,14 @@ func (m *Manager) Apply() error {
 	if err != nil {
 		return err
 	}
+	rows, err := m.Store.DomainDockers(0)
+	if err != nil {
+		return err
+	}
+	dock := map[int64][]store.DomainDocker{}
+	for _, d := range rows {
+		dock[d.SiteID] = append(dock[d.SiteID], d)
+	}
 	if err := m.writePython(all, py); err != nil {
 		return fmt.Errorf("aplicațiile Python și Rust: %w", err)
 	}
@@ -354,12 +362,13 @@ func (m *Manager) Apply() error {
 				o.DenyDirs = append(o.DenyDirs, h.Host)
 			}
 		}
-		main := o
+		main := m.withDocker(o, dock[s.ID], 0, s.DocRoot())
 		main.Redirect = toRedirect(redirects[s.ID][0])
 		list = append(list, main)
 		for i := range hosts[s.ID] {
-			h := m.hostOLS(&s, hosts[s.ID], &hosts[s.ID][i], o)
-			h.Redirect = toRedirect(redirects[s.ID][hosts[s.ID][i].ID])
+			x := &hosts[s.ID][i]
+			h := m.withDocker(m.hostOLS(&s, hosts[s.ID], x, o), dock[s.ID], x.ID, x.DocRoot())
+			h.Redirect = toRedirect(redirects[s.ID][x.ID])
 			list = append(list, h)
 		}
 	}
@@ -727,6 +736,15 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 			log.Printf("opencloud %s: %v", site.Domain, err)
 		}
 	}
+	if doms, err := m.dockerDomains(site); err != nil {
+		return err
+	} else if m.Apps != nil {
+		for i := range doms {
+			if err := m.dropDomainDocker(ctx, &doms[i]); err != nil {
+				return err
+			}
+		}
+	}
 	m.deleteSiteMail(ctx, site)
 	hosts, err := m.Store.SiteHosts(id)
 	if err != nil {
@@ -877,6 +895,7 @@ func (m *Manager) suspend(ctx context.Context, id int64, on bool) error {
 			return err
 		}
 	}
+	m.followDomains(ctx, id)
 	return m.Apply()
 }
 
@@ -955,6 +974,7 @@ func (m *Manager) SuspendHost(ctx context.Context, siteID, hostID int64, on bool
 			return err
 		}
 	}
+	m.followDomains(ctx, siteID)
 	return m.Apply()
 }
 
@@ -965,6 +985,12 @@ func (m *Manager) ServiceNeeds() map[string]bool {
 	all, _ := m.Store.Sites()
 	for _, s := range all {
 		if s.IsApp() && (!IsCloud(&s) || CloudInstalled(&s)) {
+			need["apps"] = true
+		}
+	}
+	rows, _ := m.Store.DomainDockers(0)
+	for _, d := range rows {
+		if d.Mode != ModeWebsite {
 			need["apps"] = true
 		}
 	}
@@ -986,6 +1012,9 @@ func (m *Manager) Restart(ctx context.Context, id int64) error {
 		if err := m.restartApp(ctx, site); err != nil {
 			return err
 		}
+	}
+	if err := m.restartDomains(ctx, id, -1); err != nil {
+		return err
 	}
 	if site.Kind == "php" || site.IsNative() {
 		if err := m.Store.BumpSiteRestart(id); err != nil {
@@ -1029,6 +1058,9 @@ func (m *Manager) RestartHost(ctx context.Context, siteID, hostID int64) error {
 		if err := m.restartApp(ctx, site); err != nil {
 			return err
 		}
+	}
+	if err := m.restartDomains(ctx, siteID, hostID); err != nil {
+		return err
 	}
 	if err := m.Store.BumpHostRestart(siteID, hostID); err != nil {
 		return err

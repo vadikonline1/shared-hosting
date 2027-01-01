@@ -8,6 +8,7 @@
 {{with .Data.Quarantine}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#shield"/></svg><div><b>Site în carantină</b> din {{time .CreatedAt}}: {{.Reason}}. Site-ul e oprit și e-mailurile lui sunt reținute până la verificarea administratorului.{{if $.Admin}} <a href="/quarantine">Revizuiește și eliberează</a>.{{end}}</div></div>{{end}}
 
 <section id="overview" data-tab>
+  {{with .Data.DockerFound}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#box"/></svg><div>Am găsit un proiect Docker: {{range $i, $v := .}}{{if $i}}, {{end}}<code>{{$v.Found}}</code> în {{$v.Host}}{{end}}. Acum e servit ca website simplu. <a href="#docker">Alege cum rulează: Docker, website sau ambele</a>.</div></div>{{end}}
   {{with .Data.LaravelFound}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#layers"/></svg><div>Am găsit un proiect Laravel în {{range $i, $h := .}}{{if $i}}, {{end}}{{$h}}{{end}}, dar nu e configurat: vizitatorii pot ajunge la toate fișierele lui, nu doar la <code>public/</code>. <a href="/sites/{{$s.ID}}/laravel">Configurează-l</a>.</div></div>{{end}}
   {{if eq $s.CMS "wordpress"}}{{if eq $s.CMSStatus "ok"}}<div class="alert ok"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>WordPress e instalat. Administrare: <a href="https://{{$s.Domain}}/wp-admin/" target="_blank" rel="noopener noreferrer">{{$s.Domain}}/wp-admin/</a>. Actualizările minore se fac automat; editorul de cod din WordPress e dezactivat pentru siguranță.</div></div>
   {{else if eq $s.CMSStatus "installing"}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>WordPress se instalează (descărcare, bază de date, configurare). Reîncarcă pagina în câteva momente.</div></div>
@@ -232,7 +233,7 @@
         <td><a href="http{{if .SSL}}s{{end}}://{{.Host}}" target="_blank" rel="noopener noreferrer">{{.Host}}</a>{{if .Stopped}} <span class="badge warn">oprit</span>{{end}}
           <div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}{{range $i, $n := .Names}}{{if $i}}, {{$n}}{{end}}{{end}}</div>
           {{with .Redirect}}{{if .Target}}<div class="cell-sub wrap-any"><span class="badge info">{{.Code}}</span> → {{.Target}}{{if .KeepPath}} (cu pagina cerută){{end}}</div>{{end}}{{end}}</td>
-        <td><a href="/sites/{{$s.ID}}/files?p={{.Dir}}"><code class="wrap">{{.Dir}}</code></a>{{if and (not .ID) $s.IsProxied}}<div class="cell-sub">domeniul e servit de aplicație</div>{{end}}</td>
+        <td><a href="/sites/{{$s.ID}}/files?p={{.Dir}}"><code class="wrap">{{.Dir}}</code></a>{{if and (not .ID) $s.IsProxied}}<div class="cell-sub">domeniul e servit de aplicație</div>{{end}}{{with index $.Data.DockerModes .ID}}<div class="cell-sub"><a href="#docker">{{if eq . "both"}}website și Docker{{else}}Docker{{end}}</a></div>{{end}}</td>
         <td>{{if .SSL}}<span class="badge on">activ</span>{{if .Shared}}<div class="cell-sub">certificatul lui {{.Shared}}</div>{{end}}{{else}}<span class="badge warn">lipsă</span>{{end}}{{if and .ID .Cert.State.Error}}<div class="cell-sub wrap-any">Ultima încercare a eșuat: {{.Cert.State.Error}}</div>{{end}}</td>
         <td class="actions"><button type="button" class="ghost sm" data-open="redirect-{{.ID}}" aria-label="Redirecționare {{.Host}}" title="Trimite vizitatorii la altă adresă"><svg><use href="/static/icons.svg#external"/></svg>Redirecționare</button>
           {{if index $.Data.CanEmpty .ID}}<button type="button" class="danger-ghost sm" data-open="empty-{{.ID}}" aria-label="Golire {{.Host}}" title="Șterge fișierele și baza de date; domeniul rămâne"><svg><use href="/static/icons.svg#eraser"/></svg>Golire</button>{{end}}
@@ -550,6 +551,56 @@
     <p class="mute small">Tokenul e deja inclus în adresă, deci câmpul „Secret” poate rămâne gol. Nu publica adresa: cine o are poate porni un deploy. Panelul trebuie să fie accesibil din internet; altfel folosește „Verificare automată”.</p>
   </div>{{end}}
 </section>
+
+{{if .Data.Docker}}<section id="docker" data-tab class="stack-lg">
+  <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Fiecare domeniu își alege cum rulează proiectul din folderul lui. Pentru Docker, proiectul are nevoie de un <code>Dockerfile</code> sau de un fișier compose (<code>compose.yaml</code>, <code>docker-compose.yml</code>). Deploy-ul din <a href="#git">Git</a> construiește singur versiunea nouă.</span></p>
+  {{range .Data.Docker}}{{$v := .}}
+  <div class="card">
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#{{if .Mode}}box{{else}}globe{{end}}"/></svg>{{.Host}}</h2>
+      <p><a href="/sites/{{$s.ID}}/files?p={{.DocRoot}}"><code class="wrap">{{.DocRoot}}</code></a>{{if .Found}} · am găsit <code>{{.Found}}</code>{{else}} · fără fișiere Docker{{end}}</p></div>
+      <div>{{if not .Mode}}<span class="badge">website</span>
+      {{else if eq .Status "building"}}<span class="badge info">se construiește</span>
+      {{else if not .Live}}<span class="badge err">Docker nu a pornit</span>
+      {{else if .StateErr}}<span class="badge err">eroare: {{.StateErr}}</span>
+      {{else if eq .State.Status "running"}}<span class="badge on">{{if eq .Mode "both"}}website și Docker{{else}}Docker{{end}}, rulează</span>
+      {{else}}<span class="badge warn">container {{if .State.Exists}}{{.State.Status}}{{else}}lipsă{{end}}</span>{{end}}</div></div>
+    {{if .Mode}}
+    {{if and (ne .Status "ok") (ne .Status "building") .Status}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Ultima pornire a eșuat{{if not .Live}}; vizitatorii văd în continuare website-ul{{end}}.<pre class="log">{{.Status}}</pre></div></div>{{end}}
+    {{if eq .Status "building"}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>Prima construire durează de obicei câteva minute. Reîncarcă pagina ca să vezi starea.</div></div>{{end}}
+    {{if .Live}}<dl class="kv">
+      <dt>Răspunde la</dt><dd><code>{{.Host}}{{if eq .Mode "both"}}{{.Path}}{{end}}</code>{{if eq .Mode "both"}}; restul domeniului e website{{end}}</dd>
+      <dt>Pornit din</dt><dd>{{if eq .Build "compose"}}compose, serviciul <code>{{.RunService}}</code>{{else}}<code>Dockerfile</code>{{end}}, portul {{.RunPort}}</dd>
+    </dl>{{end}}
+    <div class="row">{{range $a := (list "deploy" "restart" "stop" "start")}}{{if or (eq $a "deploy") (and $v.Live (or (and (eq $a "start") (ne $v.State.Status "running")) (and (ne $a "start") (eq $v.State.Status "running"))))}}
+      <form method="post" action="/sites/{{$s.ID}}/docker/{{$v.HostID}}/{{$a}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="ghost sm">{{if eq $a "deploy"}}<svg><use href="/static/icons.svg#download"/></svg>Construiește din nou{{else if eq $a "restart"}}<svg><use href="/static/icons.svg#refresh"/></svg>Repornește{{else if eq $a "stop"}}<svg><use href="/static/icons.svg#stop"/></svg>Oprește{{else}}<svg><use href="/static/icons.svg#play"/></svg>Pornește{{end}}</button></form>{{end}}{{end}}
+      <a class="btn ghost sm" href="/sites/{{$s.ID}}/logs?host={{.Host}}"><svg><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
+    </div>{{end}}
+    {{if $.Admin}}<form method="post" action="/sites/{{$s.ID}}/docker/{{.HostID}}" class="stack docker-form">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <div class="stack" role="radiogroup" aria-label="Cum rulează {{.Host}}">
+        <label class="check"><input type="radio" name="kind" value="website"{{if not .Mode}} checked{{end}}> <span><b>Website</b> <span class="mute small">fișierele din folder (HTML{{if eq $s.Kind "php"}}, PHP{{end}})</span></span></label>
+        <label class="check"><input type="radio" name="kind" value="docker"{{if eq .Mode "docker"}} checked{{end}}> <span><b>Docker</b> <span class="mute small">containerul răspunde pentru tot domeniul</span></span></label>
+        <label class="check"><input type="radio" name="kind" value="both"{{if eq .Mode "both"}} checked{{end}}> <span><b>Website și Docker</b> <span class="mute small">website-ul răspunde pentru domeniu, containerul doar la o adresă, de ex. /api/</span></span></label>
+      </div>
+      <div class="stack" data-kinds="both">
+        <label class="field">Adresa pentru Docker <span class="hint">containerul primește adresa întreagă, de ex. /api/produse</span><input name="path" value="{{or .Path "/api/"}}" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#alert"/></svg><span>Dacă fișierele Docker sunt direct în folderul domeniului, codul de lângă ele rămâne public, ca parte din website. Mai sigur: ține proiectul Docker într-un folder al lui (de ex. <code>backend</code>) și scrie-l mai jos; website-ul nu îl va servi.</span></p>
+      </div>
+      <div class="stack" data-kinds="docker both">
+        <div class="form-grid">
+          <label class="field">Folderul proiectului Docker <span class="hint">gol = chiar folderul domeniului</span><input name="dir" value="{{.Dir}}" placeholder="backend" class="mono" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+          <label class="field">Portul din container <span class="hint">gol = găsit automat</span><input name="port" value="{{if .Port}}{{.Port}}{{end}}" placeholder="3000" inputmode="numeric" autocomplete="off"></label>
+          <label class="field">Serviciul web <span class="hint">doar compose; gol = găsit automat</span><input name="service" value="{{.Service}}" placeholder="{{if .Services}}{{join .Services ", "}}{{else}}web{{end}}" class="mono" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+          <label class="field">Date păstrate <span class="hint">doar Dockerfile; directorul din container</span><input name="mount_path" value="{{.MountPath}}" placeholder="/data" class="mono" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        </div>
+        <label class="field">Variabile de mediu <span class="hint">doar Dockerfile; la compose se folosește fișierul .env din proiect</span><textarea name="env" class="small code" placeholder="CHEIE=valoare">{{.Env}}</textarea></label>
+      </div>
+      <div class="form-actions"><button><svg><use href="/static/icons.svg#check"/></svg>Salvează și aplică</button></div>
+    </form>{{else if not .Mode}}<p class="mute small">Administratorul poate porni proiectul în Docker.</p>{{end}}
+  </div>
+  {{end}}
+</section>{{end}}
 
 <section id="dns" data-tab class="stack-lg">
   {{if .Data.DNSLinked}}

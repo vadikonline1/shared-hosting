@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/sitelogs"
+	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -48,6 +49,16 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	var cards []logCard
 	if c, ok := s.appLog(r, site, n); ok {
 		cards = append(cards, c)
+	}
+	for _, v := range s.Sites.DockerViews(r.Context(), site, false) {
+		if v.Host != host || v.Mode == sites.ModeWebsite || v.Build == "" {
+			continue
+		}
+		out, err := s.Sites.DockerLogs(r.Context(), site, &v.DomainDocker, n)
+		if err != nil {
+			out = "eroare: " + err.Error()
+		}
+		cards = append(cards, logCard{Title: "Docker", Icon: "box", Text: strings.Join(sitelogs.Clip(out, n), "\n")})
 	}
 	web := []logCard{
 		{Title: "Erori web server", Icon: "alert", Path: prefix + "error.log"},
