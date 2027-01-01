@@ -217,6 +217,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/hosts", adminOnly(s.siteHostAdd))
 	authed.HandleFunc("POST /sites/{id}/hosts/{host}/{op}", s.siteHostOp)
 	authed.HandleFunc("POST /sites/{id}/hosts/{host}/empty", s.siteHostEmpty)
+	authed.HandleFunc("POST /sites/{id}/hosts/{host}/redirect", s.siteHostRedirect)
 	authed.HandleFunc("POST /sites/{id}/domain-dir", s.siteDomainDir)
 	authed.HandleFunc("POST /sites/{id}/php", adminOnly(s.sitePHP))
 	authed.HandleFunc("POST /sites/{id}/php/{op}", s.sitePHPSet)
