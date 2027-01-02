@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{.Code}}: {{.Title}}</title>
+<style>
+:root{--blue:#2039c9;--ribbon:#ffc933;--fold:#e9a900;--ink:#14205e;--coral:#ff6b5e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--blue) radial-gradient(circle at 50% 42%,#3f5cf0,var(--blue) 45%,#101c74) fixed;color:#fff;text-align:center;
+  font:400 1.125rem/1.6 "Avenir Next","Segoe UI Variable Text","Segoe UI",Roboto,system-ui,sans-serif}
+main{position:relative;display:grid;grid-template-columns:100%;align-content:center;min-height:100vh;min-height:100svh;overflow:hidden;padding:3rem 1.25rem 5rem}
+.num{display:flex;justify-content:center;align-items:center;gap:.04em;font-size:clamp(7rem,30vw,17rem);font-weight:800;line-height:1;letter-spacing:-.04em}
+.num b{animation:pop .7s cubic-bezier(.3,1.7,.5,1) both}
+.num b:last-child{animation-delay:.12s}
+.art{width:.86em;height:.86em;overflow:visible}
+.wide{width:1.58em}
+.one{color:var(--ribbon)}
+h1{margin:1.6rem 0 0;font-size:clamp(1.5rem,5vw,2.4rem);font-weight:700;line-height:1.2}
+p{max-width:34rem;margin:.6rem auto 0}
+a{justify-self:center;margin-top:2rem;padding:.7rem 1.4rem;border-radius:.4rem;background:var(--ribbon);color:var(--ink);font-weight:600;text-decoration:none}
+a:hover{background:#ffd866}
+a:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@keyframes pop{from{opacity:0;transform:scale(.6)}}
+{{if eq .Art "lock"}}.shackle{animation:shut .5s 1s cubic-bezier(.4,0,1,1) both}
+.lock{transform-origin:50% 60%;animation:refuse 4.5s 1.6s infinite}
+@keyframes shut{from{transform:translateY(-13px)}}
+@keyframes refuse{0%,14%,100%{transform:none}2%,8%{transform:rotate(-9deg)}5%,11%{transform:rotate(9deg)}}
+{{else if eq .Art "glass"}}.glass{position:relative;z-index:1;width:.86em;height:.86em;overflow:visible;animation:seek 3.4s .3s ease-in-out both,look 7s 4.2s ease-in-out infinite}
+/* The glass searches the page, then takes the place of the zero. */
+@keyframes seek{0%{transform:translate(-60vw,-20vh) rotate(-30deg)}25%{transform:translate(-28vw,24vh) rotate(8deg)}50%{transform:translate(26vw,-12vh) rotate(-18deg)}
+  72%{transform:translate(20vw,30vh) rotate(14deg)}100%{transform:none}}
+@keyframes look{0%,100%{transform:none}30%{transform:rotate(-9deg)}60%{transform:translate(.03em,-.03em) rotate(7deg)}}
+{{else if eq .Art "plug"}}.plug{animation:reach 5s 1s ease-in-out infinite}
+.spark{opacity:0;animation:spark 5s 1s infinite}
+.eyes{transform-origin:50px 45px;animation:blink 5s 1s infinite}
+@keyframes reach{0%,100%{transform:none}30%,42%{transform:translate(-15px,-15px)}36%{transform:translate(-11px,-11px)}60%{transform:translate(5px,5px)}}
+@keyframes spark{0%,28%,46%,100%{opacity:0}30%,35%,40%{opacity:1}33%,38%{opacity:.2}}
+@keyframes blink{0%,46%,54%,100%{transform:none}50%{transform:scaleY(.1)}}
+{{else if eq .Art "gears"}}.gear{fill:#ffc933;stroke:#e9a900;stroke-width:1.5;fill-rule:evenodd}
+.g1{animation:jam 2.6s infinite}
+.g2{fill:#ff6b5e;stroke:#c9352b;animation:jamb 2.6s infinite}
+@keyframes jam{0%,70%,100%{transform:none}25%{transform:rotate(20deg)}32%{transform:rotate(15deg)}39%{transform:rotate(20deg)}46%{transform:rotate(15deg)}}
+@keyframes jamb{0%,70%,100%{transform:none}25%{transform:rotate(-20deg)}32%{transform:rotate(-15deg)}39%{transform:rotate(-20deg)}46%{transform:rotate(-15deg)}}
+{{else}}.num .one{display:inline-block;transform-origin:50% 88%;animation:grow 4s 1s ease-in-out infinite}
+@keyframes grow{0%,70%,100%{transform:none}20%{transform:scale(1.35)}26%,34%{transform:scale(1.35) rotate(-4deg)}30%,38%{transform:scale(1.35) rotate(4deg)}50%{transform:scale(1,.92)}}
+{{end}}@media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div class="num" aria-hidden="true"><b>{{.First}}</b>
+    {{if eq .Art "lock"}}<svg class="art lock" viewBox="0 0 100 100"><path class="shackle" d="M27 52V31a23 23 0 0 1 46 0V52" fill="none" stroke="#ff6b5e" stroke-width="11"/>
+      <rect x="12" y="44" width="76" height="52" rx="11" fill="#ffc933" stroke="#e9a900" stroke-width="3"/><path d="M50 60a7 7 0 0 1 4 12.7L56 84H44L46 72.7A7 7 0 0 1 50 60z" fill="#14205e"/></svg>{{else if eq .Art "glass"}}<svg class="art glass" viewBox="0 0 100 100"><path d="M74 76 97 103" stroke="#ff6b5e" stroke-width="15" stroke-linecap="round"/><path d="M70 71 78 80" stroke="#c9352b" stroke-width="9"/>
+      <circle cx="46" cy="44" r="35" fill="#fff" fill-opacity=".14" stroke="#ffc933" stroke-width="13"/><circle cx="46" cy="44" r="28" fill="none" stroke="#e9a900" stroke-width="2"/>
+      <path d="M27 40a20 20 0 0 1 14-15" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>{{else if eq .Art "plug"}}<svg class="art" viewBox="0 0 100 100"><circle cx="50" cy="50" r="37" fill="#fff" fill-opacity=".14" stroke="#ffc933" stroke-width="14"/><circle cx="50" cy="50" r="29.5" fill="none" stroke="#e9a900" stroke-width="2"/><path class="eyes" d="M39 40V50M61 40V50" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path d="M40 66q10-8 20 0" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+      <path class="spark" d="M86 66 96 60M79 82 74 92M90 74 101 74" stroke="#fff3c9" stroke-width="4" stroke-linecap="round"/>
+      <g class="plug"><path d="M112 112q9 9 28 5t34 3" fill="none" stroke="#c9352b" stroke-width="6"/><g transform="translate(104 104) rotate(-45)"><path d="M-7-12V-25M7-12V-25" stroke="#dfe5ff" stroke-width="5"/><path d="M-15-13H15V1Q15 14 0 14T-15 1z" fill="#ff6b5e"/></g></g></svg>{{else if eq .Art "gears"}}<svg class="art wide" viewBox="-50.0 -50 184.0 100"><path class="gear g1" d="M32.7 -5.6L49.3 -4.7L49.3 4.7L32.7 5.6L29.8 14.7L42.7 25.2L37.2 32.8L23.2 23.8L15.4 29.4L19.7 45.5L10.8 48.4L4.8 32.8L-4.8 32.8L-10.8 48.4L-19.7 45.5L-15.4 29.4L-23.2 23.8L-37.2 32.8L-42.7 25.2L-29.8 14.7L-32.7 5.6L-49.3 4.7L-49.3 -4.7L-32.7 -5.6L-29.8 -14.7L-42.7 -25.2L-37.2 -32.8L-23.2 -23.8L-15.4 -29.4L-19.7 -45.5L-10.8 -48.4L-4.8 -32.8L4.8 -32.8L10.8 -48.4L19.7 -45.5L15.4 -29.4L23.2 -23.8L37.2 -32.8L42.7 -25.2L29.8 -14.7zM20.6 0a20.6 20.6 0 1 0 -41.1 0a20.6 20.6 0 1 0 41.1 0M9.3 0a9.3 9.3 0 1 0 -18.6 0a9.3 9.3 0 1 0 18.6 0"/><g transform="translate(84.0) rotate(18)"><path class="gear g2" d="M32.7 -5.6L49.3 -4.7L49.3 4.7L32.7 5.6L29.8 14.7L42.7 25.2L37.2 32.8L23.2 23.8L15.4 29.4L19.7 45.5L10.8 48.4L4.8 32.8L-4.8 32.8L-10.8 48.4L-19.7 45.5L-15.4 29.4L-23.2 23.8L-37.2 32.8L-42.7 25.2L-29.8 14.7L-32.7 5.6L-49.3 4.7L-49.3 -4.7L-32.7 -5.6L-29.8 -14.7L-42.7 -25.2L-37.2 -32.8L-23.2 -23.8L-15.4 -29.4L-19.7 -45.5L-10.8 -48.4L-4.8 -32.8L4.8 -32.8L10.8 -48.4L19.7 -45.5L15.4 -29.4L23.2 -23.8L37.2 -32.8L42.7 -25.2L29.8 -14.7zM20.6 0a20.6 20.6 0 1 0 -41.1 0a20.6 20.6 0 1 0 41.1 0M9.3 0a9.3 9.3 0 1 0 -18.6 0a9.3 9.3 0 1 0 18.6 0"/></g></svg>{{else}}<b class="one">{{.Middle}}</b>{{end}}{{if ne .Art "gears"}}<b>{{.Last}}</b>{{end}}</div>
+  <h1>{{.Title}}</h1>
+  <p>{{.Text}}</p>
+  {{if .Retry}}<a href="">Încearcă din nou</a>{{else}}<a href="/">Mergi la prima pagină</a>{{end}}
+</main>
+</body>
+</html>

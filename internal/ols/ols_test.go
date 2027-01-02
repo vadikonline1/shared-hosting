@@ -1,6 +1,7 @@
 package ols
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -420,20 +421,33 @@ func TestPHPIniDir(t *testing.T) {
 	}
 }
 
-func TestNotFoundPage(t *testing.T) {
+func TestErrorPages(t *testing.T) {
 	r := newRenderer(t)
 	r.SuspendedDir = filepath.Join(t.TempDir(), "suspended")
 	if err := r.RenderAll([]Site{{Domain: "a.ro", Slug: "a_ro", Kind: "static"}}); err != nil {
 		t.Fatal(err)
 	}
 	vh := read(t, filepath.Join(r.ConfDir, "vhosts", "site_a_ro.conf"))
-	for _, want := range []string{"errorpage 404 {\n  url                     /_hpanel-404.html", "location                " + r.SuspendedDir + "/404.html"} {
+	for _, want := range []string{"errorpage 403 {\n  url                     /_hpanel-error/403.html", "errorpage 404 {", "errorpage 503 {", "location                " + r.SuspendedDir + "/error/"} {
 		if !strings.Contains(vh, want) {
 			t.Errorf("vhost lacks %q", want)
 		}
 	}
-	page := read(t, filepath.Join(r.SuspendedDir, "404.html"))
-	if !strings.Contains(page, "Pagina nu a fost găsită") || strings.Contains(page, "<script") || strings.Contains(page, "://") {
-		t.Error("the page is not the one meant for visitors")
+	// The proxy contexts need the pages too, and the rules must let them pass.
+	if err := r.RenderAll([]Site{{Domain: "b.ro", Slug: "b_ro", Kind: "node", Upstream: "127.0.0.1:20001", BotRules: "RewriteRule ^ - [F,L]"}}); err != nil {
+		t.Fatal(err)
+	}
+	vh = read(t, filepath.Join(r.ConfDir, "vhosts", "site_b_ro.conf"))
+	if n := strings.Count(vh, "errorpage 503 {"); n != 2 {
+		t.Errorf("errorpage 503: %d times", n)
+	}
+	if p, f := strings.Index(vh, `RewriteRule ^/_hpanel-error/[0-9]+\.html$ - [L]`), strings.Index(vh, "[F,L]"); p < 0 || p > f {
+		t.Error("the rules refuse the error page itself")
+	}
+	for _, p := range errorPages {
+		page := read(t, filepath.Join(r.SuspendedDir, "error", fmt.Sprint(p.Code)+".html"))
+		if !strings.Contains(page, "<h1>"+p.Title+"</h1>") || strings.Contains(page, "<script") || strings.Contains(page, "://") || strings.Contains(page, "{{") || strings.Contains(page, "Zgotmpl") {
+			t.Errorf("%d: the page is not the one meant for visitors", p.Code)
+		}
 	}
 }

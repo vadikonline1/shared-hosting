@@ -573,7 +573,7 @@ func writeAtomicMode(path string, data []byte, mode os.FileMode, rename bool) er
 	return os.Rename(tmp.Name(), path)
 }
 
-var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe, "wafFile": waf.SiteFile, "wpPaths": wpPaths, "gateRules": gateRules, "trim": func(s string) string { return strings.Trim(s, "/") }}
+var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe, "wafFile": waf.SiteFile, "wpPaths": wpPaths, "errorPages": func() []errorPage { return errorPages }, "gateRules": gateRules, "trim": func(s string) string { return strings.Trim(s, "/") }}
 
 // pathRe is a pattern for a file's URL path, relative to the served directory.
 func pathRe(rel string) string { return pagecache.PathPattern("/" + rel) }
@@ -872,24 +872,6 @@ func wpPaths(xmlrpc bool) []wpPath {
 	return out
 }
 
-// notFound replaces the server's own 404. Applications (WordPress, Laravel,
-// anything behind a proxy) keep answering with theirs.
-const notFound = `{{if .R.SuspendedDir}}
-context ` + notFoundURL + ` {
-  location                {{.R.SuspendedDir}}/404.html
-  allowBrowse             1
-}
-
-errorpage 404 {
-  url                     ` + notFoundURL + `
-}
-{{end}}`
-
-const notFoundURL = "/_hpanel-404.html"
-
-//go:embed notfound.html
-var notFoundPage string
-
 var siteTpl = template.Must(template.New("site").Funcs(funcs).Parse(`# hpanel: {{.S.Domain}}
 docRoot                   $VH_ROOT/{{or .S.DocRoot "public_html"}}
 enableGzip                1
@@ -909,7 +891,7 @@ context / {
   type                    proxy
   handler                 app_{{.S.Slug}}
   addDefaultCharset       off
-}
+` + errorList + `}
 
 websocket / {
   address                 {{.S.Upstream}}
@@ -931,7 +913,7 @@ index {
   useServer               0
   indexFiles              {{if eq .S.Kind "php"}}index.php, {{end}}index.html
 }
-{{end}}` + notFound + `{{if .S.MountUpstream}}
+{{end}}` + errorConf + `{{if .S.MountUpstream}}
 extprocessor mount_{{.S.Slug}} {
   type                    proxy
   address                 {{.S.MountUpstream}}
@@ -945,7 +927,7 @@ context {{.S.MountPath}} {
   type                    proxy
   handler                 mount_{{.S.Slug}}
   addDefaultCharset       off
-}
+` + errorList + `}
 
 websocket {{.S.MountPath}} {
   address                 {{.S.MountUpstream}}
@@ -1047,7 +1029,7 @@ rewrite {
   enable                  1
   autoLoadHtaccess        {{if .S.NoHtaccess}}0{{else}}1{{end}}
 {{- if or .S.SSL .S.MountUpstream (and .Hide (not .S.Cloud)) .S.DenyDirs .S.Gate .S.BotRules .S.Cache.Rules (and .S.Secrets (not .S.Upstream))}}
-  rules                   <<<END_rules{{if .S.Gate}}
+  rules                   <<<END_rules` + errorPass + `{{if .S.Gate}}
 {{gateRules .S}}{{end}}{{if .S.BotRules}}
 {{.S.BotRules}}{{end}}{{if .S.Cache.Rules}}
 {{.S.Cache.Rules}}{{end}}` + hideFiles + `
@@ -1219,10 +1201,18 @@ func (r *Renderer) WritePages() error {
 	if r.SuspendedDir == "" {
 		return nil
 	}
-	if err := os.MkdirAll(r.SuspendedDir, 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(r.SuspendedDir, "error"), 0o750); err != nil {
 		return err
 	}
-	for name, page := range map[string]string{"index.html": suspendedPage, "404.html": notFoundPage} {
+	pages := map[string]string{"index.html": suspendedPage}
+	for _, p := range errorPages {
+		page, err := p.HTML()
+		if err != nil {
+			return err
+		}
+		pages[fmt.Sprintf("error/%d.html", p.Code)] = page
+	}
+	for name, page := range pages {
 		p := filepath.Join(r.SuspendedDir, name)
 		if b, err := os.ReadFile(p); err == nil && string(b) == page {
 			continue
