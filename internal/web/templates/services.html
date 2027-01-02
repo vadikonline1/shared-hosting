@@ -3,7 +3,7 @@
 <div class="page-head">
   <div><h1>Servicii</h1><p>Pornește, oprește sau repornește serviciile serverului. Comenzile sunt executate de systemd dintr-o listă fixă; panelul nu are acces root.</p></div>
 </div>
-{{if not .Available}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Controlul serviciilor nu e disponibil pe acest server (lipsește <code>hpanel-services.path</code>; rulează din nou instalarea).</div></div>{{else}}
+{{if not .Available}}<div class="alert warn" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Controlul serviciilor nu e disponibil pe acest server (lipsește <code>hpanel-services.path</code>; rulează din nou instalarea).</div></div>{{else}}
 {{if .Err}}<p class="error">Nu pot citi starea serviciilor: {{.Err}}</p>{{end}}
 
 <section class="card">

@@ -294,7 +294,7 @@ the "Instalare" page (.Data.Install). */}}
 
 {{/* Extensions and php.ini: of a site, or (settings page) of all PHP sites. */}}
 {{define "phpCards"}}{{$v := .Data.PHPView}}{{$site := .Data.Site}}{{$csrf := .CSRF}}
-{{if $v.Err}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div class="wrap-any">Extensiile și php.ini nu se pot schimba acum: {{$v.Err}}</div></div>{{else}}
+{{if $v.Err}}<div class="alert warn" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div class="wrap-any">Extensiile și php.ini nu se pot schimba acum: {{$v.Err}}</div></div>{{else}}
 <div class="card">
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#layers"/></svg>Extensii{{if not $site}} implicite{{end}}</h2>
     <p>{{if $site}}Schimbările se aplică doar acestui site, imediat după salvare.{{else}}Cu ce pornesc toate site-urile PHP. Un site care și-a schimbat o extensie păstrează alegerea lui.{{end}}</p></div>

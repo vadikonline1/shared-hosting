@@ -16,7 +16,7 @@
 <section class="card" id="2fa">
   <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#smartphone"/></svg>Autentificare în doi pași</h2>{{if $u.TOTPSecret}}<span class="badge on">activă</span>{{else}}<span class="badge warn">inactivă</span>{{end}}</div>
   {{if .Data.RecoveryCodes}}
-  <div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><strong>Coduri de rezervă</strong>: fiecare merge o singură dată, dacă pierzi telefonul. Nu vor mai fi afișate.</div></div>
+  <div class="alert warn" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><strong>Coduri de rezervă</strong>: fiecare merge o singură dată, dacă pierzi telefonul. Nu vor mai fi afișate.</div></div>
   <div class="codes"><pre>{{range .Data.RecoveryCodes}}{{.}}
 {{end}}</pre></div>
   {{end}}

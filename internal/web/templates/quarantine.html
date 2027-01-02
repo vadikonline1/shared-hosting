@@ -22,7 +22,7 @@
 <div class="page-head">
   <div><h1>Carantină e-mail</h1><p>Site-urile care trimit spam sau depășesc limitele de trimitere sunt oprite automat, iar e-mailurile lor rămân în coadă până le verifici. Primești notificare pe canalele alese în Contul meu.</p></div>
 </div>
-{{if not .On}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Serverul de e-mail nu e instalat: limitele și carantina nu sunt active.</div></div>{{else}}
+{{if not .On}}<div class="alert warn" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Serverul de e-mail nu e instalat: limitele și carantina nu sunt active.</div></div>{{else}}
 {{if .Err}}<p class="error">Nu pot citi coada de e-mail: {{.Err}}</p>{{end}}
 
 {{range .Active}}
@@ -47,7 +47,7 @@
   </div>
 </section>
 {{else}}
-<div class="alert ok"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>Niciun site în carantină.</div></div>
+<div class="alert ok" data-keep><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>Niciun site în carantină.</div></div>
 {{end}}
 
 {{with .Other}}<section class="card">

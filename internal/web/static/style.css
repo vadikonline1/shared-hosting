@@ -283,8 +283,10 @@ form.inline{display:inline}
 /* ---------- Alerts ---------- */
 .flash,.alert{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-radius:var(--r);margin-bottom:var(--sp-5);border:1px solid;font-size:.875rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .flash svg,.alert svg{flex:none;margin-top:1px}
-.flash .x{margin-left:auto;background:none;border:0;color:inherit;opacity:.6;min-height:0;width:24px;height:24px;padding:0}
-.flash .x:hover{opacity:1;background:none}
+.alert>div{min-width:0}
+[data-closing] .alert{display:none}
+.flash .x,.alert .x{flex:none;margin-left:auto;background:none;border:0;color:inherit;opacity:.6;min-height:0;width:24px;height:24px;padding:0}
+.flash .x:hover,.alert .x:hover{opacity:1;background:none}
 .flash.ok,.alert.ok{background:var(--accent-soft);color:var(--accent-ink);border-color:color-mix(in srgb,var(--accent) 30%,transparent)}
 .flash.err,.alert.err,p.error{background:var(--danger-soft);color:var(--danger);border-color:color-mix(in srgb,var(--danger) 30%,transparent)}
 .alert.info{background:var(--info-soft);color:var(--info);border-color:color-mix(in srgb,var(--info) 30%,transparent)}

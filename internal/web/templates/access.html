@@ -107,7 +107,7 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="dialog-head"><h2 id="ip-add-t">Adaugă adresă</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
     <div class="dialog-body stack">
-      {{if and $d.Protected $d.Elevated.IsZero}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Întâi confirmă că ești tu, mai jos în pagină.</div></div>{{end}}
+      {{if and $d.Protected $d.Elevated.IsZero}}<div class="alert warn" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Întâi confirmă că ești tu, mai jos în pagină.</div></div>{{end}}
       <label class="field">IP sau rețea (CIDR)<input name="ip" class="mono" placeholder="203.0.113.7" required></label>
       {{if .Admin}}<label class="field">Pentru<select name="user">{{range $d.Users}}<option value="{{.ID}}"{{if eq .ID $d.Me}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
       <label class="field">Notă <span class="hint">opțional</span><input name="note" placeholder="birou" maxlength="100"></label>

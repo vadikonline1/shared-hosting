@@ -2,7 +2,7 @@
 {{define "content"}}
 <div class="page-head"><div><h1>Domenii din Cloudflare</h1><p>Ce domenii are contul și care sunt deja în panel.</p></div><div class="actions"><a class="btn ghost" href="/settings#cloudflare">Înapoi la Setări</a></div></div>
 <div id="cf-zones" class="stack-lg">{{$csrf := .CSRF}}
-{{if .Data.Err}}<div class="alert"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Lista nu a putut fi citită: {{.Data.Err}}</div></div>
+{{if .Data.Err}}<div class="alert" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Lista nu a putut fi citită: {{.Data.Err}}</div></div>
 {{else if not .Data.Zones}}<p class="empty">Contul Cloudflare nu are niciun domeniu pe care îl vede acest token.</p>
 {{else}}
 <form method="get" action="/settings/cloudflare/import" class="stack" id="cf-import">
