@@ -57,6 +57,12 @@ t open "Tip de conținut propriu" "$B/" -H 'Content-Type: application/vnd.firma.
 t open "Încărcare imagine" "$B/" -F 'titlu=Poza mea' -F 'f=@/dev/null;filename=Poză vacanță (1).jpg;type=image/jpeg'
 t open "Parametri de reclame" "$B/?utm_source=facebook&utm_medium=cpc&fbclid=IwAR0_abc-DEF123&gclid=Cj0KCQiA"
 t open "Cookie-uri de statistică" "$B/" -b '_ga=GA1.2.123456789.1700000000; _fbp=fb.1.1700000000000.123; cookieyes-consent={consentid:abc,consent:yes,action:yes}'
+# As set by AdSense on a real site after "Accept".
+FC='%5Bnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C%5B%5B32%2C%22%5B%5C%2258e084c8-4320-4066-b4f3-2f99c0365eb2%5C%22%2C%5B1798895903%2C941000000%5D%5D%22%5D%5D%5D'
+t open "Cookie-uri AdSense" "$B/" -b "FCCDCF=$FC; FCNEC=%5B%5B%22AKsRol9m4PyFOa0z7-K7CzUWGRBdFN3oDxWG3LWxgrU5rOL0tJGda4H4n5tlF2gtp0HQxVPcBHZio8HkyXq9Yg-UuUKCW4-www%3D%3D%22%5D%5D; __gads=ID=35b68fdf3abf5918:T=1798895904:RT=1798895904:S=ALNI_MbFCSOi0IByq_9gU6ZR_SAfTI0KUA"
+t blocked "SQLi în cookie lângă cele AdSense" "$B/" -b "FCCDCF=$FC; track=1'%20union%20select%20password%20from%20users--"
+t blocked "SQLi în formular cu cookie-uri AdSense" "$B/" -b "FCCDCF=$FC" --data-urlencode "id=-1 union select user_login,user_pass from wp_users"
+t blocked "JSON ca SQLi în alt cookie" "$B/" -b "track=$FC"
 t open "Client fără browser" "$B/" -A 'curl/8.5.0'
 t open "Plată (Stripe)" "$B/" -A 'Stripe/1.0 (+https://stripe.com/docs/webhooks)' "${J[@]}" -d '{"id":"evt_1","object":"event","type":"checkout.session.completed","data":{"object":{"url":"https://checkout.stripe.com/c/pay/cs_1"}}}'
 t open "HTTP/2 sau 1.1" "$B/?p=1" --http2
