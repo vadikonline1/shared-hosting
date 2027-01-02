@@ -162,7 +162,7 @@
   </form>
 </section>
 {{if .Data.Updates}}<section class="card" id="updates" data-tab>
-  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#refresh"/></svg>Actualizări</h2><p>Serverul verifică ramura <code>main</code> la fiecare oră și reinstalează când apare o versiune nouă; dacă panelul nu pornește, revine automat.</p></div>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#refresh"/></svg>Actualizări</h2><p>Serverul verifică ramura <code>main</code> la fiecare oră, sau imediat prin webhook, și reinstalează când apare o versiune nouă; dacă panelul nu pornește, revine automat.</p></div>
     {{with .Data.Update}}{{if eq .result "ok"}}<span class="badge on">ok</span>{{else if eq .result "rolled_back"}}<span class="badge warn">revenit</span>{{else if .result}}<span class="badge err">eșuat</span>{{end}}{{end}}</div>
   {{with .Data.Update}}<dl class="kv">
     <dt>Ultima verificare</dt><dd>{{.checked}}</dd>
@@ -171,6 +171,16 @@
   </dl>{{end}}
   <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Log: <code>/var/log/hpanel-update.log</code>. Oprire: <code>systemctl disable --now hpanel-update.timer</code>.</span></p>
   <form method="post" action="/settings/update"><input type="hidden" name="csrf" value="{{.CSRF}}"><button><svg><use href="/static/icons.svg#refresh"/></svg>Verifică acum</button></form>
+  {{with .Data.UpdateHook}}<div id="update-hook" class="stack">
+    <h3>Webhook</h3>
+    <p class="mute">GitHub apelează această adresă la fiecare push în <code>main</code>, iar panelul se actualizează imediat, fără să aștepte verificarea de la fiecare oră.</p>
+    <dl class="kv">
+      <dt>Adresă (Payload URL)</dt><dd class="row"><code class="wrap">{{.}}</code><button type="button" class="ghost sm" data-copy="{{.}}"><svg><use href="/static/icons.svg#copy"/></svg><span>Copiază adresa</span></button></dd>
+      <dt>Unde se pune</dt><dd>În repository-ul panelului, pe GitHub: Settings → Webhooks → Add webhook. Lipește adresa, lasă evenimentul „Just the push event” și salvează.</dd>
+      <dt>Ultimul apel primit</dt><dd>{{with $.Data.UpdateHookAt}}{{.}}{{else}}niciunul încă{{end}}</dd>
+    </dl>
+    <p class="mute small">Tokenul e deja inclus în adresă, deci câmpul „Secret” rămâne gol. Nu publica adresa: cine o are poate cere o verificare, dar se instalează tot doar ce e în <code>main</code>.</p>
+  </div>{{end}}
 </section>{{end}}
 {{if .Data.SystemOn}}{{$sys := .Data.System}}{{$last := $sys.Last}}<section class="card" id="system" data-tab>
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#server"/></svg>Actualizările sistemului</h2><p>Actualizări de securitate pentru Linux (kernel, OpenSSH, MariaDB, e-mail) și versiunile noi de OpenLiteSpeed, PHP, rspamd și Docker.</p></div>

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # hpanel auto-update. Run as root by hpanel-update.service (timer, or the
-# panel's "Verifică acum" button through hpanel-update.path).
+# panel's "Verifică acum" button and webhook through hpanel-update.path).
 #
 # It uses only the root-owned clone in /opt/hpanel/src (the panel user cannot
 # write to it): fetch main, and when main moved, re-run the installer with the
@@ -91,10 +91,20 @@ run_install() {
   git reset -q --hard "$1" && bash "$SRC/install/install.sh" "${ARGS[@]}" --no-pull && healthy
 }
 
+# again starts over when main moved during this update: systemd doesn't see a
+# check asked for while this runs, and the panel is down for a part of it.
+again() {
+  [[ -z "${HPANEL_UPDATE_TTY:-}" && "${HPANEL_UPDATE_ROUND:-1}" -lt 3 ]] || return 0
+  git fetch -q origin "$REF" && [[ "$(git rev-parse FETCH_HEAD)" != "$NEW" ]] || return 0
+  echo "main s-a schimbat între timp, verific din nou"
+  HPANEL_UPDATE_ROUND=$(( ${HPANEL_UPDATE_ROUND:-1} + 1 )) exec bash "$SRC/install/update.sh"
+}
+
 echo "actualizare ${OLD:0:12} -> ${NEW:0:12}"
 if run_install "$NEW"; then
   echo "actualizat la ${NEW:0:12}"
   status ok "${NEW:0:12}" "actualizat din main, de la versiunea $(ver "$OLD"): $(what_changed)"
+  again
   exit 0
 fi
 
@@ -104,4 +114,5 @@ if run_install "$OLD"; then
 else
   status failed "${OLD:0:12}" "actualizarea și revenirea au eșuat (vezi $LOG)"
 fi
+again
 exit 1

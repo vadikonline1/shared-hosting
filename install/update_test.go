@@ -93,4 +93,15 @@ func TestUpdateFollowsMain(t *testing.T) {
 	if st := update(); !strings.HasSuffix(st, ": PR #8\n") {
 		t.Fatalf("status %q", st)
 	}
+
+	// main moves while the installer runs: installed by the same run.
+	write(up+"/install/install.sh", "#!/bin/sh\n[ -e "+d+"/moved ] && exit 0\ntouch "+d+"/moved\ncd "+up+
+		" && git commit -q --allow-empty -m late && git update-ref refs/heads/main HEAD\n")
+	write(up+"/install/update.sh", script)
+	run(up, "git", "add", ".")
+	run(up, "git", "commit", "-qm", "early")
+	run(up, "git", "update-ref", "refs/heads/main", "HEAD")
+	if st := update(); !strings.HasSuffix(st, ": late\n") || run(d+"/src", "git", "rev-parse", "HEAD") != head("refs/heads/main") {
+		t.Fatalf("commit made during the update not installed: %q", st)
+	}
 }
