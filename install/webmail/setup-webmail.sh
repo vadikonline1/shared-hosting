@@ -107,6 +107,7 @@ fi
 rm -rf "$DEST/data"   # the data directory is outside the web root
 install -m 0644 "$HERE/include.php" "$DEST/include.php"
 sed -i "s#@WEBMAIL_DATA@#$WEBMAIL_DATA#" "$DEST/include.php"
+install -m 0644 "$HERE/open.php" "$DEST/hpanel-open.php"
 chown -R root:root "$DEST"
 chmod -R u+rwX,go+rX,go-w "$DEST"
 
@@ -180,6 +181,13 @@ auth_logging = Off
 ; The server does not fetch addresses chosen by whoever wrote the message: the
 ; browser loads the images, after the reader agrees.
 use_local_proxy_for_external_images = Off
+INI
+
+# On top of it, for a mailbox opened from the panel (open.php): the temporary
+# password can neither open nor seal the passwords of the additional accounts.
+put "$P/configs/hpanel-open.ini" <<INI
+[webmail]
+allow_additional_accounts = Off
 INI
 
 # This server adds no Authentication-Results header, so one in a message comes

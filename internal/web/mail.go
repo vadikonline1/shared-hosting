@@ -261,6 +261,10 @@ func (s *Server) mailItemOp(w http.ResponseWriter, r *http.Request) {
 	msg := "Salvat"
 	if err == nil {
 		switch r.PathValue("kind") + "/" + r.PathValue("op") {
+		case "mailbox/open":
+			if err = s.openMailbox(w, site, id); err == nil {
+				return
+			}
 		case "mailbox/update":
 			err, msg = s.Sites.UpdateMailbox(site.ID, id, mailboxOpts(r)), "Căsuță actualizată"
 		case "mailbox/password":
