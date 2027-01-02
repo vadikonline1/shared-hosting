@@ -148,9 +148,24 @@ func (m *Manager) recordMail(lines []string, pos outmail.LogPos) error {
 	}
 	b, _ := json.Marshal(pos)
 	oldest := time.Now().AddDate(0, 0, -m.MailLogKeep())
-	return m.Store.MailLog(func(t *store.MailLogTx) error {
+	refused := map[int64]string{}
+	err = m.Store.MailLog(func(t *store.MailLogTx) error {
 		for _, ev := range evs {
 			if ev.At.Before(oldest) {
+				continue
+			}
+			if ev.Kind == outmail.EvNoAuth {
+				site, user := bySlug[ev.Site], ev.User
+				if user == "" {
+					user = "SMTP local"
+				}
+				first, err := t.RefusedNoAuth(site, user, ev.NRcpt, ev.At)
+				if err != nil {
+					return err
+				}
+				if first {
+					refused[site] = user
+				}
 				continue
 			}
 			if err := recordEvent(t, ev, bySlug, byDomain); err != nil {
@@ -159,6 +174,13 @@ func (m *Manager) recordMail(lines []string, pos outmail.LogPos) error {
 		}
 		return t.Setting(settingMailLogPos, string(b))
 	})
+	if err != nil {
+		return err
+	}
+	for id, user := range refused {
+		go m.tellNoAuth(id, user)
+	}
+	return nil
 }
 
 func recordEvent(t *store.MailLogTx, ev outmail.LogEvent, bySlug, byDomain map[string]int64) error {
@@ -323,6 +345,9 @@ func (m *Manager) judge(now time.Time, key string, siteID int64, first time.Time
 	var sample []string
 	for _, x := range list {
 		s := outmail.SentMail{At: x.At, Subject: x.Subject, HFrom: x.HFrom, Score: x.Score, Trans: x.Trans, NRcpt: x.NRcpt}
+		if x.Hold == store.HoldNoAuth {
+			continue // refused, so it did no harm: not a reason to stop a site
+		}
 		if x.Status == "limit" {
 			s.Limit, s.NRcpt = x.NRcpt, 0
 		} else if len(sample) < 5 {

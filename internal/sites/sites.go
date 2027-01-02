@@ -157,6 +157,8 @@ type Manager struct {
 	// OutQueue reads and changes Exim's queue (mail held for quarantined
 	// sites); nil when the mail server isn't installed.
 	OutQueue *outmail.Queue
+	// AdminMail is the only address that gets mail sent without a login.
+	AdminMail string
 	// EximLog is Exim's main log, the source of the mail journal ("" = off).
 	EximLog string
 

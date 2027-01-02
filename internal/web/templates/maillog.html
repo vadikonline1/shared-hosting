@@ -8,7 +8,7 @@
 {{$d := .Data}}
 {{if $d.Message}}{{with $d.Message}}
 <div class="page-head">
-  <div><h1>{{if eq .Status "limit"}}Căsuță peste limita pe oră{{else if .Subject}}{{.Subject}}{{else}}(fără subiect){{end}}</h1><p>{{template "mailStatus" .Status}} {{time .At}} · trimis de <b>{{$d.Name}}</b></p></div>
+  <div><h1>{{if eq .Hold "fara-autentificare"}}Trimitere fără autentificare{{else if eq .Status "limit"}}Căsuță peste limita pe oră{{else if .Subject}}{{.Subject}}{{else}}(fără subiect){{end}}</h1><p>{{template "mailStatus" .Status}} {{time .At}} · trimis de <b>{{$d.Name}}</b></p></div>
   <div class="actions"><a class="btn ghost" href="{{$d.Base}}"><svg><use href="/static/icons.svg#arrow-left"/></svg>Înapoi</a>
   {{if and $.Admin (eq .Status "held")}}<a class="btn" href="/quarantine/msg/{{.EximID}}"><svg><use href="/static/icons.svg#search"/></svg>Vezi conținutul</a>{{end}}</div>
 </div>
@@ -61,7 +61,7 @@
   <div class="stat"><span class="stat-icon"><svg class="i"><use href="/static/icons.svg#mail"/></svg></span><div><div class="stat-label">Mesaje</div><div class="stat-value">{{$d.Totals.Messages}}</div><div class="stat-meta">către {{$d.Totals.Rcpts}} destinatari</div></div></div>
   <div class="stat"><span class="stat-icon green"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg></span><div><div class="stat-label">Livrate</div><div class="stat-value">{{$d.Totals.Sent}}</div><div class="stat-meta">destinatari</div></div></div>
   <div class="stat"><span class="stat-icon{{if $d.Totals.Failed}} red{{end}}"><svg class="i"><use href="/static/icons.svg#x"/></svg></span><div><div class="stat-label">Nelivrate</div><div class="stat-value">{{$d.Totals.Failed}}</div><div class="stat-meta">destinatari</div></div></div>
-  <div class="stat"><span class="stat-icon amber"><svg class="i"><use href="/static/icons.svg#shield"/></svg></span><div><div class="stat-label">Reținute</div><div class="stat-value">{{$d.Totals.Held}}</div><div class="stat-meta">{{if $d.Totals.Refused}}{{$d.Totals.Refused}} refuzați peste limită{{else}}mesaje{{end}}</div></div></div>
+  <div class="stat"><span class="stat-icon amber"><svg class="i"><use href="/static/icons.svg#shield"/></svg></span><div><div class="stat-label">Reținute</div><div class="stat-value">{{$d.Totals.Held}}</div><div class="stat-meta">{{if $d.Totals.Refused}}{{$d.Totals.Refused}} destinatari refuzați{{else}}mesaje{{end}}</div></div></div>
 </div>
 
 <section class="card">
@@ -79,7 +79,7 @@
     <tbody>{{range $d.List}}<tr>
       <td class="mute nowrap">{{time .At}}</td>
       <td class="wrap-any"><span class="cell-main">{{or .HFrom .Sender "–"}}</span><div class="mute small">{{if eq .Status "limit"}}{{.NRcpt}} destinatari refuzați{{else}}→ {{.FirstRcpt}}{{if gt .NRcpt 1}} (din {{.NRcpt}}){{end}}{{end}}{{if and (not $d.Site) (eq .Source "site")}} · site {{.Domain}}{{else if eq .Source "mailbox"}} · căsuță{{else if eq .Source "local"}} · server{{end}}</div></td>
-      <td class="wrap-any">{{if .Subject}}{{.Subject}}{{else if eq .Status "limit"}}<span class="mute">limita pe oră a căsuței</span>{{else}}<span class="mute">(fără subiect)</span>{{end}}{{if .Script}}<div class="mute small">{{.Script}}</div>{{end}}</td>
+      <td class="wrap-any">{{if .Subject}}{{.Subject}}{{else if eq .Status "limit"}}<span class="mute">{{if eq .Hold "fara-autentificare"}}fără autentificare{{else}}limita pe oră a căsuței{{end}}</span>{{else}}<span class="mute">(fără subiect)</span>{{end}}{{if .Script}}<div class="mute small">{{.Script}}</div>{{end}}</td>
       <td>{{template "mailStatus" .Status}}</td>
       <td class="hide-sm">{{template "mailScoreCell" .Score}}</td>
       <td class="actions"><a class="btn ghost sm" href="{{$d.Base}}/{{.ID}}">Detalii</a></td></tr>
@@ -92,7 +92,7 @@
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#activity"/></svg>Cine trimite cel mai mult</h2><p>Primii 10, pentru filtrele de mai sus.</p></div></div>
   <div class="table-wrap"><table>
     <thead><tr><th>Expeditor</th><th>Mesaje</th><th>Destinatari</th><th>Livrate</th><th>Nelivrate</th><th class="hide-sm">Reținute</th><th class="hide-sm">Scor maxim</th></tr></thead>
-    <tbody>{{range $d.Senders}}<tr><td class="wrap-any"><a href="{{$d.Base}}?key={{.Key}}&amp;period={{$d.Period}}">{{.Name}}</a>{{if .Refused}} <span class="badge err">peste limită</span>{{end}}</td><td>{{.Messages}}</td><td>{{.Rcpts}}</td><td>{{.Sent}}</td><td>{{.Failed}}</td><td class="hide-sm">{{.Held}}</td><td class="hide-sm">{{template "mailScoreCell" .MaxScore}}</td></tr>
+    <tbody>{{range $d.Senders}}<tr><td class="wrap-any"><a href="{{$d.Base}}?key={{.Key}}&amp;period={{$d.Period}}">{{.Name}}</a>{{if .Refused}} <span class="badge err">refuzuri</span>{{end}}</td><td>{{.Messages}}</td><td>{{.Rcpts}}</td><td>{{.Sent}}</td><td>{{.Failed}}</td><td class="hide-sm">{{.Held}}</td><td class="hide-sm">{{template "mailScoreCell" .MaxScore}}</td></tr>
     {{else}}<tr><td colspan="7" class="empty">Nimeni, deocamdată.</td></tr>{{end}}</tbody>
   </table></div>
 </section>

@@ -18,7 +18,9 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"os/user"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/template"
@@ -219,8 +221,29 @@ table inet hpanel {
     {{if .Family}}{{.Family}} saddr {{.Source}} {{end}}{{.Proto}} dport {{.Port}} {{if eq .Proto "tcp"}}ct state new {{end}}accept
 {{- end}}
   }
+
+  # Only the mail server talks to other mail servers: a script on a site can't
+  # go around its limits and logins. Sending with a login uses 465 or 587.
+  chain output {
+    type filter hook output priority filter; policy accept;
+    oif != "lo" tcp dport 25 meta skuid != { {{.Mailers}} } reject with tcp reset
+  }
 }
 `))
+
+// mailers are the Linux users that may connect to port 25 of other servers:
+// root and Exim's.
+var mailers = func() []int {
+	out := []int{0}
+	for _, n := range []string{"exim", "Debian-exim"} {
+		if u, err := user.Lookup(n); err == nil {
+			if id, err := strconv.Atoi(u.Uid); err == nil {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
 
 func joinPorts(p []int) string {
 	p = slices.Clone(p)
@@ -271,7 +294,7 @@ func Render(b Base, rules []Rule) (string, error) {
 		}
 	}
 	var buf bytes.Buffer
-	err := nftTpl.Execute(&buf, map[string]any{"TCP": joinPorts(b.PublicTCP), "UDP": joinPorts(b.PublicUDP), "Rules": rs, "Drops": drops})
+	err := nftTpl.Execute(&buf, map[string]any{"TCP": joinPorts(b.PublicTCP), "UDP": joinPorts(b.PublicUDP), "Rules": rs, "Drops": drops, "Mailers": joinPorts(mailers())})
 	return buf.String(), err
 }
 

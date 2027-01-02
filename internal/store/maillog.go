@@ -195,6 +195,29 @@ func (t *MailLogTx) Refused(addr string, siteID int64, at time.Time) error {
 	return err
 }
 
+// HoldNoAuth is the hold of mail refused because it came without a login.
+const HoldNoAuth = "fara-autentificare"
+
+// RefusedNoAuth counts n recipients a site's code (or a Linux user, siteID 0)
+// wanted to write to without a login: one row per sender and hour. first
+// says that there was none in the 24 hours before.
+func (t *MailLogTx) RefusedNoAuth(siteID int64, user string, n int, at time.Time) (first bool, err error) {
+	key, source, from := LocalSender(user), "local", user
+	if siteID != 0 {
+		key, source, from = SiteSender(siteID), "site", ""
+	}
+	var seen int
+	if err := t.tx.QueryRow(`SELECT COUNT(*) FROM out_messages WHERE sender_key=? AND hold=? AND updated_at>=?`,
+		key, HoldNoAuth, t.now-86400).Scan(&seen); err != nil {
+		return false, err
+	}
+	_, err = t.tx.Exec(`INSERT INTO out_messages(exim_id, at, updated_at, site_id, source, sender_key, sender, hfrom, nrcpt, hold, status)
+		VALUES(?,?,?,?,?,?,?,?,?,?,'limit')
+		ON CONFLICT(exim_id) DO UPDATE SET nrcpt=nrcpt+excluded.nrcpt, updated_at=excluded.updated_at`,
+		fmt.Sprintf("noauth:%s:%d", key, at.Truncate(time.Hour).Unix()), at.Unix(), t.now, nullID(siteID), source, key, from, from, n, HoldNoAuth)
+	return seen == 0, err
+}
+
 // MailFilter selects messages of the journal.
 type MailFilter struct {
 	SiteID int64  // 0 = all

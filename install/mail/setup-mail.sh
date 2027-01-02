@@ -43,6 +43,12 @@ install -d -o "$PANEL_USER" -g hpmail -m 2750 "$MAIL_DIR" "$MAIL_DIR/dkim" "$MAI
 for f in domains mailboxes aliases dkim_domains passwd outsites sendonly copies_cc copies_bcc tls_names webmail; do
   [[ -f "$MAIL_DIR/$f" ]] || install -o "$PANEL_USER" -g hpmail -m 0640 /dev/null "$MAIL_DIR/$f"
 done
+# Who gets local mail sent without a login. Everyone ("all") until the panel
+# that logs in itself has started once and writes the administrator's address.
+if [[ ! -f "$MAIL_DIR/noauth_to" ]]; then
+  echo "all:" > "$MAIL_DIR/noauth_to"
+  chown "$PANEL_USER:hpmail" "$MAIL_DIR/noauth_to"; chmod 0640 "$MAIL_DIR/noauth_to"
+fi
 if [[ ! -f "$MAIL_DIR/tls/cert.pem" ]]; then
   install -o "$PANEL_USER" -g hpmail -m 0640 "$TLS_CERT" "$MAIL_DIR/tls/cert.pem"
   install -o "$PANEL_USER" -g hpmail -m 0640 "$TLS_KEY" "$MAIL_DIR/tls/key.pem"

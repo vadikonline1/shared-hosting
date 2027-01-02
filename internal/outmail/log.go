@@ -23,15 +23,16 @@ const (
 	EvRemoved = "removed" // deleted from the queue
 	EvDone    = "done"    // "Completed"
 	EvLimit   = "limit"   // a mailbox was refused: over its hourly limit
+	EvNoAuth  = "noauth"  // "hpanel-noauth": local mail without a login, refused
 )
 
 // LogEvent is one line of the log.
 type LogEvent struct {
 	Kind string
-	ID   string // Exim message id ("" for EvLimit)
+	ID   string // Exim message id ("" for EvLimit, maybe for EvNoAuth)
 	At   time.Time
 
-	// EvMeta
+	// EvMeta (Site, NRcpt and User also for EvNoAuth)
 	Site, Hold, HFrom, Script, Cwd string
 	NRcpt                          int
 	Score                          *float64
@@ -70,6 +71,10 @@ func ParseLog(line string) (ev LogEvent, ok bool) {
 	t := line[len(pre):]
 	id, rest, _ := strings.Cut(t, " ")
 	if !ValidID(id) {
+		if id == "hpanel-noauth" {
+			ev.parseNoAuth(rest)
+			return ev, true
+		}
 		if head, _, ok := strings.Cut(t, " rejected RCPT "); ok && strings.HasSuffix(t, ": hpanel-limit") {
 			ev.Kind, ev.Auth = EvLimit, authID(strings.Fields(head))
 			return ev, ev.Auth != ""
@@ -82,6 +87,8 @@ func ParseLog(line string) (ev LogEvent, ok bool) {
 	case "hpanel-out":
 		ev.Kind = EvMeta
 		ev.parseMeta(rest)
+	case "hpanel-noauth":
+		ev.parseNoAuth(rest)
 	case "<=":
 		ev.Kind = EvIn
 		ev.parseIn(rest)
@@ -120,12 +127,20 @@ func ParseLog(line string) (ev LogEvent, ok bool) {
 	return ev, true
 }
 
+func (ev *LogEvent) parseNoAuth(s string) {
+	ev.parseMeta(s)
+	ev.Kind = EvNoAuth
+	ev.NRcpt = max(ev.NRcpt, 1)
+}
+
 func (ev *LogEvent) parseMeta(s string) {
 	for _, f := range strings.Fields(s) {
 		k, v, _ := strings.Cut(f, "=")
 		switch k {
 		case "site":
 			ev.Site = v
+		case "user":
+			ev.User = v
 		case "n":
 			ev.NRcpt, _ = strconv.Atoi(v)
 		case "score":
@@ -192,7 +207,10 @@ func (ev *LogEvent) parseIn(s string) {
 func authID(fields []string) string {
 	for i := len(fields) - 1; i >= 0; i-- {
 		if a, ok := strings.CutPrefix(fields[i], "A="); ok {
-			_, id, _ := strings.Cut(a, ":")
+			mech, id, _ := strings.Cut(a, ":")
+			if mech == "hp_panel" {
+				return "" // the panel itself, not a mailbox
+			}
 			return strings.ToLower(id)
 		}
 	}

@@ -71,6 +71,15 @@
   </form>
 </section>
 <section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#lock"/></svg>Trimitere fără autentificare</h2><p>Ce trimite codul site-urilor fără parolă (PHP <code>mail()</code>, cron, SMTP pe 127.0.0.1).</p></div></div>
+  <form method="post" action="/quarantine/noauth" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label class="check"><input type="checkbox" name="only" value="1" {{if .NoAuth}}checked{{end}}> permite doar mesaje către administrator{{with .AdminMail}} ({{.}}){{end}}</label>
+    <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Un script pus de un atacator nu poate trimite spam, pentru că nu are parola unei căsuțe. Formularele site-urilor trebuie să se autentifice cu o căsuță: server <code>127.0.0.1</code>, port 587, fără criptare, adresa și parola căsuței. Ce se refuză apare în <a href="/maillog?status=limit">Jurnal e-mail</a>.</span></p>
+    <div class="form-actions"><button class="sm">Salvează</button></div>
+  </form>
+</section>
+<section class="card">
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#stop"/></svg>Carantină manuală</h2><p>Oprește un site suspect și reține tot ce trimite, fără să aștepți o limită.</p></div></div>
   <form method="post" action="/quarantine/add" class="stack" data-confirm="Pui site-ul în carantină? Va fi oprit.">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">

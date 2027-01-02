@@ -341,6 +341,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /sites/{id}/maillog/{msg}", s.siteMailLogMessage)
 	authed.HandleFunc("GET /quarantine", adminOnly(s.quarantinePage))
 	authed.HandleFunc("POST /quarantine/defaults", adminOnly(s.quarantineDefaults))
+	authed.HandleFunc("POST /quarantine/noauth", adminOnly(s.quarantineNoAuth))
 	authed.HandleFunc("POST /quarantine/add", adminOnly(s.quarantineAdd))
 	authed.HandleFunc("POST /quarantine/{qid}/release", adminOnly(s.quarantineRelease))
 	authed.HandleFunc("GET /quarantine/msg/{msg}", adminOnly(s.heldMessage))

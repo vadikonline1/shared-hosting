@@ -18,6 +18,9 @@
 //	passwd         Dovecot passwd-file with $6$ hashes        (Dovecot)
 //	webmail        temporary passwords, mailboxes opened from  (Dovecot)
 //	               the panel (webmail.go)
+//	panel_key      the panel's login for sending (package notify)     (Exim)
+//	noauth_to      who gets local mail sent without a login    (Exim)
+//	               (package outmail)
 //	tls/           certificate and key for IMAP/SMTP          (both)
 //	tls_names      "mail.domain: domain" when tls/<domain>.pem (both)
 //	               and .key are for clients asking for that name
@@ -224,6 +227,20 @@ func writeFile(path string, b []byte) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// PanelKeyFile is where the panel's login for Exim is.
+func PanelKeyFile(dir string) string { return filepath.Join(dir, "panel_key") }
+
+// PanelKey makes the login, unless there is one.
+func (d *Dir) PanelKey() error {
+	p := PanelKeyFile(d.Path)
+	if b, err := os.ReadFile(p); err == nil && len(b) >= 32 {
+		return nil
+	}
+	k := make([]byte, 32)
+	_, _ = rand.Read(k) // crypto/rand never fails
+	return writeFile(p, fmt.Appendf(nil, "%x", k))
 }
 
 func (d *Dir) keyPath(domain string) string {

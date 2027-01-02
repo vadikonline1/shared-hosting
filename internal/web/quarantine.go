@@ -32,7 +32,8 @@ func heldViews(list []outmail.Held) []heldView {
 }
 
 func (s *Server) quarantinePage(w http.ResponseWriter, r *http.Request) {
-	data := map[string]any{"On": s.Sites.OutmailOn(), "Defaults": s.Sites.OutDefaults(), "Builtin": sites.DefaultOutLimits}
+	data := map[string]any{"On": s.Sites.OutmailOn(), "Defaults": s.Sites.OutDefaults(), "Builtin": sites.DefaultOutLimits,
+		"NoAuth": s.Sites.NoAuthOnlyAdmin(), "AdminMail": s.Sites.AdminMail}
 	all, err := s.Store.Quarantines(100)
 	held, herr := s.Sites.HeldMail(r.Context(), "")
 	if err == nil {
@@ -100,6 +101,15 @@ func (s *Server) quarantineDefaults(w http.ResponseWriter, r *http.Request) {
 		err = s.Sites.SetOutDefaults(l)
 	}
 	back(w, r, "/quarantine", err, "Limitele implicite au fost salvate")
+}
+
+func (s *Server) quarantineNoAuth(w http.ResponseWriter, r *http.Request) {
+	on := r.FormValue("only") == "1"
+	msg := "Oricine de pe server poate trimite din nou e-mail fără autentificare"
+	if on {
+		msg = "Fără autentificare se poate scrie doar administratorului"
+	}
+	back(w, r, "/quarantine", s.Sites.SetNoAuthOnlyAdmin(on), msg)
 }
 
 func (s *Server) quarantineAdd(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +208,7 @@ func (s *Server) outmailData(site *store.Site, data map[string]any) {
 	}
 	p := s.Store.OutPolicy(site.ID)
 	data["Out"] = map[string]any{"Policy": p, "Limits": s.Sites.OutLimits(p), "Defaults": s.Sites.OutDefaults(),
-		"Senders": strings.ReplaceAll(p.TransSenders, ",", ", ")}
+		"NoAuth": s.Sites.NoAuthOnlyAdmin(), "Senders": strings.ReplaceAll(p.TransSenders, ",", ", ")}
 	if q, err := s.Store.ActiveQuarantine(site.ID); err == nil {
 		data["Quarantine"] = q
 	}
