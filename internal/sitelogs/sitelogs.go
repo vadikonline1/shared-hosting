@@ -143,48 +143,95 @@ func (d *Dir) List() (live, archives []File, err error) {
 	return live, archives, nil
 }
 
-// Tail returns the last n lines of a log. Right after a rotation the log is
-// short, so the rest comes from the newest archive (kept uncompressed).
-func (d *Dir) Tail(base string, n int, archives []File) string {
-	var out []string
-	if f, fi, err := d.open(base); err == nil {
-		out = lastLines(f, fi.Size(), n)
-		f.Close()
-	}
-	if len(out) < n {
+// Chunk is what a page shows of a log, or what was added since it asked last.
+type Chunk struct {
+	Text  string `json:"text,omitempty"`
+	Pos   string `json:"pos"`             // to be given back for the next lines
+	Reset bool   `json:"reset,omitempty"` // Text replaces what is shown
+	Size  int64  `json:"-"`
+}
+
+// Follow returns the lines added to a log after pos. For an empty pos, and
+// when the log can't be continued from there (rotated, emptied, grown too
+// much, or pos is inside a line), it returns the last n lines instead.
+//
+// Right after a rotation the log is short, so the rest of them comes from the
+// newest archive (kept uncompressed).
+func (d *Dir) Follow(base, pos string, n int) Chunk {
+	f, fi, err := d.open(base)
+	c, out, more := follow(f, fi, err, pos, n)
+	if more {
+		_, archives, _ := d.List()
 		for _, a := range archives {
 			if a.Base != base {
 				continue
 			}
-			if f, fi, err := d.open(a.Name); err == nil && !a.Gz {
-				out = append(lastLines(f, fi.Size(), n-len(out)), out...)
+			if f, fi, err := d.open(a.Name); err == nil {
+				if !a.Gz {
+					out = append(lastLines(f, 0, fi.Size(), n-len(out)), out...)
+				}
 				f.Close()
 			}
 			break
 		}
 	}
-	return strings.Join(out, "\n")
+	c.Text = strings.Join(out, "\n")
+	return c
 }
 
-// TailFile is Tail for a log outside the site's directory.
-func TailFile(path string, n int) string {
+// FollowFile is Follow for a log outside the site's directory.
+func FollowFile(path, pos string, n int) Chunk {
 	f, fi, err := openRegular(func() (*os.File, error) { return os.OpenFile(path, os.O_RDONLY|openFlags, 0) })
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	return strings.Join(lastLines(f, fi.Size(), n), "\n")
+	c, out, _ := follow(f, fi, err, pos, n)
+	c.Text = strings.Join(out, "\n")
+	return c
 }
 
-func lastLines(r io.ReaderAt, size int64, n int) []string {
-	off := max(size-tailMax, 0)
+// follow reads an opened log and closes it. more: fewer than the last n lines
+// were found.
+func follow(f *os.File, fi fs.FileInfo, err error, pos string, n int) (c Chunk, out []string, more bool) {
+	var id uint64
+	if err == nil {
+		defer f.Close()
+		id, c.Size = fileID(fi), fi.Size()
+	}
+	c.Pos = fmt.Sprintf("%d-%d", id, c.Size)
+	if pos == c.Pos {
+		return c, nil, false
+	}
+	var oldID uint64
+	var off int64
+	if k, _ := fmt.Sscanf(pos, "%d-%d", &oldID, &off); k == 2 && err == nil && oldID == id &&
+		off >= 0 && off < c.Size && c.Size-off <= tailMax && lineStart(f, off) {
+		return c, lastLines(f, off, c.Size, n), false
+	}
+	c.Reset = true
+	if err == nil {
+		out = lastLines(f, 0, c.Size, n)
+	}
+	return c, out, len(out) < n
+}
+
+func lineStart(r io.ReaderAt, off int64) bool {
+	var b [1]byte
+	if off == 0 {
+		return true
+	}
+	_, err := r.ReadAt(b[:], off-1)
+	return err == nil && b[0] == '\n'
+}
+
+// lastLines returns the last n lines between from, which starts a line, and
+// size.
+func lastLines(r io.ReaderAt, from, size int64, n int) []string {
+	off := max(size-tailMax, from)
 	b := make([]byte, size-off)
 	k, err := r.ReadAt(b, off)
 	if err != nil && err != io.EOF {
 		return nil
 	}
 	b = b[:k]
-	if off > 0 { // starts in the middle of a line
+	if off > from { // starts in the middle of a line
 		if i := bytes.IndexByte(b, '\n'); i >= 0 {
 			b = b[i+1:]
 		}

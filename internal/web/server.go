@@ -111,29 +111,31 @@ func user(r *http.Request) *store.User {
 	return u
 }
 
+func humanSize(v any) string {
+	var n int64
+	switch x := v.(type) {
+	case int64:
+		n = x
+	case uint64:
+		n = int64(x)
+	case int:
+		n = int64(x)
+	}
+	switch {
+	case n >= 1<<40:
+		return fmt.Sprintf("%.1f TiB", float64(n)/(1<<40))
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
+}
+
 var funcs = template.FuncMap{
-	"size": func(v any) string {
-		var n int64
-		switch x := v.(type) {
-		case int64:
-			n = x
-		case uint64:
-			n = int64(x)
-		case int:
-			n = int64(x)
-		}
-		switch {
-		case n >= 1<<40:
-			return fmt.Sprintf("%.1f TiB", float64(n)/(1<<40))
-		case n >= 1<<30:
-			return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30))
-		case n >= 1<<20:
-			return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
-		case n >= 1<<10:
-			return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
-		}
-		return fmt.Sprintf("%d B", n)
-	},
+	"size":          humanSize,
 	"addrs":         func(s string) string { return strings.ReplaceAll(s, ",", ", ") },
 	"genpass":       genPassword,
 	"ttl":           pagecache.TTLName,
@@ -280,6 +282,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("POST /sites/{id}/dns/restore", s.dnsRestore)
 	authed.HandleFunc("POST /dns/sync", adminOnly(s.dnsSyncAll))
 	authed.HandleFunc("GET /sites/{id}/logs", s.logs)
+	authed.HandleFunc("GET /sites/{id}/logs/live", s.logsLive)
 	authed.HandleFunc("GET /sites/{id}/logs/download", s.logDownload)
 	authed.HandleFunc("POST /sites/{id}/cron", s.cronAdd)
 	authed.HandleFunc("POST /sites/{id}/cron/{job}/{op}", s.cronOp)

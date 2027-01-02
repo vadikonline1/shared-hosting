@@ -180,6 +180,10 @@ func (f *fakeApps) Logs(_ context.Context, n string, _ int) (string, error) {
 	return cmp.Or(f.logs, "ascult pe 20000\n"), nil
 }
 
+func (f *fakeApps) ProjectLogs(ctx context.Context, n string, tail int) (string, error) {
+	return f.Logs(ctx, n, tail)
+}
+
 func (f *fakeApps) CPULimits(context.Context) (bool, error) { return !f.noCPU, nil }
 
 // Own does what Docker does with the mounts of a new container. A program

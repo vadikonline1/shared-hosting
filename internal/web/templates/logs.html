@@ -3,10 +3,11 @@
 {{$s := .Data.Site}}{{$d := .Data}}
 {{template "siteHead" .}}
 {{template "siteTabs" .}}
-<p class="row"><span class="small">Ultimele</span>{{range $d.Lines}}<a class="btn sm{{if ne $d.N .}} ghost{{end}}"{{if eq $d.N .}} aria-current="true"{{end}} href="/sites/{{$s.ID}}/logs?host={{$d.Host}}&amp;n={{.}}">{{.}}</a>{{end}}<span class="small">de rânduri. Pentru rest, descarcă fișierul.</span></p>
+<div class="row log-bar"><span class="small">Ultimele</span>{{range $d.Lines}}<a class="btn sm{{if ne $d.N .}} ghost{{end}}"{{if eq $d.N .}} aria-current="true"{{end}} href="/sites/{{$s.ID}}/logs?host={{$d.Host}}&amp;n={{.}}">{{.}}</a>{{end}}<span class="small">de rânduri. Pentru rest, descarcă fișierul.</span>
+  <span class="log-live" data-live="/sites/{{$s.ID}}/logs/live?host={{$d.Host}}&amp;n={{$d.N}}" data-max="{{$d.N}}" hidden><span class="badge on" role="status">Live</span><button type="button" class="ghost sm"><svg><use href="/static/icons.svg#stop"/></svg><span>Oprește</span></button></span></div>
 {{range $d.Cards}}
-<section class="card"><div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#{{.Icon}}"/></svg>{{.Title}}</h2>{{if .Path}}<p class="small"><code>{{.Path}}</code>{{if .File}}, {{size .Size}}{{end}}</p>{{end}}</div>
-  {{if .File}}<a class="btn ghost sm" href="/sites/{{$s.ID}}/logs/download?f={{.File}}" aria-label="Descarcă {{or .Path .Title}}"><svg><use href="/static/icons.svg#download"/></svg>Descarcă</a>{{end}}</div><pre class="log">{{or .Text "— gol —"}}</pre></section>
+<section class="card"><div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#{{.Icon}}"/></svg>{{.Title}}</h2>{{if .Path}}<p class="small"><code>{{.Path}}</code><span data-size>{{if .Size}}, {{size .Size}}{{end}}</span></p>{{end}}</div>
+  {{if .File}}<a class="btn ghost sm" href="/sites/{{$s.ID}}/logs/download?f={{.File}}" aria-label="Descarcă {{or .Path .Title}}"{{if and .Path (not .Size)}} hidden{{end}}><svg><use href="/static/icons.svg#download"/></svg>Descarcă</a>{{end}}</div><pre class="log" tabindex="0" aria-label="{{.Title}}" data-log="{{.ID}}" data-pos="{{.Pos}}"{{if .Slow}} data-slow{{end}}>{{.Text}}</pre></section>
 {{end}}
 <section class="card"><div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#archive"/></svg>Fișiere mai vechi</h2><p>Se face un fișier nou în fiecare zi, sau mai devreme dacă logul crește prea mult.</p></div></div>
   {{if $d.Archives}}<div class="table-wrap"><table>
