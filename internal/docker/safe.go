@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -243,13 +244,21 @@ func (c *checker) path(v any) error {
 
 // Binds are the directories and files of the project that its containers
 // mount, relative to it: their data lives there. The whole project is not one.
-func (p *ComposeProject) Binds() []string {
+func (p *ComposeProject) Binds() []string { return p.binds(false) }
+
+// WriteBinds are the Binds that a container may write.
+func (p *ComposeProject) WriteBinds() []string { return p.binds(true) }
+
+func (p *ComposeProject) binds(writable bool) []string {
 	var out []string
 	for _, s := range p.Services {
 		for _, v := range s.Volumes {
-			src := ""
+			src, ro := "", false
 			switch x := v.(type) {
 			case string:
+				if f := strings.Split(x, ":"); len(f) == 3 {
+					ro = slices.Contains(strings.Split(f[2], ","), "ro")
+				}
 				if a, _, ok := strings.Cut(x, ":"); ok && strings.HasPrefix(a, ".") {
 					src = a
 				}
@@ -257,6 +266,10 @@ func (p *ComposeProject) Binds() []string {
 				if x["type"] == "bind" {
 					src, _ = x["source"].(string)
 				}
+				ro, _ = x["read_only"].(bool)
+			}
+			if writable && ro {
+				continue
 			}
 			if src = filepath.ToSlash(filepath.Clean(src)); src != "." && filepath.IsLocal(src) {
 				out = append(out, src)
