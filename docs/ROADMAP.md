@@ -80,7 +80,7 @@ Fiecare etapă se termină cu ceva utilizabil pe un server real.
 - [x] Extensii PHP pornite și oprite per site, extensii implicite pe server și php.ini per site (site → PHP, Setări → PHP)
 - [x] Canale de notificare pentru fiecare utilizator (Telegram, e-mail, Slack, Discord), conectate doar cu codul din mesajul de test
 - [x] Atacuri asupra site-urilor: notificare la început și la sfârșit pentru admin și proprietar, pagina Atacuri și avertizare în tot panelul
-- [x] Vulnerabilități: scanare în fiecare noapte, versiunea curentă și cea necesară, notificări pentru admin și proprietar, oprirea site-urilor care pot fi preluate până la remedierea confirmată
+- [x] Vulnerabilități: scanare în fiecare noapte, versiunea curentă și cea necesară, notificări pentru admin și proprietar, blocarea site-urilor care pot fi preluate: 7 zile deschise doar pentru oameni, apoi oprite până la remedierea confirmată
 - [x] Boți răi și crawlere AI refuzate după nume, cu alegere pe server și pe fiecare site, și lista roboților văzuți
 - [x] Filtru web pentru site-uri: SQL injection, XSS și alte atacuri oprite înainte să ajungă la site, cu alegere pe server și pe site și excepții din panel
 - [x] Logurile site-urilor: rotire pe zile și după mărime, ultimele 100/300/500 de rânduri în pagină, restul prin descărcare

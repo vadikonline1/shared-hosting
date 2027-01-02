@@ -1,15 +1,19 @@
 package web
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
+	"github.com/vadikonline1/shared-hosting/internal/gate"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/vulnscan"
@@ -72,6 +76,10 @@ func TestVulnerabilities(t *testing.T) {
 		return body
 	}
 
+	if m.VulnDays() != 7 {
+		t.Error("default days")
+	}
+	e.post("/vulns/settings", url.Values{"hour": {"2"}, "pause": {"1"}, "days": {"0"}})
 	e.post("/vulns/scan", url.Values{})
 	if !suspended() || len(admin) != 1 || len(owner) != 1 {
 		t.Fatalf("suspended %v, admin %q, owner %q", suspended(), admin, owner)
@@ -82,7 +90,7 @@ func TestVulnerabilities(t *testing.T) {
 		}
 	}
 	_, body := e.get("/vulns")
-	for _, w := range []string{"<code>6.0</code>", "<code>6.9</code>", "downloads.wordpress.org/plugin/filer.zip", "oprit până la remediere", "Pornește fără remediere"} {
+	for _, w := range []string{"<code>6.0</code>", "<code>6.9</code>", "downloads.wordpress.org/plugin/filer.zip", "oprit până la remediere", "Deblochează fără remediere"} {
 		if !strings.Contains(body, w) {
 			t.Errorf("page lacks %q", w)
 		}
@@ -156,6 +164,102 @@ func TestVulnerabilities(t *testing.T) {
 		t.Error("paused although turned off")
 	}
 
+	// The days to update in: open to people, closed to the rest.
+	e.post("/sites/1/hosts", url.Values{"host": {"blog.unu.ro"}})
+	conf := func(slug string) string {
+		b, _ := os.ReadFile(filepath.Join(e.conf, "vhosts", "site_"+slug+".conf"))
+		return string(b)
+	}
+	e.post("/vulns/settings", url.Values{"hour": {"3"}, "pause": {"1"}, "days": {"7"}})
+	admin, owner = nil, nil
+	op("scan", url.Values{})
+	b, err := m.Store.ActiveVulnBlock(1)
+	if err != nil || suspended() || !b.Open() || time.Until(b.OpenUntil) < 6*24*time.Hour || !strings.Contains(conf("unu_ro"), "hpanel_gate=") || strings.Contains(conf("doi_ro"), "hpanel_gate") {
+		t.Fatalf("not guarded: %+v %v", b, err)
+	}
+	if list, _ := m.Store.SiteHosts(1); len(list) == 1 && !strings.Contains(conf("unu_ro-h1"), "hpanel_gate=") {
+		t.Error("the other domain is not guarded")
+	}
+	if len(owner) != 1 || !strings.Contains(owner[0], "de rezolvat până la") || len(admin) != 1 || !strings.Contains(admin[0], "Închis pentru boți") {
+		t.Errorf("messages: %q %q", admin, owner)
+	}
+	if body := op("confirm", url.Values{}); !strings.Contains(body, "încă vulnerabil") {
+		t.Error("confirmed without a fix")
+	}
+	hosts, _ := m.HealthHosts()
+	for _, h := range hosts {
+		if h.Stopped != (h.SiteID == 1) {
+			t.Errorf("health check of %s: stopped=%v", h.Host, h.Stopped)
+		}
+	}
+	ask := func(host, method, path, form string) (int, string, []*http.Cookie) {
+		t.Helper()
+		r, _ := http.NewRequest(method, e.url+path, strings.NewReader(form))
+		r.Host = host
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		out, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(out), resp.Cookies()
+	}
+	if code, _, _ := ask("doi.ro", "GET", gate.Path+"question", ""); code != 404 {
+		t.Error("a question for an open site")
+	}
+	if code, body, _ := ask("unu.ro", "POST", gate.Path, "x=1"); code != 503 || body != gate.Page {
+		t.Errorf("page: %d", code)
+	}
+	_, q, _ := ask("www.unu.ro", "GET", gate.Path+"question", "")
+	a := 0
+	for !gate.Check(b.GateKey, "www.unu.ro", q, strconv.Itoa(a), time.Now()) {
+		if a++; a > 10_000_000 {
+			t.Fatal("no answer: " + q)
+		}
+	}
+	form := "q=" + url.QueryEscape(q) + "&a="
+	if code, _, c := ask("www.unu.ro", "POST", gate.Path+"answer", form+"x"); code != 403 || len(c) != 0 {
+		t.Error("wrong answer accepted")
+	}
+	if code, _, c := ask("www.unu.ro", "POST", gate.Path+"answer", form+strconv.Itoa(a)); code != 200 || len(c) != 1 || !strings.Contains(conf("unu_ro"), c[0].Value) {
+		t.Errorf("right answer: %d %v", code, c)
+	}
+
+	// Over: stopped. An admin may give the days again; the fix ends it all.
+	admin = nil
+	m.Store.SetVulnBlockOpen(b.ID, time.Now().Add(-time.Minute), b.GateKey)
+	if err := m.VulnWindows(t.Context()); err != nil || !suspended() || len(admin) != 1 || !strings.Contains(admin[0], "termenul") {
+		t.Fatalf("not stopped: %v %q", err, admin)
+	}
+	m.VulnWindows(t.Context())
+	if !suspended() {
+		t.Error("opened again by itself")
+	}
+	op("reopen", url.Values{})
+	if suspended() {
+		t.Error("not opened again")
+	}
+	ver("6.9")
+	op("confirm", url.Values{})
+	if _, err := m.Store.ActiveVulnBlock(1); err == nil || suspended() || strings.Contains(conf("unu_ro"), "hpanel_gate") {
+		t.Error("still guarded after the fix")
+	}
+	// A site stopped before there were any days gets them, unless somebody
+	// stopped it by hand.
+	m.Store.AddVulnBlock(1, "x", false)
+	m.Store.SetSiteSuspended(1, true)
+	m.VulnWindows(t.Context())
+	if b, _ := m.Store.ActiveVulnBlock(1); suspended() || !b.Open() {
+		t.Error("an old block is not opened")
+	}
+	// Stopped by hand meanwhile: stays so after the fix.
+	e.post("/sites/1/suspend", url.Values{"on": {"1"}})
+	op("confirm", url.Values{})
+	if _, err := m.Store.ActiveVulnBlock(1); err == nil || !suspended() {
+		t.Error("the fix started a site stopped by hand")
+	}
+
 	e.post("/logout", url.Values{})
 	e.get("/login")
 	m.Store.SetEmail(uid, "")
@@ -164,7 +268,7 @@ func TestVulnerabilities(t *testing.T) {
 	if !strings.Contains(body, "unu.ro") || strings.Contains(body, "doi.ro") || strings.Contains(body, "Acceptă riscul") {
 		t.Error("client's page")
 	}
-	for _, o := range []string{"release", "accept", "unaccept"} {
+	for _, o := range []string{"release", "reopen", "accept", "unaccept"} {
 		if code, _ := e.post("/sites/1/vulns/"+o, url.Values{"note": {"x"}}); code != 403 {
 			t.Errorf("client may %s: %d", o, code)
 		}

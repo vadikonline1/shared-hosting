@@ -24,6 +24,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/vadikonline1/shared-hosting/internal/gate"
 	"github.com/vadikonline1/shared-hosting/internal/pagecache"
 	"github.com/vadikonline1/shared-hosting/internal/waf"
 )
@@ -85,6 +86,9 @@ type Site struct {
 	// rest by the website.
 	MountPath, MountUpstream string
 
+	// Gate are the cookies that let a visitor in (package gate); empty = the
+	// site is open to all.
+	Gate []string
 	// BotRules are rewrite rules that refuse robots (package bots).
 	BotRules string
 
@@ -571,7 +575,7 @@ func writeAtomicMode(path string, data []byte, mode os.FileMode, rename bool) er
 	return os.Rename(tmp.Name(), path)
 }
 
-var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe, "wafFile": waf.SiteFile, "wpPaths": wpPaths, "trim": func(s string) string { return strings.Trim(s, "/") }}
+var funcs = template.FuncMap{"join": strings.Join, "pathRe": pathRe, "wafFile": waf.SiteFile, "wpPaths": wpPaths, "gateRules": gateRules, "trim": func(s string) string { return strings.Trim(s, "/") }}
 
 // pathRe is a pattern for a file's URL path, relative to the served directory.
 func pathRe(rel string) string { return pagecache.PathPattern("/" + rel) }
@@ -752,6 +756,31 @@ const toHTTPS = `RewriteCond %{HTTPS} !on
 RewriteCond %{HTTP:X-Forwarded-Proto} !^https$ [NC]
 RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
 RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]`
+
+// gateParts answer a visitor without the cookie (package gate).
+const gateParts = `{{if .S.Gate}}
+extprocessor hpanel_gate {
+  type                    proxy
+  address                 {{.R.PanelUpstream}}
+  maxConns                20
+  initTimeout             10
+  retryTimeout            0
+  respBuffer              0
+}
+
+context ` + gate.Path + ` {
+  type                    proxy
+  handler                 hpanel_gate
+  addDefaultCharset       off
+}
+{{end}}`
+
+func gateRules(s Site) string {
+	if s.Cache.Rules != "" {
+		return gate.Rules(s.Gate, pagecache.PurgePath)
+	}
+	return gate.Rules(s.Gate)
+}
 
 const acmeContext = `
 context /.well-known/acme-challenge/ {
@@ -997,12 +1026,13 @@ module mod_security {
 module hpanel_body {
   ls_enabled              1
 }
-{{end}}` + wpAccess + acmeContext + `
+{{end}}` + gateParts + wpAccess + acmeContext + `
 rewrite {
   enable                  1
   autoLoadHtaccess        {{if .S.NoHtaccess}}0{{else}}1{{end}}
-{{- if or .S.SSL .S.MountUpstream (and .Hide (not .S.Cloud)) .S.DenyDirs .S.BotRules .S.Cache.Rules (and .S.Secrets (not .S.Upstream))}}
-  rules                   <<<END_rules{{if .S.BotRules}}
+{{- if or .S.SSL .S.MountUpstream (and .Hide (not .S.Cloud)) .S.DenyDirs .S.Gate .S.BotRules .S.Cache.Rules (and .S.Secrets (not .S.Upstream))}}
+  rules                   <<<END_rules{{if .S.Gate}}
+{{gateRules .S}}{{end}}{{if .S.BotRules}}
 {{.S.BotRules}}{{end}}{{if .S.Cache.Rules}}
 {{.S.Cache.Rules}}{{end}}` + hideFiles + `
 {{- if .S.SSL}}
