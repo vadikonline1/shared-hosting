@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // SQLite lets any value in any column, so the type of a new column comes from
@@ -132,6 +133,17 @@ func chooseType(ctx context.Context, src *sql.DB, tab string, c *column) (string
 		}
 		return "LONGTEXT"
 	}
+	binary := func() (string, error) {
+		if !c.keyed {
+			return "LONGBLOB", nil
+		}
+		var size int
+		err := src.QueryRowContext(ctx, `SELECT coalesce(max(length(CAST(`+n+` AS BLOB))),0) FROM `+lite(tab)).Scan(&size)
+		if err != nil || size > 255 {
+			return "LONGBLOB", err
+		}
+		return "VARBINARY(255)", nil // a whole value fits in a key
+	}
 	when := ""
 	switch {
 	case has("DATETIME", "TIMESTAMP"):
@@ -142,20 +154,26 @@ func chooseType(ctx context.Context, src *sql.DB, tab string, c *column) (string
 
 	numbers := ints + reals
 	switch {
-	case blobs > 0:
-		return "LONGBLOB", nil
+	// PHP (PDO) stores binary data as text, even in a BLOB column.
+	case blobs > 0, texts > 0 && has("BLOB"):
+		return binary()
 	case texts > 0 && numbers == 0 && when != "":
 		ok, err := allDates(ctx, src, tab, c, when == "DATE")
 		if err != nil || ok {
 			return when, err
 		}
-		return text(), nil
+		fallthrough
 	case texts > 0:
+		if ok, err := allUTF8(ctx, src, tab, c); err != nil {
+			return "", err
+		} else if !ok {
+			return binary()
+		}
 		return text(), nil
 	case numbers == 0 && when != "":
 		return when, nil
 	case numbers == 0 && has("BLOB"):
-		return "LONGBLOB", nil
+		return binary()
 	case numbers == 0 && (decl == "" || has("CHAR", "TEXT", "CLOB", "JSON", "UUID", "TIME")):
 		return text(), nil
 	case has("BOOL") && reals == 0 && lo.Float64 >= 0 && hi.Float64 <= 1:
@@ -174,6 +192,25 @@ func chooseType(ctx context.Context, src *sql.DB, tab string, c *column) (string
 		return "BIGINT", nil
 	}
 	return "DOUBLE", nil
+}
+
+// allUTF8 reports whether MariaDB can keep the texts of a column as text.
+func allUTF8(ctx context.Context, src *sql.DB, tab string, c *column) (bool, error) {
+	rs, err := src.QueryContext(ctx, "SELECT +"+lite(c.name)+" FROM "+lite(tab)+" WHERE typeof("+lite(c.name)+")='text'")
+	if err != nil {
+		return false, err
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var s sql.RawBytes
+		if err := rs.Scan(&s); err != nil {
+			return false, err
+		}
+		if !utf8.Valid(s) {
+			return false, nil
+		}
+	}
+	return true, rs.Err()
 }
 
 func allDates(ctx context.Context, src *sql.DB, tab string, c *column, day bool) (bool, error) {
@@ -307,6 +344,8 @@ func keys(ctx context.Context, conn *sql.Conn, t *table) (notes []string) {
 				if err == nil {
 					continue
 				}
+			} else if _, err := conn.ExecContext(ctx, "ALTER TABLE "+my(t.name)+" ADD UNIQUE INDEX "+name+" ("+list(i.cols, my)+") USING HASH"); err == nil {
+				continue // too long for a usual one; MariaDB compares the whole values
 			}
 			// Most often values that differ only by case or accents.
 			notes = append(notes, fmt.Sprintf("%s (%s) nu mai e unic", t.name, strings.Join(i.cols, ", ")))
