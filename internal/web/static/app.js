@@ -82,17 +82,21 @@
     });
 
     // Dialogs: <button data-open="id"> opens <dialog id>, [data-close] closes.
-    // Inputs with data-fill="x" get the data-x of the button that opened it.
+    // Inputs with data-fill="x" get the data-x of the button that opened it,
+    // elements with data-fill-text="x" get it as text, and a form with
+    // data-fill-action is sent to its data-action.
     $$("[data-open]").forEach((b) => b.addEventListener("click", () => {
       const d = document.getElementById(b.dataset.open);
       if (!d || !d.showModal) return;
       $$("[data-fill]", d).forEach((i) => { i.value = b.dataset[i.dataset.fill] || ""; });
+      $$("[data-fill-text]", d).forEach((i) => { i.textContent = b.dataset[i.dataset.fillText] || ""; });
+      $$("form[data-fill-action]", d).forEach((f) => { f.action = b.dataset.action; });
       d.showModal();
       const f = $("input:not([type=hidden]):not([type=radio])", d);
       if (!f) return;
       f.focus();
       // A filled in file name: select it without the extension.
-      if (f.dataset.fill) { const dot = f.value.lastIndexOf("."); f.setSelectionRange(0, dot > 0 ? dot : f.value.length); }
+      if (f.dataset.fill === "name") { const dot = f.value.lastIndexOf("."); f.setSelectionRange(0, dot > 0 ? dot : f.value.length); }
     }));
     $$("dialog").forEach((d) => {
       d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
@@ -296,7 +300,9 @@
   // Asks before submitting forms, or with buttons, marked data-confirm
   // (deletions).
   document.addEventListener("submit", (e) => {
-    const msg = (e.submitter && e.submitter.dataset.confirm) || (e.target.dataset && e.target.dataset.confirm);
+    let msg = (e.submitter && e.submitter.dataset.confirm) || (e.target.dataset && e.target.dataset.confirm);
+    const count = e.submitter && e.submitter.querySelector("[data-check-count]");
+    if (msg && count) msg = msg.replace("{n}", count.textContent); // "(3)"
     if (msg && !window.confirm(msg)) e.preventDefault();
   }, true);
 })();

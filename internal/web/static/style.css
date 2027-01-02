@@ -402,6 +402,7 @@ dialog[open]{animation:pop .18s var(--ease)}
 .path a{padding:2px 6px;border-radius:5px;color:var(--text-2)}
 .path a:hover{background:var(--surface-3);text-decoration:none}
 .path span{color:var(--muted)}
+.path a[aria-current]{color:var(--text);font-weight:500}
 .fm-name{display:flex;align-items:center;gap:10px;min-width:0}
 .fm-name svg{flex:none;color:var(--muted)}
 .fm-name svg.dir{color:#eab308}
