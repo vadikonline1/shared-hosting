@@ -23,4 +23,14 @@
     save: function () { write("hp-nav", nav.pos); write("hp-nav-mini", nav.mini ? "1" : "0"); nav.apply(); }
   };
   nav.apply();
+
+  // Some warnings were closed during this login: none paints until app.js has
+  // told them from the others.
+  try {
+    var closed = JSON.parse(read("hp-closed"));
+    if (closed && closed.login === root.getAttribute("data-login")) {
+      root.setAttribute("data-closing", "");
+      window.addEventListener("load", function () { root.removeAttribute("data-closing"); });
+    }
+  } catch (e) {}
 })();

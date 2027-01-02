@@ -45,7 +45,7 @@
     <input type="search" name="q" value="{{$v.Query}}" maxlength="100" placeholder="Caută pe wordpress.org" aria-label="Caută pe wordpress.org" required>
     <button class="ghost"><svg><use href="/static/icons.svg#search"/></svg>Caută</button>
   </form>
-  {{if $v.FoundErr}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{$v.FoundErr}}</div></div>
+  {{if $v.FoundErr}}<div class="alert err" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{$v.FoundErr}}</div></div>
   {{else if $v.Query}}
   <div class="table-wrap"><table>
     <thead><tr><th>Nume</th><th class="hide-sm">Detalii</th><th></th></tr></thead>
@@ -158,7 +158,7 @@ Atenție: {{.}}.{{end}}</div></div>{{end}}
 {{else if or (not $i) (not $i.Version)}}
 <section class="card">
   {{if $v.Refreshing}}<div class="alert info" data-poll="{{$base}}/state?host={{$h.Host}}"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div><span data-step>Citesc ce are WordPress</span>…</div></div>
-  {{else if not $busy}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>WordPress nu a putut fi citit{{if $i}}: {{$i.Err}}{{end}}</div></div>
+  {{else if not $busy}}<div class="alert err" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>WordPress nu a putut fi citit{{if $i}}: {{$i.Err}}{{end}}</div></div>
   <form method="post" action="{{$base}}/refresh" class="row">{{template "wpf" $f}}<button class="ghost"><svg><use href="/static/icons.svg#refresh"/></svg>Încearcă din nou</button></form>{{end}}
 </section>
 {{else if $i.Multisite}}

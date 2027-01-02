@@ -892,6 +892,13 @@ Panel → Vulnerabilități (`internal/vulnscan`, `internal/sites/vulns.go`). Î
 - File manager-ul folosește `os.Root`: `..`, căi absolute și symlink-uri spre afara site-ului sunt refuzate. `chmod` nu poate seta setuid/setgid/sticky.
 - Ștergerea unui site cere tastarea domeniului.
 
+## Închiderea avertizărilor
+
+Orice avertizare din panel (`.alert`) are un buton × care o ascunde până la următoarea logare. `static/app.js` ține în browser (`localStorage`, cheia `hp-closed`) doar un hash al textului fiecăreia, împreună cu un semn al logării curente (`data-login`, derivat din sesiune, fără să o dezvăluie). La altă logare semnul diferă și lista nu mai contează. Închiderea privește doar browserul acela; notificările și insignele din meniu nu se schimbă.
+
+- O avertizare cu alt text (o eroare nouă, altă dată) apare din nou. Banda „Atac în desfășurare” e ținută minte după atacuri (`data-close-id`), pe toate paginile: un atac nou o arată iar.
+- Fără buton: progresul unei operații (`data-poll`), avertizările din dialoguri și cele cu `data-keep`, care țin locul conținutului („Serverul de e-mail nu e instalat”) sau spun ce urmează să facă formularul de lângă ele.
+
 ## Ce a fost verificat și ce nu
 
 **Verificat local cu OpenLiteSpeed 1.9 real** (stiva din `deploy/dev`, imaginea oficială `litespeedtech/openlitespeed`, MariaDB 11):

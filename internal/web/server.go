@@ -4,7 +4,9 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/backup"
@@ -476,6 +478,7 @@ type page struct {
 	Apps      bool
 	DockerTab bool // the site on the page has a Docker project
 	CSRF      string
+	Login     string // loginMark
 	PanelHost string
 	Flash     string
 	Error     string
@@ -524,6 +527,16 @@ func (s *Server) https(site *store.Site) bool {
 	return site.SSL || s.Sites.SharedCert(site.Domain) != ""
 }
 
+// loginMark names a login without giving away its token: the browser keeps it
+// next to the warnings closed during that login (static/app.js).
+func loginMark(csrf string) string {
+	if csrf == "" {
+		return ""
+	}
+	h := sha256.Sum256([]byte("login|" + csrf))
+	return hex.EncodeToString(h[:8])
+}
+
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title string, data any, flash, errMsg string) {
 	csrf, _ := r.Context().Value(csrfKey).(string)
 	if c, err := r.Cookie(flashCookie); err == nil {
@@ -560,7 +573,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 			p.Attacks = s.attacksNow(u)
 		}
 	}
-	if err := s.pages[name].Execute(w, page{DockerTab: p.DockerTab, Limited: p.Limited, AskConfirm: p.AskConfirm, Attacks: p.Attacks, ShieldOn: s.Shield != nil, WAFOn: s.Sites != nil && s.Sites.WAFOn(), Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
+	if err := s.pages[name].Execute(w, page{DockerTab: p.DockerTab, Limited: p.Limited, AskConfirm: p.AskConfirm, Attacks: p.Attacks, ShieldOn: s.Shield != nil, WAFOn: s.Sites != nil && s.Sites.WAFOn(), Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, Login: loginMark(csrf), PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }

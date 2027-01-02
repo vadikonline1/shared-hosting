@@ -147,7 +147,7 @@
 </section>
 
 <section id="speed" data-tab>{{with .Data.Cache}}
-  {{if not .Ready}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Cache-ul de pagini pornește după următoarea actualizare a panelului pe acest server.</div></div>{{else}}
+  {{if not .Ready}}<div class="alert info" data-keep><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Cache-ul de pagini pornește după următoarea actualizare a panelului pe acest server.</div></div>{{else}}
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#zap"/></svg>Cache de pagini</h2>
       <p>Serverul web păstrează paginile gata făcute și le trimite direct, fără PHP și fără baza de date. Site-ul răspunde mult mai repede și ține mai mulți vizitatori.</p></div>
@@ -287,7 +287,7 @@
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <div class="dialog-head"><h2 id="empty-{{.ID}}-title">Golire {{.Host}}</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
     <div class="dialog-body stack">
-      <div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Se șterg definitiv toate fișierele din <code>{{.Dir}}/</code> și bazele de date bifate. <b>Nu se poate anula.</b> Dacă ai nevoie de ele, fă întâi un <a href="/sites/{{$s.ID}}/backups">backup</a>.</div></div>
+      <div class="alert err" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Se șterg definitiv toate fișierele din <code>{{.Dir}}/</code> și bazele de date bifate. <b>Nu se poate anula.</b> Dacă ai nevoie de ele, fă întâi un <a href="/sites/{{$s.ID}}/backups">backup</a>.</div></div>
       <div class="stack" role="group" aria-label="Baze de date"><b>Baze de date</b>
         {{range .DBs}}<label class="check"><input type="checkbox" name="db" value="{{.ID}}"{{if .On}} checked{{end}}> <span><code>{{.Name}}</code>{{if .Shared}} <span class="mute small">o folosește și {{.Shared}}</span>{{else if not .On}} <span class="mute small">nu știu ce domeniu o folosește: bifeaz-o doar dacă e a lui</span>{{end}}</span></label>
         {{else}}<span class="mute small">{{.Host}} nu are baze de date.</span>{{end}}
@@ -527,7 +527,7 @@
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#git"/></svg>Deploy din Git</h2>
       <p>Codul se ia dintr-un branch sau din cel mai nou tag de versiune (release). Înainte de fiecare deploy, fișierele curente se arhivează în <code>backup/git/</code> (ultimele 5).</p></div>
       {{with .Data.Git}}<form method="post" action="/sites/{{$s.ID}}/git/deploy" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#refresh"/></svg>Deploy acum</button></form>{{end}}</div>
-    {{if not .Data.GitOn}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>git nu e instalat pe server.</div></div>{{else}}
+    {{if not .Data.GitOn}}<div class="alert warn" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>git nu e instalat pe server.</div></div>{{else}}
     {{with .Data.Git}}<dl class="kv">
       <dt>Ultimul deploy</dt><dd>{{if .LastAt.IsZero}}—{{else}}{{time .LastAt}} · <code>{{.LastRef}}</code> {{if .LastSHA}}<code>{{slice .LastSHA 0 12}}</code>{{end}} {{if eq .LastStatus "ok"}}<span class="badge on">ok</span>{{else}}<span class="badge err">eșuat</span> <span class="mute small">{{.LastStatus}}</span>{{end}}{{end}}</dd>
     </dl>{{end}}
@@ -678,7 +678,7 @@
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#server"/></svg>DNS local</h2>
       <p>{{if .Data.DNSLinked}}Zona poate fi servită și de BIND pe acest server, cu aceleași înregistrări ca în Cloudflare.{{else}}Pentru domeniile care nu folosesc Cloudflare, zona poate fi servită de BIND pe acest server.{{end}}</p></div>
       {{if .Data.DNSLocal}}<span class="badge on">activ</span>{{end}}</div>
-    {{if not .Data.DNSOn}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Serverul DNS (BIND) nu e instalat pe acest server.</div></div>
+    {{if not .Data.DNSOn}}<div class="alert warn" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Serverul DNS (BIND) nu e instalat pe acest server.</div></div>
     {{else if not .Data.DNSLocal}}
       {{if .Admin}}<form method="post" action="/sites/{{$s.ID}}/dns/local" class="row"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="1">
         <button{{if .Data.DNSLinked}} class="ghost sm"{{end}}><svg><use href="/static/icons.svg#play"/></svg>Servește DNS-ul de pe acest server</button></form>
@@ -741,7 +741,7 @@
         <div class="form-actions"><button><svg><use href="/static/icons.svg#plus"/></svg>Creează cont SFTP</button></div>
       </form>
     </div>
-  {{else}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Serverul SFTP e dezactivat în configurație.</div></div>{{end}}
+  {{else}}<div class="alert info" data-keep><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Serverul SFTP e dezactivat în configurație.</div></div>{{end}}
   </div>
 </section>
 
@@ -779,7 +779,7 @@
   {{end}}
   {{end}}
   {{if not .Data.MailOn}}
-  <div class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>E-mail</h2></div><div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Serverul de e-mail nu e instalat pe acest server.</div></div></div>
+  <div class="card"><div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#mail"/></svg>E-mail</h2></div><div class="alert info" data-keep><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Serverul de e-mail nu e instalat pe acest server.</div></div></div>
   {{else if not .Data.MailEnabled}}
   <div class="card">
     <div class="empty-state"><span class="stat-icon blue"><svg class="i i-lg"><use href="/static/icons.svg#mail"/></svg></span>
