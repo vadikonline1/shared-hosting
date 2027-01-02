@@ -257,7 +257,7 @@ func TestDomainDockerOwner(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(data, "app.db")); string(b) != "live" || len(e.apps.owned) != n+1 {
 		t.Fatalf("%q %v", b, e.apps.owned)
 	}
-	if l, _ := filepath.Glob(filepath.Join(filepath.Dir(data), ".hpanel-*")); len(l) != 0 {
+	if l, _ := filepath.Glob(filepath.Join(filepath.Dir(data), ".docker-*")); len(l) != 0 {
 		t.Fatal(l)
 	}
 	// Another reason to stop leaves the files alone.
