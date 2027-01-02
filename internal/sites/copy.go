@@ -87,8 +87,8 @@ func copyName(name string, dir bool, taken map[string]bool) string {
 	return out
 }
 
-// copyPrefix starts the names of the directories in tmp/ where copies are
-// made. One left by a restart is deleted with the rest of tmp/, after 72 hours.
+// copyPrefix starts the names of the directories in tmp/ where copies and
+// archives are made. One left by a restart is deleted with the rest of tmp/, after 72 hours.
 const copyPrefix = "copiere-"
 
 // CopyFiles copies files and directories of a site into the directory dst,
@@ -166,7 +166,7 @@ func (m *Manager) CopyFiles(ctx context.Context, siteID int64, paths []string, d
 			}
 			size += n
 		}
-		if size > int64(backup.FreeSpace(root)/10*9) {
+		if free := int64(backup.FreeSpace(root) / 10 * 9); free > 0 && size > free {
 			return errors.New("nu e loc pe disc pentru copie")
 		}
 		if err := fm.Remove(stage); err != nil { // of the first try

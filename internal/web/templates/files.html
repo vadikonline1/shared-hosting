@@ -22,8 +22,11 @@
       data-action="/sites/{{$s.ID}}/files/move" data-to="{{if ne $dir "."}}{{parent $dir}}{{end}}" data-title="Mută în alt director" data-submit="Mută aici" data-hint="Dacă în destinație există deja ceva cu același nume, nu se mută nimic."><svg><use href="/static/icons.svg#folder"/></svg>Mută <span data-check-count></span></button>
     <button type="button" class="ghost sm" data-open="fm-move" data-needs-check="fm-move-form" disabled
       data-action="/sites/{{$s.ID}}/files/copy" data-to="{{if .Data.CanCopy}}{{$dir}}{{end}}" data-title="Copiază" data-submit="Copiază aici" data-hint="Dacă în destinație există deja ceva cu același nume, nu se copiază nimic. În directorul în care sunt deja, copiile primesc numele „…-copie”."><svg><use href="/static/icons.svg#copy"/></svg>Copiază <span data-check-count></span></button>
-    <button class="danger-ghost sm" form="fm-move-form" formaction="/sites/{{$s.ID}}/files/delete-many" formnovalidate data-needs-check="fm-move-form" disabled
-      data-confirm="Ștergi definitiv ce ai selectat {n}? Directoarele se șterg cu tot conținutul."><svg><use href="/static/icons.svg#trash"/></svg>Șterge <span data-check-count></span></button>
+    <button type="button" class="ghost sm" data-open="fm-archive" data-needs-check="fm-move-form" disabled data-to="{{if and .Data.CanCopy (not .Data.InWeb)}}{{$dir}}{{else}}private_html{{end}}" data-name="{{if eq $dir "."}}{{$s.Domain}}{{else}}{{base $dir}}{{end}}"><svg><use href="/static/icons.svg#archive"/></svg>Arhivează <span data-check-count></span></button>
+    <form method="post" action="/sites/{{$s.ID}}/files/delete-many" class="inline" data-checks="fm-move-form" data-confirm="Ștergi definitiv ce ai selectat {n}? Directoarele se șterg cu tot conținutul.">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
+      <button class="danger-ghost sm" data-needs-check="fm-move-form" disabled><svg><use href="/static/icons.svg#trash"/></svg>Șterge <span data-check-count></span></button>
+    </form>
   </div>{{end}}
   <div class="table-wrap"><table>
     <thead><tr><th>Nume</th><th>Mărime</th><th>Permisiuni</th><th class="hide-sm">Modificat</th><th></th></tr></thead>
@@ -41,6 +44,7 @@
       <td class="mute nowrap hide-sm">{{time .ModTime}}</td>
       <td class="actions">
         {{if not .IsDir}}<a class="btn ghost sm icon" href="/sites/{{$s.ID}}/files/download?p={{.Path}}" aria-label="Descarcă {{.Name}}" title="Descarcă"><svg><use href="/static/icons.svg#download"/></svg></a>{{end}}
+        {{if and (not .IsDir) (isArchive .Name)}}<button type="button" class="ghost sm icon" data-open="fm-unpack" data-path="{{.Path}}" data-name="{{.Name}}" data-to="{{if $.Data.CanCopy}}{{$dir}}{{end}}" aria-label="Dezarhivează {{.Name}}" title="Dezarhivează"><svg><use href="/static/icons.svg#box"/></svg></button>{{end}}
         <button type="button" class="ghost sm icon" data-open="fm-rename" data-path="{{.Path}}" data-name="{{.Name}}" aria-label="Redenumește {{.Name}}" title="Redenumește"><svg><use href="/static/icons.svg#pencil"/></svg></button>
         <form method="post" action="/sites/{{$s.ID}}/files/delete" class="inline" data-confirm="Ștergi {{.Name}}{{if .IsDir}} cu tot conținutul{{end}}?">
           <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}"><input type="hidden" name="path" value="{{.Path}}">
@@ -91,6 +95,34 @@
       <p class="hint" data-fill-text="hint">Dacă în destinație există deja ceva cu același nume, nu se mută nimic.</p>
     </div>
     <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button data-fill-text="submit">Mută aici</button></div>
+  </form>
+</dialog>
+<dialog id="fm-archive" aria-labelledby="fm-archive-t">
+  <form method="post" action="/sites/{{$s.ID}}/files/archive" data-checks="fm-move-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}">
+    <div class="dialog-head"><h2 id="fm-archive-t">Arhivează</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <label class="field">Numele arhivei<input name="name" data-fill="name" autocomplete="off" spellcheck="false" required></label>
+      <label class="field">Format<select name="format"><option value="zip">.zip</option><option value="tar.gz">.tar.gz</option></select></label>
+      <label class="field">Destinație<input name="to" data-fill="to" placeholder="public_html/{{$s.Domain}}" autocomplete="off" spellcheck="false" required></label>
+      <div class="dir-pick" data-dirs="/sites/{{$s.ID}}/files/dirs" role="group" aria-label="Alege directorul"></div>
+      <p class="hint">O arhivă din public_html/ poate fi descărcată de oricine îi știe adresa; fișierele secrete nu intră în ea. În private_html/ o vezi doar tu.</p>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button>Creează arhiva</button></div>
+  </form>
+</dialog>
+<dialog id="fm-unpack" aria-labelledby="fm-unpack-t">
+  <form method="post" action="/sites/{{$s.ID}}/files/unpack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="dir" value="{{$dir}}"><input type="hidden" name="path" data-fill="path">
+    <div class="dialog-head"><h2 id="fm-unpack-t">Dezarhivează</h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+    <div class="dialog-body stack">
+      <p><code data-fill-text="name"></code></p>
+      <label class="field">Destinație<input name="to" data-fill="to" placeholder="public_html/{{$s.Domain}}" autocomplete="off" spellcheck="false" required></label>
+      <div class="dir-pick" data-dirs="/sites/{{$s.ID}}/files/dirs" role="group" aria-label="Alege directorul"></div>
+      <label class="check"><input type="checkbox" name="replace" value="1"> Înlocuiește fișierele care există deja</label>
+      <p class="hint">Dacă directorul scris nu există, se creează. Arhiva rămâne unde este.</p>
+    </div>
+    <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button>Dezarhivează aici</button></div>
   </form>
 </dialog>
 <dialog id="fm-newfile" aria-labelledby="fm-newfile-t">

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/backup"
+	"github.com/vadikonline1/shared-hosting/internal/files"
 	"github.com/vadikonline1/shared-hosting/internal/pagecache"
 	"html/template"
 	"io/fs"
@@ -181,6 +182,8 @@ var funcs = template.FuncMap{
 		}
 		return out
 	},
+	"base":      path.Base,
+	"isArchive": files.IsArchive,
 	"parent": func(p string) string {
 		if i := strings.LastIndex(p, "/"); i > 0 {
 			return p[:i]

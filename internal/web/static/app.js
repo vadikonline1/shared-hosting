@@ -134,6 +134,11 @@
       sync();
     });
 
+    // Forms with data-checks="id" are sent with what is checked for the form id.
+    $$("form[data-checks]").forEach((f) => f.addEventListener("formdata", (e) => {
+      $$('input[type=checkbox][form="' + f.dataset.checks + '"]').forEach((x) => { if (x.checked) e.formData.append(x.name, x.value); });
+    }));
+
     // Directory picker: buttons that go up or into a directory and fill the
     // text field before them.
     $$("[data-dirs]").forEach((box) => {
