@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -170,6 +171,15 @@ var funcs = template.FuncMap{
 			return "warn"
 		}
 		return "ok"
+	},
+	// pathLinks gives the directories on the way to p, p included.
+	"pathLinks": func(p string) (out []struct{ Name, Path string }) {
+		for i, c := range p + "/" {
+			if c == '/' && p != "." {
+				out = append(out, struct{ Name, Path string }{path.Base(p[:i]), p[:i]})
+			}
+		}
+		return out
 	},
 	"parent": func(p string) string {
 		if i := strings.LastIndex(p, "/"); i > 0 {

@@ -588,6 +588,7 @@ func (s *Server) files(w http.ResponseWriter, r *http.Request) {
 		"Site": site, "Dir": dir, "Entries": entries,
 		"UploadOK": files.UploadAllowed(dir), "InWeb": dir == "public_html" || strings.HasPrefix(dir, "public_html/"),
 		"InPrivate": dir == files.PrivateDir || strings.HasPrefix(dir, files.PrivateDir+"/"),
+		"CanCopy":   sites.MoveAllowed(dir),
 		"AV":        s.Sites.AV.On(),
 		"AllHosts":  s.Sites.Hosts(site),
 	}, "", "")
@@ -667,6 +668,29 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 	defer fm.Close()
 	dir := files.Clean(r.FormValue("dir"))
 	to := fmt.Sprintf("/sites/%d/files?p=%s", site.ID, urlq(dir))
+	switch r.PathValue("op") {
+	case "copy":
+		paths, dst := r.Form["path"], files.Clean(r.FormValue("to"))
+		s.long(w, r, to, site.Domain+": copierea în "+dst, site.ID, func(ctx context.Context) longDone {
+			n, err := s.Sites.CopyFiles(ctx, site.ID, paths, dst)
+			if err != nil {
+				return longDone{to: to, err: err}
+			}
+			return longDone{to: fmt.Sprintf("/sites/%d/files?p=%s", site.ID, urlq(dst)), msg: fmt.Sprintf("Copiate în %s: %d", dst, n) + s.sweptNote(site.ID)}
+		})
+		return
+	case "delete-many":
+		paths := r.Form["path"]
+		s.long(w, r, to, site.Domain+": ștergerea fișierelor", site.ID, func(context.Context) longDone {
+			n, secrets, err := s.Sites.DeleteFiles(site.ID, paths)
+			msg := fmt.Sprintf("Șterse: %d", n)
+			if secrets > 0 {
+				msg += fmt.Sprintf("; %d fișier(e) secrete ale lor au rămas în private_html/ (vezi Secrete)", secrets)
+			}
+			return longDone{to: to, err: err, msg: msg}
+		})
+		return
+	}
 	var err error
 	var msg string
 	switch r.PathValue("op") {
@@ -725,11 +749,19 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 	case "upload", "rename", "save", "newfile", "move":
 		// A secret that just landed in public_html does not wait for the
 		// next round.
-		if n := len(s.Sites.SweepSecretsLogged(site.ID)); n > 0 && err == nil {
-			msg += fmt.Sprintf("; %d fișier(e) secrete au fost mutate în private_html/ (vezi Secrete)", n)
-		}
+		msg += s.sweptNote(site.ID)
 	}
 	back(w, r, to, err, msg)
+}
+
+// sweptNote looks for secrets in the site's public_html and says how many
+// were moved.
+func (s *Server) sweptNote(siteID int64) string {
+	n := len(s.Sites.SweepSecretsLogged(siteID))
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; %d fișier(e) secrete au fost mutate în private_html/ (vezi Secrete)", n)
 }
 
 var captchaKeyRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,200}$`)
