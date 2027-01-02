@@ -656,6 +656,7 @@ Merge pentru WordPress din orice domeniu al unui site PHP (`internal/sites/wpman
 - **Teme pe care WP-CLI nu le poate încărca:** WP-CLI încarcă WordPress dintr-o funcție, deci variabilele din fișierele temei nu mai sunt globale și unele teme se opresc (`array_merge(): Argument #2 must be of type array, null given`), deși site-ul merge. Atunci helper.php rulează prin `internal/cms/direct.php`, care încarcă WordPress ca o vizită, iar comenzile WP-CLI primesc `--skip-themes`; nu apare nicio avertizare. Dacă nici așa nu se încarcă, panelul numește tema sau pluginul și spune dacă eroarea apare și la vizitatori.
 - **Pluginuri plătite** (WPBakery și altele): fără licență activă pe site, vânzătorul refuză descărcarea; panelul spune asta și nu mai încearcă. Arhiva .zip urcată înlocuiește versiunea veche: se instalează fără celelalte pluginuri încărcate și se revine la versiunea veche dacă site-ul nu mai merge.
 - **Conectare fără parolă:** un fișier PHP cu nume secret, care se șterge singur la prima deschidere și nu mai e valabil după un minut.
+- **Mentenanța** pune și `wp-content/maintenance.php`, pagina „Revenim imediat” (503, doar HTML și CSS), șters la oprire. Dacă site-ul are deja un `maintenance.php` al lui, rămâne al lui.
 - **wp-config.php** e modificat de panel, fiindcă PHP-ul site-ului nu îl poate scrie.
 - **Limite:** rețelele multisite nu se gestionează; e nevoie de câte un utilizator Linux pe site (nu merge cu `--shared-sites-user`); căutarea și înlocuirea acceptă doar adrese și căi.
 
@@ -664,6 +665,10 @@ Merge pentru WordPress din orice domeniu al unui site PHP (`internal/sites/wpman
 Implicit intră oricine, în afară de IP-urile blocate. Cu „Doar lista”, vhost-ul primește contexte OpenLiteSpeed cu `accessControl` pentru `/wp-login.php`, `/wp-admin/` și, la alegere, `/xmlrpc.php`: celelalte adrese primesc 403 înainte ca PHP să pornească. Rămân deschise `admin-ajax.php`, `admin-post.php` și fișierele de stil din `wp-admin`, folosite de paginile publice. Lista e separată pentru fiecare domeniu, acceptă IPv4, IPv6 și rețele, iar în spatele Cloudflare se compară adresa reală a vizitatorului. O adresă blocată de protecție (firewall sau lista serverului web) rămâne blocată și când e în listă. 127.0.0.1 e mereu permis, pentru verificările panelului.
 
 Verificat cu OpenLiteSpeed, WordPress 7.2 și WP-CLI reale în stiva de dezvoltare; neverificat cu trafic IPv6.
+
+## Pagina 404
+
+Când serverul web nu găsește un fișier, răspunde cu `internal/ols/notfound.html` (`errorpage 404`, servită din directorul paginii de suspendare), la fel pentru toate site-urile. WordPress, Laravel și aplicațiile din spatele unui proxy își păstrează paginile 404 proprii.
 
 ## Operații lungi
 

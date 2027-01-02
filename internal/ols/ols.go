@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"log"
@@ -484,15 +485,12 @@ func (r *Renderer) RenderAll(sites []Site) error {
 	}
 
 	for _, st := range sites {
-		if st.Suspended {
-			if r.SuspendedDir == "" {
-				return fmt.Errorf("%s: lipsește directorul paginii de suspendare", st.Domain)
-			}
-			if err := r.WriteSuspendedPage(); err != nil {
-				return err
-			}
-			break
+		if st.Suspended && r.SuspendedDir == "" {
+			return fmt.Errorf("%s: lipsește directorul paginii de suspendare", st.Domain)
 		}
+	}
+	if err := r.WritePages(); err != nil {
+		return err
 	}
 
 	var buf bytes.Buffer
@@ -874,6 +872,24 @@ func wpPaths(xmlrpc bool) []wpPath {
 	return out
 }
 
+// notFound replaces the server's own 404. Applications (WordPress, Laravel,
+// anything behind a proxy) keep answering with theirs.
+const notFound = `{{if .R.SuspendedDir}}
+context ` + notFoundURL + ` {
+  location                {{.R.SuspendedDir}}/404.html
+  allowBrowse             1
+}
+
+errorpage 404 {
+  url                     ` + notFoundURL + `
+}
+{{end}}`
+
+const notFoundURL = "/_hpanel-404.html"
+
+//go:embed notfound.html
+var notFoundPage string
+
 var siteTpl = template.Must(template.New("site").Funcs(funcs).Parse(`# hpanel: {{.S.Domain}}
 docRoot                   $VH_ROOT/{{or .S.DocRoot "public_html"}}
 enableGzip                1
@@ -915,7 +931,7 @@ index {
   useServer               0
   indexFiles              {{if eq .S.Kind "php"}}index.php, {{end}}index.html
 }
-{{end}}{{if .S.MountUpstream}}
+{{end}}` + notFound + `{{if .S.MountUpstream}}
 extprocessor mount_{{.S.Slug}} {
   type                    proxy
   address                 {{.S.MountUpstream}}
@@ -1227,17 +1243,22 @@ p{margin:0 0 6px;color:var(--mute)}
 </html>
 `
 
-// WriteSuspendedPage makes sure the suspended page is in place.
-func (r *Renderer) WriteSuspendedPage() error {
+// WritePages makes sure the pages shared by all sites are in place.
+func (r *Renderer) WritePages() error {
 	if r.SuspendedDir == "" {
 		return nil
 	}
 	if err := os.MkdirAll(r.SuspendedDir, 0o750); err != nil {
 		return err
 	}
-	p := filepath.Join(r.SuspendedDir, "index.html")
-	if b, err := os.ReadFile(p); err == nil && string(b) == SuspendedPage {
-		return nil
+	for name, page := range map[string]string{"index.html": SuspendedPage, "404.html": notFoundPage} {
+		p := filepath.Join(r.SuspendedDir, name)
+		if b, err := os.ReadFile(p); err == nil && string(b) == page {
+			continue
+		}
+		if err := writeAtomic(p, []byte(page)); err != nil {
+			return err
+		}
 	}
-	return writeAtomic(p, []byte(SuspendedPage))
+	return nil
 }
