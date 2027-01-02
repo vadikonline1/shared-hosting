@@ -628,6 +628,12 @@ func migrate(db *sql.DB) error {
 	}); err != nil {
 		return err
 	}
+	if err := addColumns(db, "vuln_blocks", map[string]string{
+		"open_until": "INTEGER NOT NULL DEFAULT 0", // open to people until then; 0 = never was
+		"gate_key":   "TEXT NOT NULL DEFAULT ''",   // package gate; '' = stopped
+	}); err != nil {
+		return err
+	}
 	if err := addColumns(db, "site_hosts", map[string]string{
 		"stopped":     "INTEGER NOT NULL DEFAULT 0",
 		"web_dir":     "TEXT NOT NULL DEFAULT ''",

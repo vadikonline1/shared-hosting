@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vadikonline1/shared-hosting/internal/gate"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/pagecache"
 	"github.com/vadikonline1/shared-hosting/internal/phpext"
@@ -203,6 +204,9 @@ func (m *Manager) webGet(ctx context.Context, u string, header http.Header) (*ht
 		req.Header[k] = v
 	}
 	req.Header.Set("User-Agent", "hpanel")
+	if k := m.GateKey(req.URL.Hostname()); k != "" {
+		req.AddCookie(&http.Cookie{Name: gate.Cookie, Value: gate.Value(k, time.Now())})
+	}
 	req.Header.Set("Accept", "text/html,*/*;q=0.8")
 	start := time.Now()
 	resp, err := c.Do(req)

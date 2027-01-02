@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Verificare de siguranță</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7fb;--card:#fff;--text:#0f172a;--mute:#64748b;--line:#e2e8f0;--accent:#2563eb}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1120;--card:#111827;--text:#e5e7eb;--mute:#94a3b8;--line:#1f2937;--accent:#60a5fa}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif}
+main{max-width:520px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:40px 36px;text-align:center}
+.spin{width:44px;height:44px;margin:0 auto 20px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--accent);animation:s 1s linear infinite}
+.done .spin{display:none}
+@keyframes s{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+h1{font-size:1.4rem;margin:0 0 8px}
+p{margin:0;color:var(--mute)}
+button{margin-top:20px;font:inherit;padding:10px 20px;border:0;border-radius:10px;background:#2563eb;color:#fff;cursor:pointer}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main id="m">
+<div class="spin" aria-hidden="true"></div>
+<h1 id="t">Se verifică browserul</h1>
+<p id="p" role="status">Durează câteva secunde, apoi pagina se deschide singură.</p>
+<noscript><p>Pornește JavaScript în browser ca să deschizi site-ul.</p></noscript>
+<button id="b" hidden>Încearcă din nou</button>
+</main>
+<script>
+(function () {
+  var base = '/.well-known/hpanel-gate/', mark = 'hpanel_gate_tries', work = 16;
+  function $(id) { return document.getElementById(id); }
+  function stop(title, text) {
+    $('m').className = 'done';
+    $('t').textContent = title;
+    $('p').textContent = text;
+    $('b').hidden = false;
+  }
+  $('b').onclick = function () { try { sessionStorage.removeItem(mark); } catch (e) {} location.reload(); };
+
+  var K = [], H0 = [];
+  (function () {
+    for (var n = 2; K.length < 64; n++) {
+      var prime = true;
+      for (var d = 2; d * d <= n; d++) if (n % d === 0) { prime = false; break; }
+      if (!prime) continue;
+      if (H0.length < 8) H0.push((Math.pow(n, 1 / 2) % 1) * 4294967296 | 0);
+      K.push((Math.pow(n, 1 / 3) % 1) * 4294967296 | 0);
+    }
+  })();
+  // The first 32 bits of SHA-256 (crypto.subtle is missing without HTTPS).
+  function sha(s) {
+    var len = s.length, n = (len + 9 + 63 >> 6) << 4, m = new Int32Array(n), h = H0.slice(), w = new Int32Array(64), i, j;
+    for (i = 0; i < len; i++) m[i >> 2] |= s.charCodeAt(i) << (24 - i % 4 * 8);
+    m[len >> 2] |= 0x80 << (24 - len % 4 * 8);
+    m[n - 1] = len * 8;
+    for (i = 0; i < n; i += 16) {
+      var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], k = h[7];
+      for (j = 0; j < 64; j++) {
+        if (j < 16) w[j] = m[i + j];
+        else {
+          var x = w[j - 15], y = w[j - 2];
+          w[j] = w[j - 16] + w[j - 7] + ((x >>> 7 | x << 25) ^ (x >>> 18 | x << 14) ^ x >>> 3) + ((y >>> 17 | y << 15) ^ (y >>> 19 | y << 13) ^ y >>> 10) | 0;
+        }
+        var t1 = k + ((e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7)) + (e & f ^ ~e & g) + K[j] + w[j] | 0;
+        var t2 = ((a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10)) + (a & b ^ a & c ^ b & c) | 0;
+        k = g; g = f; f = e; e = d + t1 | 0; d = c; c = b; b = a; a = t1 + t2 | 0;
+      }
+      h[0] = h[0] + a | 0; h[1] = h[1] + b | 0; h[2] = h[2] + c | 0; h[3] = h[3] + d | 0;
+      h[4] = h[4] + e | 0; h[5] = h[5] + f | 0; h[6] = h[6] + g | 0; h[7] = h[7] + k | 0;
+    }
+    return h[0] >>> 0;
+  }
+  function ask(method, url, body, then) {
+    var r = new XMLHttpRequest();
+    r.open(method, url);
+    if (body) r.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+    r.onload = function () { then(r.status === 200 ? r.responseText : ''); };
+    r.onerror = function () { then(''); };
+    r.send(body);
+  }
+  function failed() { stop('Verificarea nu a reușit', 'Reîncearcă. Dacă se repetă, permite cookie-urile pentru acest site.'); }
+
+  if (navigator.webdriver) return stop('Acces restricționat', 'Site-ul e deschis temporar doar pentru oameni.');
+  // Reloaded again and again: the site itself is down, or refuses cookies.
+  var tries = [];
+  try { tries = JSON.parse(sessionStorage.getItem(mark) || '[]').filter(function (t) { return Date.now() - t < 60000; }); } catch (e) {}
+  if (tries.length >= 3) return stop('Site-ul nu răspunde acum', 'Încearcă din nou peste câteva minute.');
+
+  ask('GET', base + 'question', null, function (q) {
+    if (!q) return failed();
+    var n = 0;
+    (function step() {
+      for (var end = n + 4000; n < end; n++) {
+        if (sha(q + ':' + n) >>> 32 - work === 0) {
+          return ask('POST', base + 'answer', 'q=' + encodeURIComponent(q) + '&a=' + n, function (ok) {
+            if (!ok) return failed();
+            try { sessionStorage.setItem(mark, JSON.stringify(tries.concat(Date.now()))); } catch (e) {}
+            location.reload();
+          });
+        }
+      }
+      setTimeout(step, 0);
+    })();
+  });
+})();
+</script>
+</body>
+</html>

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vadikonline1/shared-hosting/internal/gate"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 	"github.com/vadikonline1/shared-hosting/internal/vulnscan"
 )
@@ -175,6 +176,9 @@ func (v *SiteVulns) split(accepted []store.VulnAccept) {
 // VulnLoop scans all the sites every night.
 func (m *Manager) VulnLoop(ctx context.Context) {
 	for {
+		if err := m.VulnWindows(ctx); err != nil {
+			log.Printf("vulnerabilități: %v", err)
+		}
 		if m.vulnDue(time.Now()) {
 			if err := m.ScanVulns(ctx, 0); err != nil {
 				log.Printf("vulnerabilități: %v", err)
@@ -330,8 +334,9 @@ func (m *Manager) scanSite(ctx context.Context, ses *vulnscan.Session, s store.S
 		if err := m.pauseVulnerable(ctx, &s, t); err != nil {
 			log.Printf("vulnerabilități %s: oprire site: %v", s.Domain, err)
 		}
-		_, err := m.Store.ActiveVulnBlock(s.ID)
-		n.paused = err == nil
+		if b, err := m.Store.ActiveVulnBlock(s.ID); err == nil {
+			n.paused, n.Block = true, &b
+		}
 	}
 	return n, m.markVulnNews(&n, now)
 }
@@ -344,7 +349,8 @@ func hidden(p string, unreadable []string) bool {
 	})
 }
 
-// pauseVulnerable stops a site until its problem is confirmed as fixed.
+// pauseVulnerable guards a site, or stops it, until its problem is confirmed
+// as fixed.
 func (m *Manager) pauseVulnerable(ctx context.Context, s *store.Site, t []vulnscan.Finding) error {
 	var why []string
 	for _, f := range t {
@@ -352,6 +358,17 @@ func (m *Manager) pauseVulnerable(ctx context.Context, s *store.Site, t []vulnsc
 	}
 	if err := m.Store.AddVulnBlock(s.ID, strings.Join(why, ", "), m.stoppedByHand(s)); err != nil {
 		return err
+	}
+	if d := m.VulnDays(); d > 0 {
+		b, err := m.Store.ActiveVulnBlock(s.ID)
+		if err != nil {
+			return err
+		}
+		log.Printf("vulnerabilități: %s închis pentru boți %d zile: %s", s.Domain, d, strings.Join(why, ", "))
+		if err := m.Store.SetVulnBlockOpen(b.ID, time.Now().AddDate(0, 0, d), gate.NewKey()); err != nil {
+			return err
+		}
+		return m.Apply()
 	}
 	log.Printf("vulnerabilități: %s oprit: %s", s.Domain, strings.Join(why, ", "))
 	if s.Suspended {
@@ -366,7 +383,7 @@ func (m *Manager) stoppedByHand(s *store.Site) bool {
 	if q, err := m.Store.ActiveQuarantine(s.ID); err == nil {
 		return q.WasSuspended
 	}
-	if b, err := m.Store.ActiveVulnBlock(s.ID); err == nil {
+	if b, err := m.Store.ActiveVulnBlock(s.ID); err == nil && !b.Open() {
 		return b.WasSuspended
 	}
 	return s.Suspended
@@ -378,7 +395,7 @@ func (m *Manager) resume(ctx context.Context, id int64, byHand bool) error {
 	if _, err := m.Store.ActiveQuarantine(id); err == nil || byHand {
 		return nil
 	}
-	if _, err := m.Store.ActiveVulnBlock(id); err == nil {
+	if b, err := m.Store.ActiveVulnBlock(id); err == nil && !b.Open() {
 		return nil
 	}
 	return m.suspend(ctx, id, false)
@@ -388,7 +405,7 @@ func (m *Manager) resume(ctx context.Context, id int64, byHand bool) error {
 // scanned again and starts only if that is true.
 func (m *Manager) ConfirmVulnFix(ctx context.Context, id int64, by string) error {
 	if _, err := m.Store.ActiveVulnBlock(id); err != nil {
-		return errors.New("site-ul nu e oprit pentru vulnerabilități")
+		return errors.New("site-ul nu e blocat pentru vulnerabilități")
 	}
 	if err := m.ScanVulns(ctx, id); err != nil {
 		return err
@@ -399,10 +416,10 @@ func (m *Manager) ConfirmVulnFix(ctx context.Context, id int64, by string) error
 	}
 	if t := v.Takeovers(); len(t) > 0 {
 		f := t[0]
-		return fmt.Errorf("site-ul rămâne oprit: %s %s e încă vulnerabil (%s). %s", f.Title, f.Version, f.Vulns[0].ID, VulnAdvice(f))
+		return fmt.Errorf("site-ul rămâne blocat: %s %s e încă vulnerabil (%s). %s", f.Title, f.Version, f.Vulns[0].ID, VulnAdvice(f))
 	}
 	if len(v.Report.Errors) > 0 {
-		return fmt.Errorf("site-ul rămâne oprit: verificarea nu a fost completă (%s). Încearcă din nou peste câteva minute", strings.Join(v.Report.Errors, "; "))
+		return fmt.Errorf("site-ul rămâne blocat: verificarea nu a fost completă (%s). Încearcă din nou peste câteva minute", strings.Join(v.Report.Errors, "; "))
 	}
 	return m.releaseVuln(ctx, v, by, "remedierea a fost confirmată și verificată")
 }
@@ -415,10 +432,10 @@ func (m *Manager) ReleaseVulnBlock(ctx context.Context, id int64, by, note strin
 		return err
 	}
 	if v.Block == nil {
-		return errors.New("site-ul nu e oprit pentru vulnerabilități")
+		return errors.New("site-ul nu e blocat pentru vulnerabilități")
 	}
 	if note == "" {
-		return errors.New("scrie de ce pornești site-ul fără remediere")
+		return errors.New("scrie de ce deblochezi site-ul fără remediere")
 	}
 	for _, f := range v.Takeovers() {
 		for _, x := range f.Vulns {
@@ -436,7 +453,11 @@ func (m *Manager) releaseVuln(ctx context.Context, v SiteVulns, by, note string)
 	if err := m.Store.ReleaseVulnBlock(v.Block.ID, by, note); err != nil {
 		return err
 	}
-	if err := m.resume(ctx, v.Site.ID, v.Block.WasSuspended); err != nil {
+	if v.Block.Open() {
+		if err := m.Apply(); err != nil {
+			return err
+		}
+	} else if err := m.resume(ctx, v.Site.ID, v.Block.WasSuspended); err != nil {
 		return fmt.Errorf("pornire site: %w", err)
 	}
 	state := "Site-ul e din nou publicat."
@@ -458,7 +479,7 @@ func (m *Manager) AcceptVulns(id int64, component, by, note string) error {
 			continue
 		}
 		if v.Block != nil && f.Vulns[0].Takeover {
-			return errors.New("site-ul e oprit din cauza acestei componente: folosește „Pornește fără remediere”")
+			return errors.New("site-ul e blocat din cauza acestei componente: folosește „Deblochează fără remediere”")
 		}
 		for _, x := range f.Vulns {
 			if err := m.Store.AcceptVuln(store.VulnAccept{SiteID: id, Component: component, Vuln: x.ID, By: by, Note: note}); err != nil {
@@ -534,6 +555,9 @@ type vulnNews struct {
 	remind bool
 }
 
+// open: blocked, but people still get in.
+func (n vulnNews) open() bool { return n.Block != nil && n.Block.Open() }
+
 func (n vulnNews) changed() bool { return n.paused || n.fresh > 0 || n.remind }
 
 // markVulnNews finds what people were not told yet and records it as told.
@@ -560,6 +584,10 @@ func (m *Manager) markVulnNews(n *vulnNews, now time.Time) error {
 		}
 	}
 	n.remind = n.fresh == 0 && urgent && now.Sub(sc.NotifiedAt) > vulnRemind-time.Hour
+	// The last night before the site stops.
+	if b := n.Block; b != nil && b.Open() && b.OpenUntil.Sub(now) < 36*time.Hour && now.Sub(sc.NotifiedAt) > 12*time.Hour {
+		n.remind = true
+	}
 	at := sc.NotifiedAt
 	if n.changed() {
 		at = now
@@ -614,16 +642,22 @@ func vulnNotice(l []vulnNews, url string) (subject, body string) {
 		b.WriteString(n.Site.Domain + "\n")
 		if n.paused {
 			paused++
-			b.WriteString("⛔ Oprit până la remediere\n")
+			if n.open() {
+				fmt.Fprintf(&b, "⛔ Închis pentru boți și scripturi; se oprește de tot la %s\n", vulnDate(n.Block.OpenUntil))
+			} else {
+				b.WriteString("⛔ Oprit până la remediere\n")
+			}
+		} else if n.open() {
+			fmt.Fprintf(&b, "⏳ Se oprește la %s dacă nu e remediat\n", vulnDate(n.Block.OpenUntil))
 		}
 		b.WriteString(n.text(5) + "\n")
 	}
 	b.WriteString("Detalii: " + url + "/vulns")
 	switch {
 	case paused == 1 && len(l) == 1:
-		subject = "⛔ " + l[0].Site.Domain + " oprit: vulnerabilitate critică"
+		subject = "⛔ " + l[0].Site.Domain + " blocat: vulnerabilitate critică"
 	case paused > 0:
-		subject = fmt.Sprintf("⛔ Vulnerabilități pe %d site-uri, %d oprite", len(l), paused)
+		subject = fmt.Sprintf("⛔ Vulnerabilități pe %d site-uri, %d blocate", len(l), paused)
 	case len(l) == 1:
 		subject = "⚠️ Vulnerabilități pe " + l[0].Site.Domain
 	default:
@@ -634,8 +668,14 @@ func vulnNotice(l []vulnNews, url string) (subject, body string) {
 
 func (m *Manager) tellOwners(n vulnNews) {
 	sub, intro := "⚠️ Vulnerabilități pe "+n.Site.Domain, "Site-ul tău folosește componente cu probleme de securitate cunoscute. Actualizează-le cât mai repede."
-	if n.paused {
-		sub, intro = "⛔ "+n.Site.Domain+" a fost oprit: vulnerabilitate critică", vulnPausedText+"\n\nDupă remediere intră în panel → Vulnerabilități și apasă „Am remediat, verifică”."
+	const after = "\n\nDupă remediere intră în panel → Vulnerabilități și apasă „Am remediat, verifică”."
+	switch {
+	case n.open() && n.paused:
+		sub, intro = "⛔ "+n.Site.Domain+": vulnerabilitate critică, de rezolvat până la "+vulnDate(n.Block.OpenUntil), vulnOpenText(n.Block.OpenUntil)+after
+	case n.open():
+		sub, intro = "⏳ "+n.Site.Domain+" se oprește la "+vulnDate(n.Block.OpenUntil)+" dacă nu e actualizat", vulnOpenText(n.Block.OpenUntil)+after
+	case n.paused:
+		sub, intro = "⛔ "+n.Site.Domain+" a fost oprit: vulnerabilitate critică", vulnPausedText+after
 	}
 	m.tellSite(n.Site.ID, sub, intro+"\n\nComponentă: versiunea curentă → versiunea necesară\n\n"+n.text(30), "/vulns", false)
 }

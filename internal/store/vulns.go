@@ -63,13 +63,24 @@ type VulnBlock struct {
 	ReleasedAt   time.Time
 	ReleasedBy   string
 	Note         string
+	// OpenUntil: until then the site is only guarded (package gate, with the
+	// secret GateKey) so that it can be updated; then it is stopped. Zero =
+	// it was never open.
+	OpenUntil time.Time
+	GateKey   string
 }
 
-const vulnBlockCols = `id, site_id, reason, was_suspended, created_at, released_at, released_by, note`
+// Open reports whether people still get in.
+func (b VulnBlock) Open() bool { return b.GateKey != "" && b.ReleasedAt.IsZero() }
+
+const vulnBlockCols = `id, site_id, reason, was_suspended, created_at, released_at, released_by, note, open_until, gate_key`
 
 func scanVulnBlock(r scanner) (b VulnBlock, err error) {
-	var at, rel int64
-	err = r.Scan(&b.ID, &b.SiteID, &b.Reason, &b.WasSuspended, &at, &rel, &b.ReleasedBy, &b.Note)
+	var at, rel, open int64
+	err = r.Scan(&b.ID, &b.SiteID, &b.Reason, &b.WasSuspended, &at, &rel, &b.ReleasedBy, &b.Note, &open, &b.GateKey)
+	if open > 0 {
+		b.OpenUntil = time.Unix(open, 0)
+	}
 	b.CreatedAt = time.Unix(at, 0)
 	if rel > 0 {
 		b.ReleasedAt = time.Unix(rel, 0)
@@ -94,7 +105,21 @@ func (s *Store) ActiveVulnBlock(siteID int64) (VulnBlock, error) {
 
 // VulnBlocks lists the newest pauses first.
 func (s *Store) VulnBlocks(limit int) ([]VulnBlock, error) {
-	rows, err := s.db.Query(`SELECT `+vulnBlockCols+` FROM vuln_blocks ORDER BY released_at=0 DESC, id DESC LIMIT ?`, limit)
+	return s.vulnBlocks(`ORDER BY released_at=0 DESC, id DESC LIMIT ?`, limit)
+}
+
+// ActiveVulnBlocks are the sites blocked now, OpenVulnBlocks those of them
+// that people can still open.
+func (s *Store) ActiveVulnBlocks() ([]VulnBlock, error) {
+	return s.vulnBlocks(`WHERE released_at=0 ORDER BY id`)
+}
+
+func (s *Store) OpenVulnBlocks() ([]VulnBlock, error) {
+	return s.vulnBlocks(`WHERE released_at=0 AND gate_key<>'' ORDER BY id`)
+}
+
+func (s *Store) vulnBlocks(rest string, args ...any) ([]VulnBlock, error) {
+	rows, err := s.db.Query(`SELECT `+vulnBlockCols+` FROM vuln_blocks `+rest, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +133,17 @@ func (s *Store) VulnBlocks(limit int) ([]VulnBlock, error) {
 		out = append(out, b)
 	}
 	return out, rows.Err()
+}
+
+// SetVulnBlockOpen opens a blocked site to people until a time.
+func (s *Store) SetVulnBlockOpen(id int64, until time.Time, key string) error {
+	return affected(s.db.Exec(`UPDATE vuln_blocks SET open_until=?, gate_key=? WHERE id=? AND released_at=0`, until.Unix(), key, id))
+}
+
+// CloseVulnBlock ends that; wasSuspended is whether somebody stopped the site
+// meanwhile.
+func (s *Store) CloseVulnBlock(id int64, wasSuspended bool) error {
+	return affected(s.db.Exec(`UPDATE vuln_blocks SET gate_key='', was_suspended=? WHERE id=?`, wasSuspended, id))
 }
 
 func (s *Store) ReleaseVulnBlock(id int64, by, note string) error {

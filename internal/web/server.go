@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/vadikonline1/shared-hosting/internal/backup"
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/gate"
 	"github.com/vadikonline1/shared-hosting/internal/pagecache"
 	"html/template"
 	"io/fs"
@@ -216,6 +217,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /access/link", s.accessLinkPage)
 	mux.HandleFunc("POST /access/link", s.accessLink)
 	mux.HandleFunc("GET "+pagecache.PurgePath+"{token}", s.pageCachePurge)
+	mux.HandleFunc(gate.Path, s.gatePage)
+	mux.HandleFunc("GET "+gate.Path+"question", s.gateQuestion)
+	mux.HandleFunc("POST "+gate.Path+"answer", s.gateAnswer)
 
 	authed := http.NewServeMux()
 	authed.HandleFunc("POST /logout", s.logout)

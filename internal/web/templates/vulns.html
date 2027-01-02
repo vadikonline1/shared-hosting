@@ -10,7 +10,7 @@
 </div>
 
 <div class="stats stats-3">
-  <div class="stat"><span class="stat-icon{{if $d.Blocked}} red{{end}}"><svg class="i"><use href="/static/icons.svg#ban"/></svg></span><div><div class="stat-label">Site-uri oprite</div><div class="stat-value">{{$d.Blocked}}</div><div class="stat-meta">până la remediere</div></div></div>
+  <div class="stat"><span class="stat-icon{{if $d.Blocked}} red{{end}}"><svg class="i"><use href="/static/icons.svg#ban"/></svg></span><div><div class="stat-label">Site-uri blocate</div><div class="stat-value">{{$d.Blocked}}</div><div class="stat-meta">până la remediere</div></div></div>
   <div class="stat"><span class="stat-icon{{if $d.Serious}} amber{{end}}"><svg class="i"><use href="/static/icons.svg#alert"/></svg></span><div><div class="stat-label">Grave</div><div class="stat-value">{{$d.Serious}}</div><div class="stat-meta">componente cu risc critic sau ridicat</div></div></div>
   <div class="stat"><span class="stat-icon"><svg class="i"><use href="/static/icons.svg#info"/></svg></span><div><div class="stat-label">Altele</div><div class="stat-value">{{$d.Other}}</div><div class="stat-meta">risc mediu sau scăzut</div></div></div>
 </div>
@@ -18,19 +18,20 @@
 {{range $d.Sites}}{{$v := .}}
 <section class="card" id="site-{{.Site.ID}}">
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#globe"/></svg><a href="/sites/{{.Site.ID}}">{{.Site.Domain}}</a>
-      {{if .Block}}<span class="badge err">oprit până la remediere</span>{{else if .At.IsZero}}<span class="badge">neverificat</span>{{else if not .Checkable}}<span class="badge">nu se poate verifica</span>{{else if .Open}}<span class="badge warn">{{len .Open}} de actualizat</span>{{else if .Report.Errors}}<span class="badge">verificare incompletă</span>{{else}}<span class="badge on">fără probleme cunoscute</span>{{end}}</h2>
+      {{if .Block}}<span class="badge err">{{if .Block.Open}}închis pentru boți{{else}}oprit până la remediere{{end}}</span>{{else if .At.IsZero}}<span class="badge">neverificat</span>{{else if not .Checkable}}<span class="badge">nu se poate verifica</span>{{else if .Open}}<span class="badge warn">{{len .Open}} de actualizat</span>{{else if .Report.Errors}}<span class="badge">verificare incompletă</span>{{else}}<span class="badge on">fără probleme cunoscute</span>{{end}}</h2>
     <p>{{template "kind" .Site}}{{if .At.IsZero}} · prima verificare urmează la noapte{{else if .Checkable}} · verificat {{time .At}} · {{.Report.Components}} componente{{end}}</p></div>
     {{if and $d.On .Checkable}}<form method="post" action="/sites/{{.Site.ID}}/vulns/scan" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#refresh"/></svg>Verifică</button></form>{{end}}</div>
   {{if .Block}}<div class="stack vuln-block">
-    <div class="alert err"><svg class="i"><use href="/static/icons.svg#ban"/></svg><div><b>Site oprit din {{time .Block.CreatedAt}}:</b> {{.Block.Reason}}. Prin această problemă oricine din Internet poate prelua site-ul și, de acolo, poate ataca serverul. Vizitatorii văd pagina „suspendat temporar”.</div></div>
-    {{if .Takeovers}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Fișierele se pot modifica și cât site-ul e oprit: din <a href="/sites/{{.Site.ID}}/files">File manager</a>, SFTP, Terminal sau prin deploy Git. La WordPress, unde administrarea nu se deschide acum: descarcă versiunea nouă din tabel, șterge folderul vechi al pluginului și încarcă arhiva în locul lui.</span></p>
-    {{else}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#check-circle"/></svg><span>La ultima verificare problema nu mai apare. Confirmă ca site-ul să pornească.</span></p>{{end}}
+    <div class="alert err"><svg class="i"><use href="/static/icons.svg#ban"/></svg><div>{{if .Block.Open}}<b>De actualizat până la {{time .Block.OpenUntil}}:</b> {{.Block.Reason}}. Prin această problemă oricine din Internet poate prelua site-ul și, de acolo, poate ataca serverul. Site-ul e închis pentru boți și scripturi; oamenii intră, și în administrare, după o verificare automată a browserului. Confirmările automate de plată și API-urile nu funcționează până la remediere. După termen site-ul se oprește de tot.{{else}}<b>Site oprit din {{time .Block.CreatedAt}}:</b> {{.Block.Reason}}. Prin această problemă oricine din Internet poate prelua site-ul și, de acolo, poate ataca serverul. Vizitatorii văd pagina „suspendat temporar”.{{end}}</div></div>
+    {{if .Takeovers}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{if .Block.Open}}Actualizează din administrarea site-ului{{if eq .Site.Kind "php"}} sau, la WordPress, din <a href="/sites/{{.Site.ID}}/wordpress">pagina WordPress</a>, unde poți încărca și arhiva .zip a unui plugin plătit{{end}}. Apoi confirmă.{{else}}Fișierele se pot modifica și cât site-ul e oprit: din <a href="/sites/{{.Site.ID}}/files">File manager</a>, SFTP, Terminal sau prin deploy Git. La WordPress, unde administrarea nu se deschide acum: descarcă versiunea nouă din tabel, șterge folderul vechi al pluginului și încarcă arhiva în locul lui.{{end}}</span></p>
+    {{else}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#check-circle"/></svg><span>La ultima verificare problema nu mai apare. Confirmă ca site-ul să fie deblocat.</span></p>{{end}}
     <div class="row">
       <form method="post" action="/sites/{{.Site.ID}}/vulns/confirm" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button><svg><use href="/static/icons.svg#check"/></svg>Am remediat, verifică</button></form>
-      {{if $.Admin}}<details class="more"><summary class="btn danger-ghost">Pornește fără remediere</summary>
+      {{if $.Admin}}<form method="post" action="/sites/{{.Site.ID}}/vulns/reopen" class="inline" data-confirm="{{.Site.Domain}} va fi deschis pentru oameni încă 7 zile de acum, cu problema nerezolvată. Continui?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost">{{if .Block.Open}}Prelungește la 7 zile{{else}}Redeschide 7 zile{{end}}</button></form>
+      <details class="more"><summary class="btn danger-ghost">Deblochează fără remediere</summary>
         <div class="pop"><form method="post" action="/sites/{{.Site.ID}}/vulns/release" class="stack"><input type="hidden" name="csrf" value="{{$.CSRF}}">
           <label class="field">De ce accepți riscul<input name="note" required maxlength="300" placeholder="ex. pluginul are deja corecția aplicată manual"></label>
-          <div class="form-actions"><button class="danger sm">Pornește site-ul</button></div></form></div></details>{{end}}
+          <div class="form-actions"><button class="danger sm">Deblochează site-ul</button></div></form></div></details>{{end}}
     </div>
   </div>{{end}}
   {{if .Open}}<div class="table-wrap vuln-table"><table>
@@ -56,11 +57,11 @@
 
 <div class="grid{{if .Admin}} grid-side{{end}}">
 <section class="card">
-  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Istoric opriri</h2></div></div>
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#history"/></svg>Istoric blocări</h2></div></div>
   <div class="table-wrap"><table>
-    <thead><tr><th>Oprit</th><th>Site</th><th>Motiv</th><th>Încheiat</th></tr></thead>
-    <tbody>{{range $d.History}}<tr><td class="mute nowrap">{{time .CreatedAt}}</td><td>{{.Domain}}</td><td class="small wrap">{{.Reason}}</td><td class="small wrap">{{if .ReleasedAt.IsZero}}<span class="badge err">oprit</span>{{else}}{{time .ReleasedAt}}, {{.ReleasedBy}}: {{.Note}}{{end}}</td></tr>
-    {{else}}<tr><td colspan="4" class="empty">Niciun site oprit până acum.</td></tr>{{end}}</tbody>
+    <thead><tr><th>Blocat</th><th>Site</th><th>Motiv</th><th>Încheiat</th></tr></thead>
+    <tbody>{{range $d.History}}<tr><td class="mute nowrap">{{time .CreatedAt}}</td><td>{{.Domain}}</td><td class="small wrap">{{.Reason}}</td><td class="small wrap">{{if .ReleasedAt.IsZero}}<span class="badge err">{{if .Open}}închis pentru boți{{else}}oprit{{end}}</span>{{else}}{{time .ReleasedAt}}, {{.ReleasedBy}}: {{.Note}}{{end}}</td></tr>
+    {{else}}<tr><td colspan="4" class="empty">Niciun site blocat până acum.</td></tr>{{end}}</tbody>
   </table></div>
 </section>
 {{if .Admin}}<section class="card">
@@ -68,7 +69,9 @@
   <form method="post" action="/vulns/settings" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="field">În fiecare noapte<select name="hour">{{range $d.Hours}}<option value="{{.}}" {{if eq . $d.Hour}}selected{{end}}>la ora {{printf "%02d:00" .}}</option>{{end}}<option value="-1" {{if eq $d.Hour -1}}selected{{end}}>oprită</option></select></label>
-    <label class="check"><input type="checkbox" name="pause" value="1" {{if $d.Pause}}checked{{end}}> oprește site-ul când oricine îl poate prelua de la distanță</label>
+    <label class="check"><input type="checkbox" name="pause" value="1" {{if $d.Pause}}checked{{end}}> blochează site-ul când oricine îl poate prelua de la distanță</label>
+    <label class="field">Timp pentru actualizare<select name="days">{{range $d.DayChoices}}<option value="{{.}}" {{if eq . $d.Days}}selected{{end}}>{{if eq . 0}}deloc, oprește imediat{{else if eq . 1}}o zi{{else}}{{.}} zile{{end}}</option>{{end}}</select>
+      <span class="hint">În acest timp intră doar oamenii, după o verificare a browserului; boții și scripturile nu. Apoi site-ul se oprește.</span></label>
     <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Administratorul și proprietarii site-ului primesc e-mail la o problemă nouă, apoi o dată pe săptămână cât rămân probleme grave. Spre bazele publice pleacă doar numele și versiunile componentelor, nu domeniul.</span></p>
     <div class="form-actions"><button class="sm">Salvează</button></div>
   </form>
