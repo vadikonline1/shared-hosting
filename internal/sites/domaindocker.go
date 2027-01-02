@@ -22,6 +22,7 @@ import (
 
 	"github.com/vadikonline1/shared-hosting/internal/docker"
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/laravel"
 	"github.com/vadikonline1/shared-hosting/internal/ols"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
@@ -350,11 +351,31 @@ func (m *Manager) dockerOff(ctx context.Context, x *dockerDomain, d *store.Domai
 	if err := m.Store.SaveDomainDocker(d); err != nil {
 		return err
 	}
+	// A database in the files: visitors may reach only public/ from the start,
+	// and the data goes to MariaDB, which the website uses.
+	o, move := m.sqliteProject(x, d)
+	if move {
+		if err := m.setWebDir(x.site, x.id, path.Join(o.Sub, laravel.PublicDir)); err != nil {
+			return err
+		}
+	}
 	m.SweepSecretsLogged(x.site.ID) // before visitors reach the directory
 	if err := m.Apply(); err != nil {
 		return err
 	}
-	return m.removeContainers(ctx, x, d, false)
+	if err := m.removeContainers(ctx, x, d, false); err != nil {
+		return err
+	}
+	if err := m.openDockerData(ctx, x, d); err != nil {
+		log.Printf("%s: datele containerelor: %v", x.host, err)
+	}
+	if !move {
+		return nil
+	}
+	if err := m.StartLaravel(x.site.ID, x.host, "setup", o); err != nil {
+		return fmt.Errorf("domeniul e acum doar website, dar mutarea datelor din %s în MariaDB nu a pornit: %w. Pornește-o din pagina Laravel a domeniului", o.Import, err)
+	}
+	return nil
 }
 
 // removeContainers removes what a domain runs; data also deletes its volumes

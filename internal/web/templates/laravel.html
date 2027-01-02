@@ -13,7 +13,7 @@
 </section>
 {{else}}
 {{if .Error}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.Title}} în {{.Host}} din {{time .Started}} a eșuat: {{.Error}}</div></div>
-{{else}}<div class="alert {{if .Warnings}}warn{{else}}ok{{end}}"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>{{.Title}} în {{.Host}}: gata la {{time .Ended}}.{{if .DB}} Baza de date: {{.DB}}.{{end}}{{if .Checked}} Prima pagină: {{.Checked}}.{{end}}{{range .Warnings}}
+{{else}}<div class="alert {{if .Warnings}}warn{{else}}ok{{end}}"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>{{.Title}} în {{.Host}}: gata la {{time .Ended}}.{{if .DB}} Baza de date: {{.DB}}.{{end}}{{if .Moved}} Date mutate din {{.Import}}: {{.Moved}}.{{end}}{{if .Checked}} Prima pagină: {{.Checked}}.{{end}}{{range .Warnings}}
 Atenție: {{.}}.{{end}}</div></div>{{end}}
 {{if .Output}}<details class="fold gap"><summary>Ce au afișat comenzile</summary><pre class="log">{{.Output}}</pre></details>{{end}}
 {{end}}{{end}}
@@ -71,6 +71,8 @@ Atenție: {{.}}.{{end}}</div></div>{{end}}
       <div class="dialog-body stack">
         <p>Panoul servește doar <code>{{.Dir}}/public</code>, completează <code>.env</code>, instalează pachetele dacă lipsesc și verifică prima pagină.</p>
         <label class="check"><input type="checkbox" name="newdb" value="1" {{if .NewDB}}checked{{end}}{{if not .Env}} disabled{{end}}> Creează o bază de date nouă și scrie datele ei în <code>.env</code></label>
+        {{if .Data}}<label class="field">Date de mutat în baza nouă <span class="hint">din SQLite; fișierul rămâne neschimbat</span><select name="import">
+          {{range .Data}}<option value="{{.}}">{{.}}</option>{{end}}<option value="">niciuna: baza nouă e goală</option></select></label>{{end}}
         {{if .DBErr}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#alert"/></svg><span>Baza din <code>.env</code> nu răspunde: {{.DBErr}}</span></p>{{end}}
         {{with .SQLite}}{{if .Missing}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#alert"/></svg><span>Proiectul folosește SQLite, dar fișierul <code>{{.File}}</code> lipsește. Dacă are date, urcă-l întâi. Fără o bază nouă, panoul creează un fișier SQLite gol.</span></p>{{end}}{{end}}
         <label class="check"><input type="checkbox" name="migrate" value="1" {{if .NewDB}}checked{{end}}> Rulează migrările (creează tabelele)</label>

@@ -42,6 +42,8 @@ type LaravelRun struct {
 
 	Output   string   `json:"output,omitempty"` // the end of what the commands printed
 	DB       string   `json:"db,omitempty"`     // a database made by this run
+	Import   string   `json:"import,omitempty"` // the SQLite file whose data is moved there
+	Moved    string   `json:"moved,omitempty"`  // how much was moved
 	Checked  string   `json:"checked,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
 }
@@ -131,8 +133,10 @@ type LaravelProject struct {
 	DBOK    bool     // its database answers
 	DBErr   string
 	// NewDB: a database made here is the sensible choice.
-	NewDB       bool
-	SQLite      *laravel.SQLite
+	NewDB  bool
+	SQLite *laravel.SQLite
+	// Data: SQLite databases whose rows can go in a new MariaDB database.
+	Data        []string
 	Sched, Work bool // cron jobs
 }
 
@@ -174,6 +178,10 @@ func (m *Manager) LaravelHosts(ctx context.Context, site *store.Site) []LaravelH
 			}
 			if v.SQLite != nil {
 				v.NewDB = v.SQLite.Missing // nothing to lose by choosing MariaDB
+			}
+			if !p.DB.MySQL() || !v.DBOK {
+				v.Data = laravel.FindSQLite(fm, m.OLS.SiteRoot(site.Domain), p.Dir)
+				v.NewDB = v.NewDB || len(v.Data) > 0 && !v.On // the page offers to move them
 			}
 			for _, j := range jobs {
 				v.Sched = v.Sched || j.Enabled && j.Command == laravelCron(p.Dir, "schedule")
@@ -305,6 +313,7 @@ type LaravelOpts struct {
 	Sub     string // the project's directory in the domain's ("" = itself)
 	NewDB   bool
 	Migrate bool
+	Import  string // the SQLite file whose data goes in the new database
 }
 
 type laravelJob struct {
@@ -382,7 +391,7 @@ func (m *Manager) StartLaravel(siteID int64, host, op string, o LaravelOpts) err
 		return err
 	}
 	j.fm = fm
-	j.run = &LaravelRun{Domain: site.Domain, Host: host, Op: op, Running: true, Started: time.Now()}
+	j.run = &LaravelRun{Domain: site.Domain, Host: host, Op: op, Import: o.Import, Running: true, Started: time.Now()}
 	laravelRuns.Store(siteID, true)
 	laravelLive.Store(siteID, j.out)
 	j.step("Pornire")
@@ -1023,6 +1032,19 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 	if !laravel.AllowsPHP(p.PHP, j.site.PHPVersion) {
 		return fmt.Errorf("proiectul cere PHP %s, iar site-ul folosește PHP %s: schimb-o în tab-ul PHP", p.PHP, j.site.PHPVersion)
 	}
+	if p.Env && !o.NewDB {
+		o.Import, j.run.Import = "", ""
+	}
+	if err := j.dockerData(ctx, dir, o.Import != ""); err != nil {
+		return err
+	}
+	if o.Import != "" {
+		if !slices.Contains(laravel.FindSQLite(fm, m.OLS.SiteRoot(j.site.Domain), dir), o.Import) {
+			return fmt.Errorf("nu mai găsesc baza SQLite %s", o.Import)
+		}
+		o.NewDB = true
+		p.Exts = append(p.Exts, "pdo_sqlite")
+	}
 	if o.NewDB || !p.Env {
 		p.DB = laravel.DB{Driver: "mysql"} // what the project will use
 	}
@@ -1030,9 +1052,14 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 		return err
 	}
 
+	resume := func() {}
+	if o.Import != "" {
+		resume = j.pause(ctx, dir, p.Vendor)
+		defer func() { resume() }()
+	}
 	j.step("Scriu .env")
 	var e *laravel.Env
-	old := ""
+	old, wrote := "", false
 	if p.Env {
 		if old, err = fm.ReadText(dir + "/.env"); err != nil {
 			return err
@@ -1050,6 +1077,13 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 		}
 		defer func() {
 			if err != nil && !ready {
+				if wrote { // the data stays where it was, and the project with it
+					if old != "" {
+						err = errors.Join(err, writeEnv(j.site.ID, fm, dir+"/.env", old))
+					} else if rerr := fm.Remove(dir + "/.env"); rerr != nil {
+						log.Printf("%s/.env: %v", dir, rerr)
+					}
+				}
 				err, j.run.DB = drop(err), ""
 			}
 		}()
@@ -1060,6 +1094,13 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 	lite := laravel.SQLiteOf(fm, siteRoot, dir, e)
 	if lite != nil && lite.Rewrite {
 		e.Set("DB_DATABASE", filepath.Join(siteRoot, lite.File))
+	}
+	if o.Import != "" && !p.Key {
+		if k := j.containerKey(o.Import); k != "" {
+			e.Set("APP_KEY", k)
+		} else {
+			j.warn("nu am găsit cheia APP_KEY folosită cu baza %s: am pus una nouă, deci ce a criptat aplicația cu cea veche nu se mai poate citi. Dacă o ai, scrie-o în .env", o.Import)
+		}
 	}
 	if e.Get("APP_KEY") == "" {
 		e.Set("APP_KEY", laravel.NewKey())
@@ -1083,8 +1124,9 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 		if err := writeEnv(j.site.ID, fm, dir+"/.env", e.String()); err != nil {
 			return fmt.Errorf(".env: %w", err)
 		}
+		wrote = true
 	}
-	ready = true // .env names the database now
+	ready = o.Import == "" // .env names the database now
 	if lite != nil && lite.Missing {
 		if err := j.newSQLite(ctx, lite.File); err != nil {
 			return err
@@ -1104,6 +1146,13 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 	} else if fresh {
 		o.Migrate = true
 	}
+	if o.Import != "" {
+		if err := j.importSQLite(ctx, dir, o.Import); err != nil {
+			return err
+		}
+		ready, o.Migrate = true, false
+		resume()
+	}
 	if err := j.serve(ctx, path.Join(o.Sub, laravel.PublicDir)); err != nil {
 		return err
 	}
@@ -1120,6 +1169,9 @@ func (j *laravelJob) setup(ctx context.Context, o LaravelOpts) (err error) {
 	}
 	if p.NoAssets {
 		j.warn("lipsește public/build: rulează „npm run build” pe calculatorul tău și urcă directorul public/build")
+	}
+	if o.Import != "" {
+		j.containerJobs(dir)
 	}
 	return j.finish(ctx, dir)
 }
@@ -1365,19 +1417,20 @@ func (m *Manager) SetLaravelGitMigrate(siteID int64, on bool) error {
 }
 
 // laravelTarget is the domain whose Laravel project is exactly the directory
-// a Git deploy writes in, or nil.
-func (m *Manager) laravelTarget(site *store.Site, target string) *laravelJob {
+// a Git deploy writes in, or nil. web is what it serves: public/, or "" for a
+// project that was not configured.
+func (m *Manager) laravelTarget(site *store.Site, target, web string) *laravelJob {
 	if m.LaravelOff(site) != "" {
 		return nil
 	}
 	j := &laravelJob{m: m, site: site, out: &tailWriter{}}
 	host := ""
-	if site.WebDir == laravel.PublicDir && site.DocRoot() == target {
+	if site.WebDir == web && site.DocRoot() == target {
 		host = site.Domain
 	}
 	hosts, _ := m.Store.SiteHosts(site.ID)
 	for _, h := range hosts {
-		if h.WebDir == laravel.PublicDir && h.DocRoot() == target {
+		if h.WebDir == web && h.DocRoot() == target {
 			host, j.host = h.Host, h.ID
 		}
 	}
@@ -1401,10 +1454,7 @@ var laravelGitKeep = []string{".env", "storage", "vendor"}
 // did not take their place.
 func (j *laravelJob) keepSQLite(fm *files.FM, target, stage string) (back func(), err error) {
 	back = func() {}
-	src, err := fm.ReadText(target + "/.env")
-	if err != nil {
-		return back, nil
-	}
+	src, _ := fm.ReadText(target + "/.env") // without one, the project's own choice
 	lite := laravel.SQLiteOf(fm, j.m.OLS.SiteRoot(j.site.Domain), target, laravel.ParseEnv(src))
 	if lite == nil || lite.Missing {
 		return back, nil
@@ -1446,6 +1496,22 @@ func (j *laravelJob) keepSQLite(fm *files.FM, target, stage string) (back func()
 		moved = append(moved, rel+x)
 	}
 	return back, nil
+}
+
+// unpacked gives a project that is not configured the packages its files came
+// without: otherwise it shows only an error.
+func (j *laravelJob) unpacked(ctx context.Context, fm *files.FM) error {
+	j.fm = fm
+	defer j.clean()
+	j.m.openPrivate(j.site)
+	if err := j.prepare(ctx, j.t.pub, false, true); err != nil {
+		return err
+	}
+	if err := j.composerScripts(ctx, j.t.pub); err != nil { // they may need the database
+		log.Printf("git %s: %v", j.t.host, err)
+	}
+	j.m.openPrivate(j.site)
+	return nil
 }
 
 // deployed finishes a Git deploy of a Laravel project.
