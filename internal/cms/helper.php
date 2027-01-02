@@ -1,7 +1,7 @@
 <?php
-// Run by the panel: wp eval-file helper.php <action>, with in.json and
+// Run by the panel: wp eval-file helper.php <action>, or direct.php, with in.json and
 // out.json next to this file.
-if (!defined('WP_CLI') || !WP_CLI) { exit; }
+if (PHP_SAPI !== 'cli' || !class_exists('WP_CLI', false)) { exit; }
 
 $hp_in = json_decode((string) @file_get_contents(__DIR__ . '/in.json'), true) ?: [];
 $hp_do = $args[0] ?? 'info';
