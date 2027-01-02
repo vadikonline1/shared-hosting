@@ -43,21 +43,44 @@ install -d -o "$PGA_USER" -g "$PGA_USER" -m 0700 "$PGA_DATA"
 install -d -o root -g root -m 0755 "$PGA_ROOT"
 
 DEST="$PGA_ROOT/pgadmin-$VER"
+# As pgAdmin's own user: some packages have a setup script that pip runs,
+# and nothing downloaded should run as root. Root takes the files over below.
+as_pga() { ( cd "$PGA_DATA" && runuser -u "$PGA_USER" -- env HOME="$PGA_DATA" "$@" ); }
+PIP=("$DEST/bin/python" -m pip install -q --no-cache-dir --disable-pip-version-check)
+# pgAdmin 9.20 asks for exactly this Flask-Security-Too, which its authors
+# withdrew from PyPI as broken. The next one is the same code, repaired. A
+# pgAdmin that asks for another version gets what it asks for.
+FST_BAD=5.8.4 FST_GOOD=5.8.5
 if [[ ! -f "$DEST/.complete" ]]; then
   FREE_MB="$(df -Pm "$PGA_ROOT" | awk 'NR==2{print $4}')"
   (( FREE_MB >= 2000 )) || { echo "pgAdmin are nevoie de ~2 GB liberi la instalare, sunt $FREE_MB MB" >&2; exit 1; }
   echo "instalez pgAdmin $VER (Python $("$PY" -V | awk '{print $2}'))"
   rm -rf "$DEST"
-  # As pgAdmin's own user: some packages have a setup script that pip runs,
-  # and nothing downloaded should run as root. Root takes the files over below.
   install -d -o "$PGA_USER" -g "$PGA_USER" -m 0755 "$DEST"
-  as_pga() { ( cd "$PGA_DATA" && runuser -u "$PGA_USER" -- env HOME="$PGA_DATA" "$@" ); }
   as_pga "$PY" -m venv "$DEST"
-  PIP=("$DEST/bin/python" -m pip install -q --no-cache-dir --disable-pip-version-check)
   as_pga "${PIP[@]}" --upgrade pip
-  as_pga "${PIP[@]}" --prefer-binary "pgadmin4==$VER" gunicorn
+  # pgAdmin first, then the packages it lists, with that one replaced; pip
+  # would report the replacement as a conflict.
+  as_pga "${PIP[@]}" --no-deps "pgadmin4==$VER"
+  as_pga "$DEST/bin/python" - "$DEST/requirements.txt" "$FST_BAD" "$FST_GOOD" <<'PYTHON'
+import importlib.metadata
+import re
+import sys
+path, bad, good = sys.argv[1:]
+pin = re.compile(r"(?i)^(flask-security-too==)%s(?![\w.])" % re.escape(bad))
+with open(path, "w") as f:
+    for req in importlib.metadata.requires("pgadmin4"):
+        print(pin.sub(r"\g<1>" + good, req), file=f)
+PYTHON
+  as_pga "${PIP[@]}" --prefer-binary --no-warn-conflicts -r "$DEST/requirements.txt" gunicorn
   chown -R root:root "$DEST"
   touch "$DEST/.complete"
+elif compgen -G "$DEST/lib/python3.*/site-packages/flask_security_too-$FST_BAD.dist-info" >/dev/null; then
+  # Installed before this was known: replace only that package.
+  echo "înlocuiesc Flask-Security-Too $FST_BAD (versiune retrasă) cu $FST_GOOD"
+  chown -R "$PGA_USER:$PGA_USER" "$DEST"
+  as_pga "${PIP[@]}" --no-deps "flask-security-too==$FST_GOOD" || echo "nu am putut înlocui Flask-Security-Too; încerc din nou la următoarea actualizare" >&2
+  chown -R root:root "$DEST"
 fi
 SITE="$(echo "$DEST"/lib/python3.*/site-packages)"
 [[ -f "$SITE/pgadmin4/pgAdmin4.py" ]] || { echo "pachetul pgadmin4 nu are forma așteptată" >&2; exit 1; }
