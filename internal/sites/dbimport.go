@@ -25,7 +25,7 @@ import (
 
 // SQLiteImporter is a DBDumper that also takes SQLite files (MariaDB).
 type SQLiteImporter interface {
-	ImportSQLite(ctx context.Context, db, path string) (sqlite2my.Result, error)
+	ImportSQLite(ctx context.Context, db, password, path string) (sqlite2my.Result, error)
 }
 
 // DBFile is a file of the site that can be imported into a database.
@@ -198,8 +198,14 @@ func (m *Manager) ImportDB(ctx context.Context, site *store.Site, dbID int64, re
 	if kept != "" {
 		kept = ". Conținutul dinainte al bazei e 72 de ore în " + kept
 	}
+	// The account of phpMyAdmin and pgAdmin, with the password they use: it
+	// reaches this database only, and they stay connected.
+	_, pass, err := m.DBToolAccess(ctx, d)
+	if err != nil {
+		return "", err
+	}
 	if !lite {
-		if err := dumper.Import(ctx, d.Name, f); err != nil {
+		if err := dumper.Import(ctx, d.Name, pass, f); err != nil {
 			return "", fmt.Errorf("%w%s", err, kept)
 		}
 		return name + " a fost importat în " + d.Name + kept, nil
@@ -217,7 +223,7 @@ func (m *Manager) ImportDB(ctx context.Context, site *store.Site, dbID int64, re
 			return "", err
 		}
 	}
-	res, err := into.ImportSQLite(ctx, d.Name, db)
+	res, err := into.ImportSQLite(ctx, d.Name, pass, db)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w. Baza a rămas cum era", name, err)
 	}

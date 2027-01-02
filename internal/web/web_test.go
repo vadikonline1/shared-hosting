@@ -34,6 +34,8 @@ import (
 
 type fakeDB struct{ created, dropped []string }
 
+func (f *fakeDB) EnsureTool(context.Context, string, string, string) error { return nil }
+func (f *fakeDB) DropTool(context.Context, string) error                   { return nil }
 func (f *fakeDB) Create(_ context.Context, name, _, _ string) error {
 	f.created = append(f.created, name)
 	return nil
@@ -300,7 +302,7 @@ func (f *fakeDumper) Dump(_ context.Context, db, path string) error {
 	f.dumped = append(f.dumped, db)
 	return os.WriteFile(path, []byte("-- dump "+db), 0o600)
 }
-func (f *fakeDumper) Import(_ context.Context, db string, r io.Reader) error {
+func (f *fakeDumper) Import(_ context.Context, db, _ string, r io.Reader) error {
 	b, _ := io.ReadAll(r)
 	f.imported = append(f.imported, db+":"+string(b))
 	return nil

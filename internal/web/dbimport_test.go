@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,7 +29,7 @@ func (f *liteDumper) Dump(_ context.Context, _, path string) error {
 	return os.WriteFile(path, []byte(f.old), 0o600)
 }
 
-func (f *liteDumper) ImportSQLite(ctx context.Context, db, path string) (r sqlite2my.Result, err error) {
+func (f *liteDumper) ImportSQLite(ctx context.Context, db, _, path string) (r sqlite2my.Result, err error) {
 	s, err := sqlite2my.Open(ctx, path)
 	if err != nil {
 		return r, err
@@ -121,4 +123,49 @@ func TestImportFoundFiles(t *testing.T) {
 	if b := imp("tmp/voting.db"); !strings.Contains(b, "doar într-o bază MariaDB") {
 		t.Fatal(b)
 	}
+}
+
+// passDumper keeps the password an import connects with.
+type passDumper struct {
+	fakeDumper
+	pass string
+}
+
+func (f *passDumper) Import(_ context.Context, _, pass string, _ io.Reader) error {
+	f.pass = pass
+	return nil
+}
+
+// An import uses the same account as phpMyAdmin: if it changed the password,
+// phpMyAdmin would be locked out until the panel restarts.
+func TestImportKeepsToolConnected(t *testing.T) {
+	e := newEnv(t)
+	my, d := &fakeToolDB{}, &passDumper{}
+	e.srv.Sites.DB, e.srv.Sites.Backups.Dumper = my, d
+	sent := ""
+	pma := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { sent = r.Header.Get("X-HPanel-Pass") }))
+	defer pma.Close()
+	e.srv.DBAdmin = &DBAdmin{PMAAddr: strings.TrimPrefix(pma.URL, "http://"), PMASecret: "s"}
+	e.login()
+	e.post("/sites", url.Values{"domain": {"vot.ro"}, "kind": {"php"}})
+	e.post("/sites/1/db", url.Values{"name": {"wp"}})
+	if err := os.WriteFile(filepath.Join(e.root, "vot.ro", "tmp", "a.sql"), []byte("SELECT 1;"), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	works := func(when, path string) {
+		t.Helper()
+		if c, _ := e.get("/dbadmin/1" + path); c != 200 || sent == "" || sent != my.pass["vot_ro_wp"] {
+			t.Fatalf("%s: %d, phpMyAdmin has %q, the account %q", when, c, sent, my.pass["vot_ro_wp"])
+		}
+	}
+	works("first time", "/")
+	e.post("/sites/1/backups/import", url.Values{"from": {"db"}, "db": {"1"}, "path": {"tmp/a.sql"}})
+	if d.pass == "" || d.pass != my.pass["vot_ro_wp"] {
+		t.Fatalf("import connected with %q", d.pass)
+	}
+	works("open tab after an import", "/index.php?route=/sql")
+
+	// Changed from inside phpMyAdmin (SET PASSWORD): the button repairs it.
+	my.pass["vot_ro_wp"] = "alta"
+	works("opened again", "/")
 }

@@ -3,8 +3,6 @@ package dbm
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -21,8 +19,6 @@ import (
 // travels in MYSQL_PWD (child environment), not on the command line.
 type Dumper struct {
 	DSN string
-	// Tool makes the account that imports use: it reaches one database only.
-	Tool Tooler
 }
 
 func (d *Dumper) args() ([]string, []string, error) {
@@ -79,12 +75,9 @@ func (d *Dumper) Dump(ctx context.Context, name, path string) error {
 }
 
 // Import loads SQL from r into a database, with the database's tool account
-// and through the driver: the file comes from the site and is not trusted.
-func (d *Dumper) Import(ctx context.Context, name string, r io.Reader) error {
-	pass := toolPassword()
-	if err := d.Tool.EnsureTool(ctx, name, name, pass); err != nil {
-		return err
-	}
+// (prepared by the caller, pass is its password) and through the driver: the
+// file comes from the site and is not trusted.
+func (d *Dumper) Import(ctx context.Context, name, pass string, r io.Reader) error {
 	db, err := OpenAs(d.DSN, name, ToolUser(name), pass)
 	if err != nil {
 		return err
@@ -98,27 +91,17 @@ func (d *Dumper) Import(ctx context.Context, name string, r io.Reader) error {
 
 // ImportSQLite copies the tables of a SQLite file into a database, with the
 // same account as Import. path is a copy that only the panel can write.
-func (d *Dumper) ImportSQLite(ctx context.Context, name, path string) (sqlite2my.Result, error) {
+func (d *Dumper) ImportSQLite(ctx context.Context, name, pass, path string) (sqlite2my.Result, error) {
 	var none sqlite2my.Result
 	src, err := sqlite2my.Open(ctx, path)
 	if err != nil {
 		return none, err
 	}
 	defer src.Close()
-	pass := toolPassword()
-	if err := d.Tool.EnsureTool(ctx, name, name, pass); err != nil {
-		return none, err
-	}
 	db, err := OpenAs(d.DSN, name, ToolUser(name), pass)
 	if err != nil {
 		return none, err
 	}
 	defer db.Close()
 	return sqlite2my.Copy(ctx, src, db)
-}
-
-func toolPassword() string {
-	b := make([]byte, 24)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
 }

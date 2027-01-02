@@ -67,7 +67,11 @@ func TestPostgres(t *testing.T) {
 	site.Exec("DROP TABLE notes")
 	f, _ := os.Open(out)
 	defer f.Close()
-	if err := d.Import(ctx, "t_app", f); err != nil {
+	if err := p.EnsureTool(ctx, "t_app", "t_app", "unealta"); err != nil {
+		t.Fatal(err)
+	}
+	defer p.DropTool(ctx, "t_app")
+	if err := d.Import(ctx, "t_app", "unealta", f); err != nil {
 		t.Fatal(err)
 	}
 	var owner, txt string

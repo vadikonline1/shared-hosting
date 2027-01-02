@@ -27,13 +27,16 @@ func TestMariaDBImport(t *testing.T) {
 		if err := m.Create(ctx, n, n, "p"); err != nil {
 			t.Fatal(err)
 		}
+		if err := m.EnsureTool(ctx, n, n, "unealta"); err != nil {
+			t.Fatal(err)
+		}
 		defer func() { _ = m.Drop(ctx, n, n); _ = m.DropTool(ctx, n) }()
 	}
-	d := &Dumper{DSN: dsn, Tool: m}
+	d := &Dumper{DSN: dsn}
 	good := "CREATE TABLE t (id int primary key auto_increment, v longtext);\nINSERT INTO t (v) VALUES ('a;\\'b'),('ț');\n" +
 		"CREATE VIEW w AS SELECT v FROM t;\nDELIMITER ;;\nCREATE TRIGGER g BEFORE INSERT ON t FOR EACH ROW BEGIN SET NEW.v = CONCAT(NEW.v, '!'); END;;\nDELIMITER ;\n" +
 		"CREATE FUNCTION f() RETURNS int DETERMINISTIC RETURN 7;"
-	if err := d.Import(ctx, "hpt_a", strings.NewReader(good)); err != nil {
+	if err := d.Import(ctx, "hpt_a", "unealta", strings.NewReader(good)); err != nil {
 		t.Fatal(err)
 	}
 	// A dump of our own goes back in, over what is there and elsewhere.
@@ -43,11 +46,17 @@ func TestMariaDBImport(t *testing.T) {
 	}
 	for _, n := range []string{"hpt_a", "hpt_b"} {
 		f, _ := os.Open(p)
-		err := d.Import(ctx, n, f)
+		err := d.Import(ctx, n, "unealta", f)
 		f.Close()
 		if err != nil {
 			t.Fatal(err)
 		}
+		// phpMyAdmin stays connected: the import did not touch its account.
+		tool, _ := OpenAs(dsn, n, ToolUser(n), "unealta")
+		if err := tool.Ping(); err != nil {
+			t.Error(err)
+		}
+		tool.Close()
 		// The site's own account can use what was imported.
 		db, _ := OpenAs(dsn, n, n, "p")
 		if _, err := db.Exec("INSERT INTO t (v) VALUES ('new')"); err != nil {
@@ -66,7 +75,7 @@ func TestMariaDBImport(t *testing.T) {
 		"DROP TABLE hpt_b.t;", "SELECT * FROM mysql.global_priv;", "LOAD DATA LOCAL INFILE '/etc/passwd' INTO TABLE t;",
 		"SELECT 1 INTO OUTFILE '/tmp/x';", "CREATE USER x;SELECT * FROM hpt_b.t;",
 	} {
-		if err := d.Import(ctx, "hpt_a", strings.NewReader(bad)); err == nil {
+		if err := d.Import(ctx, "hpt_a", "unealta", strings.NewReader(bad)); err == nil {
 			t.Errorf("accepted: %s", bad)
 		}
 	}
@@ -91,9 +100,12 @@ func TestPostgresImport(t *testing.T) {
 		if err := p.Create(ctx, n, n, "p"); err != nil {
 			t.Fatal(err)
 		}
+		if err := p.EnsureTool(ctx, n, n, "unealta"); err != nil {
+			t.Fatal(err)
+		}
 		defer func() { _ = p.Drop(ctx, n, n); _ = p.DropTool(ctx, n) }()
 	}
-	d := &PGDumper{DSN: dsn, Tool: p}
+	d := &PGDumper{DSN: dsn}
 	good := `CREATE TABLE t (id serial primary key, v text);
 COPY t (id, v) FROM stdin;
 1	a;'b\\
@@ -106,7 +118,7 @@ COPY empty FROM stdin;
 SELECT setval('t_id_seq', 3);
 CREATE FUNCTION f() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN 7; END; $$;
 CREATE FUNCTION g() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 8; END;`
-	if err := d.Import(ctx, "hpt_a", strings.NewReader(good)); err != nil {
+	if err := d.Import(ctx, "hpt_a", "unealta", strings.NewReader(good)); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), "a.sql")
@@ -114,7 +126,7 @@ CREATE FUNCTION g() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 8; EN
 		t.Fatal(err)
 	}
 	f, _ := os.Open(file)
-	err = d.Import(ctx, "hpt_b", f)
+	err = d.Import(ctx, "hpt_b", "unealta", f)
 	f.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +153,7 @@ CREATE FUNCTION g() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 8; EN
 		"RESET ROLE; CREATE ROLE evil;", "RESET ROLE; SET ROLE hpanel;", "SET ROLE hpt_b;", "CREATE DATABASE evil;",
 		"COPY t (id, v) FROM stdin;\n9\tx\n",
 	} {
-		if err := d.Import(ctx, "hpt_a", strings.NewReader(bad)); err == nil {
+		if err := d.Import(ctx, "hpt_a", "unealta", strings.NewReader(bad)); err == nil {
 			t.Errorf("accepted: %s", bad)
 		}
 	}

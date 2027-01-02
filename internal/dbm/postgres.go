@@ -106,8 +106,6 @@ func (p *Postgres) Drop(ctx context.Context, name, user string) error {
 // PGPASSWORD (child environment only).
 type PGDumper struct {
 	DSN string
-	// Tool makes the account that imports use: it reaches one database only.
-	Tool Tooler
 }
 
 func (d *PGDumper) env(extra ...string) ([]string, []string, error) {
@@ -156,13 +154,9 @@ func (d *PGDumper) Dump(ctx context.Context, name, path string) error {
 	return f.Sync()
 }
 
-// Import loads SQL from r into a database. The database's tool account
-// becomes the owner's role at login, so the objects belong to the site.
-func (d *PGDumper) Import(ctx context.Context, name string, r io.Reader) error {
-	pass := toolPassword()
-	if err := d.Tool.EnsureTool(ctx, name, name, pass); err != nil {
-		return err
-	}
+// Import loads SQL from r into a database, with its tool account (prepared by
+// the caller, pass is its password). That account becomes the owner's role at login, so the objects belong to the site.
+func (d *PGDumper) Import(ctx context.Context, name, pass string, r io.Reader) error {
 	cfg, err := pgconn.ParseConfig(d.DSN)
 	if err != nil {
 		return err
