@@ -83,6 +83,7 @@ type fakeApps struct {
 	newest  string              // digest that every tag points to
 	broken  string              // containers of this image keep stopping
 	dropped []string            // RemoveImage
+	noCPU   bool                // the daemon can't limit the processor
 	dead    bool                // the containers keep stopping
 	logs    string
 	owned   []map[string]string // Own
@@ -176,6 +177,8 @@ func (f *fakeApps) Inspect(_ context.Context, n string) (docker.State, error) {
 func (f *fakeApps) Logs(_ context.Context, n string, _ int) (string, error) {
 	return cmp.Or(f.logs, "ascult pe 20000\n"), nil
 }
+
+func (f *fakeApps) CPULimits(context.Context) (bool, error) { return !f.noCPU, nil }
 
 // Own does what Docker does with the mounts of a new container. A program
 // that wants its data to itself stops until it gets the files too.

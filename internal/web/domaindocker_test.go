@@ -266,3 +266,27 @@ func TestDomainDockerOwner(t *testing.T) {
 		t.Fatal("handed over")
 	}
 }
+
+// The rootless Docker of some servers can't limit the processor and refuses
+// the container: the project starts without the limit, and the page says so.
+func TestDomainDockerNoCPULimit(t *testing.T) {
+	e, pub, _, _ := dockerEnv(t)
+	put(t, filepath.Join(pub, "compose.yaml"), "services: {web: {image: nginx, cpus: 1.5, ports: [\"80:80\"]}}\n")
+	override := func() string {
+		b, _ := filepath.Glob(filepath.Join(e.srv.Sites.GitWork, "*.yml"))
+		var all string
+		for _, f := range b {
+			s, _ := os.ReadFile(f)
+			all += string(s)
+		}
+		return all
+	}
+	const note = "Limita de procesor"
+	if _, body := e.post("/sites/1/docker/0", url.Values{"kind": {"docker"}}); strings.Contains(body, note) || strings.Contains(override(), "cpus") {
+		t.Fatal("limit dropped although Docker can apply it", override())
+	}
+	e.apps.noCPU = true
+	if _, body := e.post("/sites/1/docker/0", url.Values{"kind": {"docker"}}); !strings.Contains(body, note) || !strings.Contains(override(), "cpus: !reset null") {
+		t.Fatal("limit kept", override())
+	}
+}

@@ -600,6 +600,7 @@
     {{if .Live}}<dl class="kv">
       <dt>Răspunde la</dt><dd><code>{{.Host}}{{if eq .Mode "both"}}{{.Path}}{{end}}</code>{{if eq .Mode "both"}}; restul domeniului e website{{end}}</dd>
       <dt>Pornit din</dt><dd>{{if eq .Build "compose"}}compose, serviciul <code>{{.RunService}}</code>{{else}}<code>Dockerfile</code>{{end}}, portul {{.RunPort}}</dd>
+      {{if .NoCPULimit}}<dt>Procesor</dt><dd>Limita de procesor (<code>cpus</code>) din compose nu e aplicată: Docker-ul fără root de pe server nu o poate impune. Restul funcționează normal.</dd>{{end}}
     </dl>{{end}}
     <div class="row">{{range $a := (list "deploy" "restart" "stop" "start")}}{{if or (eq $a "deploy") (and $v.Live (or (and (eq $a "start") (ne $v.State.Status "running")) (and (ne $a "start") (eq $v.State.Status "running"))))}}
       <form method="post" action="/sites/{{$s.ID}}/docker/{{$v.HostID}}/{{$a}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">

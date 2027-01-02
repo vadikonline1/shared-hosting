@@ -30,6 +30,7 @@ type Containers interface {
 	Remove(ctx context.Context, name string) error
 	Inspect(ctx context.Context, name string) (docker.State, error)
 	Logs(ctx context.Context, name string, tail int) (string, error)
+	CPULimits(ctx context.Context) (bool, error)
 	Own(ctx context.Context, name string, dirs map[string]string) ([]string, error)
 	CopyLogs(ctx context.Context, name string, w io.Writer) error
 	Build(ctx context.Context, contextTar io.Reader, tag string) error

@@ -355,6 +355,7 @@ remove_all() {
   had "path /var/vmail" || wipe /var/vmail
   [[ $KEEP == 1 ]] || wipe /var/backups/hpanel
   find /etc/systemd/system -depth \( -name 'hpanel*' -o -name 'hpapps*' \) -exec rm -rf {} +
+  find /etc/systemd/system -maxdepth 1 -type d \( -name 'user@*.service.d' -o -name 'user-*.slice.d' \) -empty -delete
   rm -f /var/lib/systemd/timers/stamp-hpanel-*.timer
   find /run/systemd/transient -name 'hpanel-*' ! -name 'hpanel-uninstall*' -delete 2>/dev/null
   systemctl daemon-reload

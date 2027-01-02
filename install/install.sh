@@ -767,9 +767,22 @@ After=user@$APPS_UID.service
 [Service]
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$APPS_UID/bus
 DROPIN
-  DOCKER_RESTART=0
+  DOCKER_RESTART=0 SESSION_RESTART=0
   cmp -s "$DOCKER_DROPIN.new" "$DOCKER_DROPIN" || DOCKER_RESTART=1
   mv "$DOCKER_DROPIN.new" "$DOCKER_DROPIN"
+  # The limits that a project asks for (cpus, memory) work only with the
+  # cgroup controllers that systemd hands to that session; without "cpu",
+  # Docker refuses the container. The weight makes systemd turn the controller
+  # on for the session's slice before Docker looks; 100 is the default one.
+  APPS_CGROUPS="$(
+    printf '/etc/systemd/system/user@%s.service.d/hpanel-cgroups.conf\t[Service]\\nDelegate=cpu cpuset io memory pids\\n\n' "$APPS_UID"
+    printf '/etc/systemd/system/user-%s.slice.d/hpanel-cgroups.conf\t[Slice]\\nCPUWeight=100\\n\n' "$APPS_UID")"
+  while IFS=$'\t' read -r f text; do
+    install -d -m 0755 "$(dirname "$f")"
+    printf '%b' "$text" | cmp -s - "$f" && continue
+    printf '%b' "$text" > "$f"
+    DOCKER_RESTART=1 SESSION_RESTART=1
+  done <<< "$APPS_CGROUPS"
 
   # Ubuntu 24.04+ restricts unprivileged user namespaces through AppArmor.
   if [[ -d /etc/apparmor.d ]] && [[ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" == 1 ]]; then
@@ -1052,11 +1065,13 @@ else
 fi
 if [[ $WITH_DOCKER == 1 && $DOCKER_OFF == 1 ]]; then
   log "Docker rootless e oprit din panel: rămâne oprit"
+  if [[ $SESSION_RESTART == 1 ]]; then systemctl restart "user@$APPS_UID.service" || true; fi
 elif [[ $WITH_DOCKER == 1 ]]; then
   systemctl daemon-reload
   # A daemon with older settings may be unable to start containers or refuse
   # the panel: restart it once (its containers come back by themselves).
   if [[ $DOCKER_RESTART == 1 ]]; then systemctl stop hpapps-docker.service 2>/dev/null || true; fi
+  if [[ $SESSION_RESTART == 1 ]]; then systemctl restart "user@$APPS_UID.service" || true; fi
   systemctl enable --now hpapps-docker.service || true
   for _ in $(seq 1 30); do [[ -S $DOCKER_SOCK ]] && break; sleep 1; done
   [[ -S $DOCKER_SOCK ]] || warn "Docker rootless nu a pornit: journalctl -u hpapps-docker"
