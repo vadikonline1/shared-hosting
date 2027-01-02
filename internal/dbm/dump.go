@@ -14,6 +14,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 
 	"github.com/vadikonline1/shared-hosting/internal/sqldump"
+	"github.com/vadikonline1/shared-hosting/internal/sqlite2my"
 )
 
 // Dumper runs mariadb-dump with the panel's MariaDB account. The password
@@ -93,6 +94,27 @@ func (d *Dumper) Import(ctx context.Context, name string, r io.Reader) error {
 		return fmt.Errorf("import %s: %w", name, err)
 	}
 	return nil
+}
+
+// ImportSQLite copies the tables of a SQLite file into a database, with the
+// same account as Import. path is a copy that only the panel can write.
+func (d *Dumper) ImportSQLite(ctx context.Context, name, path string) (sqlite2my.Result, error) {
+	var none sqlite2my.Result
+	src, err := sqlite2my.Open(ctx, path)
+	if err != nil {
+		return none, err
+	}
+	defer src.Close()
+	pass := toolPassword()
+	if err := d.Tool.EnsureTool(ctx, name, name, pass); err != nil {
+		return none, err
+	}
+	db, err := OpenAs(d.DSN, name, ToolUser(name), pass)
+	if err != nil {
+		return none, err
+	}
+	defer db.Close()
+	return sqlite2my.Copy(ctx, src, db)
 }
 
 func toolPassword() string {

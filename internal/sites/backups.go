@@ -418,33 +418,3 @@ func (m *Manager) RestoreSnapshot(ctx context.Context, targetID int64, site *sto
 	}
 	return rel, nil
 }
-
-// ImportSQL loads an .sql file from the site directory into one of the
-// site's databases.
-func (m *Manager) ImportSQL(ctx context.Context, site *store.Site, dbID int64, relPath string) error {
-	d, err := m.Store.Database(dbID)
-	if err != nil || d.SiteID != site.ID {
-		return store.ErrNotFound
-	}
-	fm, err := files.Open(m.OLS.SiteRoot(site.Domain))
-	if err != nil {
-		return err
-	}
-	defer fm.Close()
-	// Opened through os.Root: the file cannot lie outside the site.
-	f, err := fm.Open(relPath)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return errors.New("alege un fișier .sql din site")
-	}
-	if d.IsPostgres() {
-		if m.Backups.PGDumper == nil {
-			return errors.New("lipsește psql")
-		}
-		return m.Backups.PGDumper.Import(ctx, d.Name, f)
-	}
-	return m.Backups.Dumper.Import(ctx, d.Name, f)
-}
