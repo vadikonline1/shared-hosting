@@ -1,4 +1,4 @@
-{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Terminal</span>{{end}}
+{{define "crumbs"}}{{template "siteCrumbs"}}{{template "hostCrumb" .}}<span>Terminal</span>{{end}}
 {{define "content"}}
 {{$s := .Data.Site}}
 {{template "siteHead" .}}

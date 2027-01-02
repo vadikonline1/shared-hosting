@@ -82,6 +82,7 @@ func (s *Server) wordpressPage(w http.ResponseWriter, r *http.Request) {
 		i = max(0, slices.IndexFunc(hosts, func(h sites.HostInfo) bool { return h.WordPress }))
 	}
 	h := hosts[i]
+	data["H"] = s.hostView(r, site, h.Host)
 	v := &wpView{Host: h, Tab: r.FormValue("tab"), URL: "http://" + h.Host + "/", MyIP: clientIP(r), Langs: wpLangs}
 	if h.SSL {
 		v.URL = "https://" + h.Host + "/"

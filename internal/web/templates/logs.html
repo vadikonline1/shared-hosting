@@ -1,9 +1,8 @@
-{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Loguri</span>{{end}}
+{{define "crumbs"}}{{template "siteCrumbs"}}{{template "hostCrumb" .}}<span>Loguri</span>{{end}}
 {{define "content"}}
 {{$s := .Data.Site}}{{$d := .Data}}
 {{template "siteHead" .}}
 {{template "siteTabs" .}}
-{{if $d.Hosts}}<p class="row" aria-label="Domeniu"><a class="btn sm{{if ne $d.Host $s.Domain}} ghost{{end}}" href="/sites/{{$s.ID}}/logs?n={{$d.N}}">{{$s.Domain}}</a>{{range $d.Hosts}}<a class="btn sm{{if ne $d.Host .Host}} ghost{{end}}" href="/sites/{{$s.ID}}/logs?host={{.Host}}&amp;n={{$d.N}}">{{.Host}}</a>{{end}}</p>{{end}}
 <p class="row"><span class="small">Ultimele</span>{{range $d.Lines}}<a class="btn sm{{if ne $d.N .}} ghost{{end}}"{{if eq $d.N .}} aria-current="true"{{end}} href="/sites/{{$s.ID}}/logs?host={{$d.Host}}&amp;n={{.}}">{{.}}</a>{{end}}<span class="small">de rânduri. Pentru rest, descarcă fișierul.</span></p>
 {{range $d.Cards}}
 <section class="card"><div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#{{.Icon}}"/></svg>{{.Title}}</h2>{{if .Path}}<p class="small"><code>{{.Path}}</code>{{if .File}}, {{size .Size}}{{end}}</p>{{end}}</div>

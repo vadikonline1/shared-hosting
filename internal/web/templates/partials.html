@@ -20,12 +20,12 @@
   </tr>
   {{$site := .}}{{range index $.Data.SiteHosts .ID}}
   <tr data-row class="sub-row">
-    <td><a class="cell-main" href="/sites/{{$site.ID}}/files?p={{.DocRoot}}"><svg class="i"><use href="/static/icons.svg#folder"/></svg><span>{{.Host}}<span class="cell-sub"> · în {{$site.Domain}}{{with index $.Data.Redirects $site.ID .ID}}{{if .Target}} → {{.Target}}{{end}}{{end}}</span></span></a></td>
+    <td><a class="cell-main" href="/sites/{{$site.ID}}?host={{.Host}}"><svg class="i"><use href="/static/icons.svg#globe"/></svg><span>{{.Host}}<span class="cell-sub"> · în {{$site.Domain}}{{with index $.Data.Redirects $site.ID .ID}}{{if .Target}} → {{.Target}}{{end}}{{end}}</span></span></a></td>
     <td><span class="tag">{{if eq $site.Kind "php"}}PHP {{$site.PHPVersion}}{{else}}HTML static{{end}}</span></td>
     <td>{{if index $.Data.HostSSL .ID}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
     <td class="hide-sm">{{if .CFZone}}<span class="badge info">Cloudflare</span>{{else}}<span class="mute small">manual</span>{{end}}</td>
     <td class="hide-sm mute nowrap">{{time .CreatedAt}}</td>
-    <td class="actions"><a class="btn ghost sm" href="/sites/{{$site.ID}}#domains">Domenii<svg><use href="/static/icons.svg#chevron-right"/></svg></a></td>
+    <td class="actions"><a class="btn ghost sm" href="/sites/{{$site.ID}}?host={{.Host}}">Administrează<svg><use href="/static/icons.svg#chevron-right"/></svg></a></td>
   </tr>
   {{end}}
   {{end}}
@@ -161,16 +161,25 @@ the "Instalare" page (.Data.Install). */}}
 
 {{/* Site header + tabs. Call with the page and the active tab name. */}}
 {{define "siteHead"}}
-{{$s := .Data.Site}}{{$d := domains $s}}
+{{$s := .Data.Site}}{{$d := domains $s}}{{$h := .H}}
 <div class="page-head">
   <div class="title-row">
-    <span class="site-icon"><svg class="i i-lg"><use href="/static/icons.svg#{{template "kindicon" $s}}"/></svg></span>
+    <span class="site-icon"><svg class="i i-lg"><use href="/static/icons.svg#{{if $h.ID}}{{$h.Icon}}{{else}}{{template "kindicon" $s}}{{end}}"/></svg></span>
     <div>
-      <h1>{{$s.Domain}}</h1>
-      <p class="row"><span class="tag">{{template "kind" $s}}</span>{{if https $s}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if not $d.On}}<span class="badge warn">oprit</span>{{else if $d.Off}}<span class="badge warn" title="{{range $i, $h := $d.Off}}{{if $i}}, {{end}}{{$h.Host}}{{end}}">{{if eq (len $d.Off) 1}}un domeniu oprit{{else}}{{len $d.Off}} domenii oprite{{end}}</span>{{end}}{{if eq $s.CMS "wordpress"}}{{if eq $s.CMSStatus "installing"}}<span class="badge info">WordPress se instalează</span>{{else if ne $s.CMSStatus "ok"}}<span class="badge err">WordPress: eroare</span>{{end}}{{end}}</p>
+      <h1>{{$h.Host}}</h1>
+      {{if $h.ID}}<p class="row"><span class="tag">{{$h.Label}}</span>{{if $h.HTTPS}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $h.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if $h.Stopped}}<span class="badge warn">oprit</span>{{else if $h.Redirect}}<span class="badge info">redirecționat</span>{{end}}<span class="mute small">în site-ul <a href="/sites/{{$s.ID}}">{{$s.Domain}}</a></span></p>
+      {{else}}<p class="row"><span class="tag">{{template "kind" $s}}</span>{{if https $s}}<span class="badge on">SSL activ</span>{{else}}<span class="badge warn">fără SSL</span>{{end}}{{if $s.CFZone}}<span class="badge info">Cloudflare</span>{{end}}{{if not $d.On}}<span class="badge warn">oprit</span>{{else if $d.Off}}<span class="badge warn" title="{{range $i, $h := $d.Off}}{{if $i}}, {{end}}{{$h.Host}}{{end}}">{{if eq (len $d.Off) 1}}un domeniu oprit{{else}}{{len $d.Off}} domenii oprite{{end}}</span>{{end}}{{if eq $s.CMS "wordpress"}}{{if eq $s.CMSStatus "installing"}}<span class="badge info">WordPress se instalează</span>{{else if ne $s.CMSStatus "ok"}}<span class="badge err">WordPress: eroare</span>{{end}}{{end}}</p>{{end}}
     </div>
   </div>
   <div class="actions">
+    {{if gt (len $h.Family) 1}}<details class="more pick"><summary class="btn ghost" title="Treci la alt domeniu sau subdomeniu"><svg><use href="/static/icons.svg#globe"/></svg>Alt domeniu<svg><use href="/static/icons.svg#chevron-down"/></svg></summary>
+      <div class="pop">{{range $h.Family}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Host}}{{if .Current}}<span class="badge on">aici</span>{{end}}</a>{{end}}</div></details>{{end}}
+    {{if $h.ID}}
+    {{if not $h.Stopped}}<form method="post" action="/sites/{{$s.ID}}/restart" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{$h.ID}}"><button class="ghost" title="Repornește doar {{$h.Host}}"><svg><use href="/static/icons.svg#refresh"/></svg>Repornește</button></form>{{end}}
+    <form method="post" action="/sites/{{$s.ID}}/suspend" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{$h.ID}}"><input type="hidden" name="on" value="{{if $h.Stopped}}0{{else}}1{{end}}">
+      {{if $h.Stopped}}<button><svg><use href="/static/icons.svg#play"/></svg>Pornește</button>{{else}}<button class="ghost" title="Vizitatorii lui {{$h.Host}} văd pagina „suspendat temporar”"><svg><use href="/static/icons.svg#stop"/></svg>Oprește</button>{{end}}</form>
+    <a class="btn ghost" href="{{$h.URL}}" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#external"/></svg>Deschide site-ul</a>
+    {{else}}
     {{if gt (len $d.All) 1}}
     {{if $d.On}}<details class="more pick"><summary class="btn ghost" title="Pornește din nou procesele (PHP, Python, Rust sau container)"><svg><use href="/static/icons.svg#refresh"/></svg>Repornește<svg><use href="/static/icons.svg#chevron-down"/></svg></summary>
       <div class="pop"><form method="post" action="/sites/{{$s.ID}}/restart"><input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -188,7 +197,7 @@ the "Instalare" page (.Data.Install). */}}
     <form method="post" action="/sites/{{$s.ID}}/suspend" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="{{if $s.Suspended}}0{{else}}1{{end}}">
       {{if $s.Suspended}}<button><svg><use href="/static/icons.svg#play"/></svg>Pornește site-ul</button>{{else}}<button class="ghost" title="Vizitatorii văd pagina „suspendat temporar”"><svg><use href="/static/icons.svg#stop"/></svg>Oprește</button>{{end}}</form>
     <a class="btn ghost" href="https://{{$s.Domain}}" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#external"/></svg>Deschide site-ul</a>
-    {{end}}
+    {{end}}{{end}}
   </div>
 </div>
 {{end}}
@@ -232,63 +241,110 @@ the "Instalare" page (.Data.Install). */}}
 </section>{{end}}{{end}}
 
 {{define "siteTabs"}}
-{{$id := .Data.Site.ID}}
-<nav class="sitenav" aria-label="Secțiuni site">
+{{$id := .Data.Site.ID}}{{$s := .Data.Site}}{{$h := .H}}
+{{/* The menu of one domain: what is installed on it. The site's settings that
+all its domains share are in a group of their own on the page of a subdomain. */}}
+<nav class="sitenav" aria-label="Secțiuni {{$h.Host}}">
   <button type="button" class="sitenav-toggle" aria-expanded="false" aria-controls="site-sections"><svg class="i"><use href="/static/icons.svg#menu"/></svg><span class="sitenav-cur">Secțiunile site-ului</span><svg class="i chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
   <div class="sitenav-body" id="site-sections">
-    <a href="/sites/{{$id}}#overview"><svg class="i i-sm"><use href="/static/icons.svg#dashboard"/></svg>Prezentare</a>
-    <div class="grp">
-      <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-domains"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>Domenii și e-mail<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
-      <div class="grp-title">Domenii și e-mail</div>
-      <div class="grp-items" id="site-domains">
-        <a href="/sites/{{$id}}#domains"><svg class="i i-sm"><use href="/static/icons.svg#link-2"/></svg>Domenii</a>
-        <a href="/sites/{{$id}}#dns"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>DNS</a>
-        <a href="/sites/{{$id}}#mail"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg>E-mail</a>
-      </div>
-    </div>
+    <a href="{{$h.To "#overview"}}"><svg class="i i-sm"><use href="/static/icons.svg#dashboard"/></svg>Prezentare</a>
+    {{if $h.ID}}
+    <a href="{{$h.To "#domains"}}"><svg class="i i-sm"><use href="/static/icons.svg#link-2"/></svg>Domeniu</a>
     <div class="grp">
       <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-dev"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>Dezvoltare<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
       <div class="grp-title">Dezvoltare</div>
       <div class="grp-items" id="site-dev">
-        <a href="/sites/{{$id}}/install"{{if eq .Path (printf "/sites/%d/install" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#download"/></svg>Instalare</a>
-        {{if eq .Data.Site.CMS "opencloud"}}<a href="/sites/{{$id}}/opencloud"{{if eq .Path (printf "/sites/%d/opencloud" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg>OpenCloud</a>{{end}}
-        {{range subSites .Data.Site .User .Admin}}{{if eq .CMS "opencloud"}}<a href="/sites/{{.ID}}/opencloud"><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg>OpenCloud · {{.Domain}}</a>{{end}}{{end}}
-        {{if .Data.Site.IsProxied}}<a href="/sites/{{$id}}#app"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
-        {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}#php"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>PHP</a>
-        <a href="/sites/{{$id}}#speed"><svg class="i i-sm"><use href="/static/icons.svg#zap"/></svg>Viteză</a>{{end}}
-        {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}/wordpress"{{if eq .Path (printf "/sites/%d/wordpress" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#cms"/></svg>WordPress</a>{{end}}
-        {{if eq .Data.Site.Kind "php"}}<a href="/sites/{{$id}}/laravel"{{if eq .Path (printf "/sites/%d/laravel" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#layers"/></svg>Laravel</a>{{end}}
-        {{if ne .Data.Site.Kind "proxy"}}<a href="/sites/{{$id}}#git"><svg class="i i-sm"><use href="/static/icons.svg#git"/></svg>Git</a>{{end}}
-        {{if .DockerTab}}<a href="/sites/{{$id}}#docker"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Docker</a>{{end}}
-        <a href="/sites/{{$id}}#cron"><svg class="i i-sm"><use href="/static/icons.svg#clock"/></svg>Cron</a>
-        <a href="/sites/{{$id}}/terminal"{{if eq .Path (printf "/sites/%d/terminal" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>Terminal</a>
+        <a href="{{$h.To "/install"}}"{{if eq $.Path (printf "/sites/%d/install" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#download"/></svg>Instalare</a>
+        {{if and $h.App (eq $s.CMS "opencloud")}}<a href="{{$h.To "/opencloud"}}"{{if eq $.Path (printf "/sites/%d/opencloud" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg>OpenCloud</a>{{end}}
+        {{if $h.App}}<a href="{{$h.To "#app"}}"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
+        {{if $h.WordPress}}<a href="{{$h.To "/wordpress"}}"{{if eq $.Path (printf "/sites/%d/wordpress" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#cms"/></svg>WordPress</a>{{end}}
+        {{if $h.Laravel}}<a href="{{$h.To "/laravel"}}"{{if eq $.Path (printf "/sites/%d/laravel" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#layers"/></svg>Laravel</a>{{end}}
+        {{if $h.Git}}<a href="{{$h.To "#git"}}"><svg class="i i-sm"><use href="/static/icons.svg#git"/></svg>Git</a>{{end}}
+        {{if $h.Docker}}<a href="{{$h.To "#docker"}}"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Docker</a>{{end}}
       </div>
     </div>
     <div class="grp">
       <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-files"><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere și date<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
       <div class="grp-title">Fișiere și date</div>
       <div class="grp-items" id="site-files">
-        <a href="/sites/{{$id}}/files"{{if hasPrefix .Path (printf "/sites/%d/files" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
-        <a href="/sites/{{$id}}#db"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg>Baze de date</a>
-        <a href="/sites/{{$id}}/backups"{{if eq .Path (printf "/sites/%d/backups" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#archive"/></svg>Backup</a>
+        <a href="{{$h.To "/files"}}"{{if hasPrefix $.Path (printf "/sites/%d/files" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
+        <a href="{{$h.To "#db"}}"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg>Baze de date</a>
+        <a href="{{$h.To "/logs"}}"{{if eq $.Path (printf "/sites/%d/logs" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
+      </div>
+    </div>
+    <div class="grp">
+      <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-shared"><svg class="i i-sm"><use href="/static/icons.svg#settings"/></svg>Comune cu {{$s.Domain}}<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+      <div class="grp-title">Comune cu {{$s.Domain}}</div>
+      <div class="grp-items" id="site-shared">
+        {{if eq $s.Kind "php"}}<a href="/sites/{{$id}}#php"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>PHP</a>{{end}}
+        {{if eq $s.Kind "php"}}<a href="/sites/{{$id}}#speed"><svg class="i i-sm"><use href="/static/icons.svg#zap"/></svg>Viteză</a>{{end}}
+        <a href="/sites/{{$id}}#cron"><svg class="i i-sm"><use href="/static/icons.svg#clock"/></svg>Cron</a>
+        {{if $h.Terminal}}<a href="/sites/{{$id}}/terminal"><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>Terminal</a>{{end}}
+        <a href="/sites/{{$id}}/backups"><svg class="i i-sm"><use href="/static/icons.svg#archive"/></svg>Backup</a>
         <a href="/sites/{{$id}}#sftp"><svg class="i i-sm"><use href="/static/icons.svg#upload"/></svg>SFTP</a>
         <a href="/sites/{{$id}}#secrets"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg>Secrete</a>
+        <a href="/sites/{{$id}}#dns"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>DNS</a>
+        <a href="/sites/{{$id}}#mail"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg>E-mail</a>
+        {{if $.ShieldOn}}<a href="/attacks?site={{$id}}"{{if hasPrefix $.Path "/attacks"}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#shield"/></svg>Atacuri</a>{{end}}
+        {{if $.WAFOn}}<a href="/sites/{{$id}}#waf"><svg class="i i-sm"><use href="/static/icons.svg#shield-check"/></svg>Filtru web</a>{{end}}
+        <a href="/sites/{{$id}}#bots"><svg class="i i-sm"><use href="/static/icons.svg#cpu"/></svg>Boți și AI</a>
+      </div>
+    </div>
+    {{else}}
+    <div class="grp">
+      <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-domains"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>Domenii și e-mail<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+      <div class="grp-title">Domenii și e-mail</div>
+      <div class="grp-items" id="site-domains">
+        <a href="{{$h.To "#domains"}}"><svg class="i i-sm"><use href="/static/icons.svg#link-2"/></svg>Domenii</a>
+        <a href="{{$h.To "#dns"}}"><svg class="i i-sm"><use href="/static/icons.svg#globe"/></svg>DNS</a>
+        <a href="{{$h.To "#mail"}}"><svg class="i i-sm"><use href="/static/icons.svg#mail"/></svg>E-mail</a>
+      </div>
+    </div>
+    <div class="grp">
+      <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-dev"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>Dezvoltare<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+      <div class="grp-title">Dezvoltare</div>
+      <div class="grp-items" id="site-dev">
+        <a href="{{$h.To "/install"}}"{{if eq $.Path (printf "/sites/%d/install" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#download"/></svg>Instalare</a>
+        {{if and $h.App (eq $s.CMS "opencloud")}}<a href="{{$h.To "/opencloud"}}"{{if eq $.Path (printf "/sites/%d/opencloud" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#cloud"/></svg>OpenCloud</a>{{end}}
+        {{if $h.App}}<a href="{{$h.To "#app"}}"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Aplicație</a>{{end}}
+        {{if $h.PHP}}<a href="{{$h.To "#php"}}"><svg class="i i-sm"><use href="/static/icons.svg#code"/></svg>PHP</a>{{end}}
+        {{if $h.PHP}}<a href="{{$h.To "#speed"}}"><svg class="i i-sm"><use href="/static/icons.svg#zap"/></svg>Viteză</a>{{end}}
+        {{if $h.WordPress}}<a href="{{$h.To "/wordpress"}}"{{if eq $.Path (printf "/sites/%d/wordpress" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#cms"/></svg>WordPress</a>{{end}}
+        {{if $h.Laravel}}<a href="{{$h.To "/laravel"}}"{{if eq $.Path (printf "/sites/%d/laravel" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#layers"/></svg>Laravel</a>{{end}}
+        {{if $h.Git}}<a href="{{$h.To "#git"}}"><svg class="i i-sm"><use href="/static/icons.svg#git"/></svg>Git</a>{{end}}
+        {{if $h.Docker}}<a href="{{$h.To "#docker"}}"><svg class="i i-sm"><use href="/static/icons.svg#box"/></svg>Docker</a>{{end}}
+        <a href="{{$h.To "#cron"}}"><svg class="i i-sm"><use href="/static/icons.svg#clock"/></svg>Cron</a>
+        {{if $h.Terminal}}<a href="{{$h.To "/terminal"}}"{{if eq $.Path (printf "/sites/%d/terminal" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#terminal"/></svg>Terminal</a>{{end}}
+      </div>
+    </div>
+    <div class="grp">
+      <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-files"><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere și date<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
+      <div class="grp-title">Fișiere și date</div>
+      <div class="grp-items" id="site-files">
+        <a href="{{$h.To "/files"}}"{{if hasPrefix $.Path (printf "/sites/%d/files" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
+        <a href="{{$h.To "#db"}}"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg>Baze de date</a>
+        <a href="{{$h.To "/backups"}}"{{if eq $.Path (printf "/sites/%d/backups" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#archive"/></svg>Backup</a>
+        <a href="{{$h.To "#sftp"}}"><svg class="i i-sm"><use href="/static/icons.svg#upload"/></svg>SFTP</a>
+        <a href="{{$h.To "#secrets"}}"><svg class="i i-sm"><use href="/static/icons.svg#lock"/></svg>Secrete</a>
       </div>
     </div>
     <div class="grp">
       <button type="button" class="grp-btn" aria-expanded="false" aria-controls="site-traffic"><svg class="i i-sm"><use href="/static/icons.svg#shield"/></svg>Trafic și securitate<span class="grp-cur" hidden></span><svg class="i-sm chev"><use href="/static/icons.svg#chevron-down"/></svg></button>
       <div class="grp-title">Trafic și securitate</div>
       <div class="grp-items" id="site-traffic">
-        {{if .ShieldOn}}<a href="/attacks?site={{$id}}"{{if hasPrefix .Path "/attacks"}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#shield"/></svg>Atacuri</a>{{end}}
-        {{if .WAFOn}}<a href="/sites/{{$id}}#waf"><svg class="i i-sm"><use href="/static/icons.svg#shield-check"/></svg>Filtru web</a>{{end}}
-        <a href="/sites/{{$id}}#bots"><svg class="i i-sm"><use href="/static/icons.svg#cpu"/></svg>Boți și AI</a>
-        <a href="/sites/{{$id}}/logs"{{if eq .Path (printf "/sites/%d/logs" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
+        {{if $.ShieldOn}}<a href="/attacks?site={{$id}}"{{if hasPrefix $.Path "/attacks"}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#shield"/></svg>Atacuri</a>{{end}}
+        {{if $.WAFOn}}<a href="{{$h.To "#waf"}}"><svg class="i i-sm"><use href="/static/icons.svg#shield-check"/></svg>Filtru web</a>{{end}}
+        <a href="{{$h.To "#bots"}}"><svg class="i i-sm"><use href="/static/icons.svg#cpu"/></svg>Boți și AI</a>
+        <a href="{{$h.To "/logs"}}"{{if eq $.Path (printf "/sites/%d/logs" $id)}} aria-current="page"{{end}}><svg class="i i-sm"><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
       </div>
     </div>
     {{if .Admin}}<a class="sitenav-del" href="/sites/{{$id}}#danger"><svg class="i i-sm"><use href="/static/icons.svg#trash"/></svg>Ștergere</a>{{end}}
+    {{end}}
   </div>
 </nav>
 {{end}}
+
+{{define "hostCrumb"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg>{{if .H.ID}}<a href="{{.H.To ""}}">{{.H.Host}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg>{{end}}{{end}}
 
 {{define "siteCrumbs"}}<a href="/">hpanel</a><svg><use href="/static/icons.svg#chevron-right"/></svg><a href="/sites">Site-uri</a><svg><use href="/static/icons.svg#chevron-right"/></svg>{{end}}
 

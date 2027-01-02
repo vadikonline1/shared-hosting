@@ -1,6 +1,6 @@
-{{define "crumbs"}}{{template "siteCrumbs"}}<span>{{.Data.Site.Domain}}</span>{{end}}
+{{define "crumbs"}}{{template "siteCrumbs"}}{{if .H.ID}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg>{{end}}<span>{{.H.Host}}</span>{{end}}
 {{define "content"}}
-{{$s := .Data.Site}}
+{{$s := .Data.Site}}{{$at := .H}}
 {{template "siteHead" .}}
 {{template "siteTabs" .}}
 {{with .Data.MalwareOpen}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><b>Antivirus:</b> {{.}} fișiere periculoase găsite în site au fost mutate în carantină și nu mai pot rula.{{if $.Admin}} <a href="/malware">Vezi detecțiile</a>.{{else}} Administratorul a fost anunțat.{{end}} Schimbă parolele site-ului (FTP/SFTP, baza de date, CMS) și actualizează pluginurile.</div></div>{{end}}
@@ -8,8 +8,27 @@
 {{with .Data.Quarantine}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#shield"/></svg><div><b>Site în carantină</b> din {{time .CreatedAt}}: {{.Reason}}. Site-ul e oprit și e-mailurile lui sunt reținute până la verificarea administratorului.{{if $.Admin}} <a href="/quarantine">Revizuiește și eliberează</a>.{{end}}</div></div>{{end}}
 
 <section id="overview" data-tab>
-  {{with .Data.DockerFound}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#box"/></svg><div>Am găsit un proiect Docker: {{range $i, $v := .}}{{if $i}}, {{end}}<code>{{$v.File}}</code> în {{$v.Host}}{{end}}. Acum e servit ca website simplu. <a href="#docker">Alege cum rulează: Docker, website sau ambele</a>.</div></div>{{end}}
-  {{with .Data.LaravelFound}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#layers"/></svg><div>Am găsit un proiect Laravel în {{range $i, $h := .}}{{if $i}}, {{end}}{{$h}}{{end}}, dar nu e configurat: vizitatorii pot ajunge la toate fișierele lui, nu doar la <code>public/</code>. <a href="/sites/{{$s.ID}}/laravel">Configurează-l</a>.</div></div>{{end}}
+  {{with .Data.DockerFound}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#box"/></svg><div>Am găsit un proiect Docker: {{range $i, $v := .}}{{if $i}}, {{end}}<code>{{$v.File}}</code> în <a href="/sites/{{$s.ID}}?host={{$v.Host}}#docker">{{$v.Host}}</a>{{end}}. Acum e servit ca website simplu. Deschide domeniul și alege cum rulează: Docker, website sau ambele.</div></div>{{end}}
+  {{with .Data.LaravelFound}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#layers"/></svg><div>Am găsit un proiect Laravel în {{range $i, $h := .}}{{if $i}}, {{end}}{{$h}}{{end}}, dar nu e configurat: vizitatorii pot ajunge la toate fișierele lui, nu doar la <code>public/</code>. Configurează-l:{{range $i, $h := .}}{{if $i}},{{end}} <a href="/sites/{{$s.ID}}/laravel?host={{$h}}">{{$h}}</a>{{end}}.</div></div>{{end}}
+  {{if $at.ID}}{{range .Data.Shown}}
+  <div class="card">
+    <div class="card-head"><h2><svg class="i"><use href="/static/icons.svg#info"/></svg>Detalii</h2></div>
+    <dl class="kv">
+      <dt>Conține</dt><dd>{{$at.Label}}</dd>
+      <dt>Folder</dt><dd><a href="{{$at.To "/files"}}"><code class="wrap">{{.Dir}}</code></a></dd>
+      <dt>Răspunde la</dt><dd class="wrap-any">{{range $i, $n := .Names}}{{if $i}}, {{end}}{{$n}}{{end}}</dd>
+      <dt>Stare</dt><dd>{{if .Stopped}}<span class="badge warn">oprit</span>{{else if .Redirect.Target}}<span class="badge info">redirecționat</span> <span class="wrap-any">{{.Redirect.Target}}</span>{{else}}<span class="badge on">pornit</span>{{end}}</dd>
+      <dt>SSL</dt><dd>{{if .SSL}}<span class="badge on">activ</span>{{if .Shared}} <span class="mute small">certificatul lui {{.Shared}}</span>{{end}}{{else}}<span class="badge warn">lipsă</span>{{end}}</dd>
+      <dt>Site</dt><dd><a href="/sites/{{$s.ID}}">{{$s.Domain}}</a> <span class="mute small">același utilizator Linux, aceleași setări PHP, cron și backup</span></dd>
+    </dl>
+    <div class="card-foot row">
+      <a class="btn ghost sm" href="{{$at.To "/files"}}"><svg><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
+      <a class="btn ghost sm" href="{{$at.To "/logs"}}"><svg><use href="/static/icons.svg#file-text"/></svg>Loguri</a>
+      {{if $at.WordPress}}<a class="btn ghost sm" href="{{$at.To "/wordpress"}}"><svg><use href="/static/icons.svg#cms"/></svg>WordPress</a>{{end}}
+      {{if $at.Laravel}}<a class="btn ghost sm" href="{{$at.To "/laravel"}}"><svg><use href="/static/icons.svg#layers"/></svg>Laravel</a>{{end}}
+      <a class="btn ghost sm" href="{{$at.To "/install"}}"><svg><use href="/static/icons.svg#download"/></svg>Instalare</a>
+    </div>
+  </div>{{end}}{{else}}
   {{if eq $s.CMS "wordpress"}}{{if eq $s.CMSStatus "ok"}}<div class="alert ok"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>WordPress e instalat. <a href="/sites/{{$s.ID}}/wordpress">Gestionează pluginurile, temele, utilizatorii și accesul</a>. Administrare: <a href="https://{{$s.Domain}}/wp-admin/" target="_blank" rel="noopener noreferrer">{{$s.Domain}}/wp-admin/</a>. Actualizările minore se fac automat; editorul de cod din WordPress e dezactivat pentru siguranță.</div></div>
   {{else if eq $s.CMSStatus "installing"}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>WordPress se instalează (descărcare, bază de date, configurare). Reîncarcă pagina în câteva momente.</div></div>
   {{else}}<div class="alert err"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Instalarea WordPress a eșuat: {{$s.CMSStatus}}</div></div>{{end}}{{end}}
@@ -23,10 +42,7 @@
         <td><span class="tag">{{if .WordPress}}WordPress{{else if .WebDir}}Laravel{{else if not .ID}}{{template "kind" $s}}{{else if eq $s.Kind "php"}}PHP {{$s.PHPVersion}}{{else}}HTML static{{end}}</span></td>
         <td>{{if .Stopped}}<span class="badge warn">oprit</span>{{else if .Redirect.Target}}<span class="badge info">redirecționat</span><div class="cell-sub wrap-any">{{.Redirect.Target}}</div>{{else}}<span class="badge on">pornit</span>{{end}}</td>
         <td>{{if .SSL}}<span class="badge on">activ</span>{{else}}<span class="badge warn">lipsă</span>{{end}}</td>
-        <td class="actions">{{if .WordPress}}<a class="btn ghost sm" href="/sites/{{$s.ID}}/wordpress?host={{.Host}}"><svg><use href="/static/icons.svg#settings"/></svg>WordPress</a>
-          <a class="btn ghost sm" href="http{{if .SSL}}s{{end}}://{{.Host}}/wp-admin/" target="_blank" rel="noopener noreferrer"><svg><use href="/static/icons.svg#cms"/></svg>wp-admin</a>{{end}}
-          <a class="btn ghost sm" href="/sites/{{$s.ID}}/files?p={{.Dir}}"><svg><use href="/static/icons.svg#folder"/></svg>Fișiere</a>
-          <a class="btn ghost sm" href="/sites/{{$s.ID}}/logs?host={{.Host}}"><svg><use href="/static/icons.svg#file-text"/></svg>Loguri</a></td>
+        <td class="actions">{{if .ID}}<a class="btn ghost sm" href="/sites/{{$s.ID}}?host={{.Host}}">Administrează<svg><use href="/static/icons.svg#chevron-right"/></svg></a>{{end}}</td>
       </tr>{{end}}
       {{range $subs}}<tr>
         <td><a href="http{{if https .}}s{{end}}://{{.Domain}}" target="_blank" rel="noopener noreferrer">{{.Domain}}</a><div class="cell-sub">subdomeniu, cu pagina lui</div></td>
@@ -126,6 +142,7 @@
   </form>
 </dialog>
   {{end}}
+{{end}}
 </section>
 
 {{if eq $s.Kind "php"}}
@@ -229,15 +246,15 @@
 
 <section id="domains" data-tab>
   <div class="card">
-    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#link-2"/></svg>Domenii și subdomenii</h2>
+    <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#link-2"/></svg>{{if $at.ID}}{{$at.Host}}{{else}}Domenii și subdomenii{{end}}</h2>
       <p>Fiecare domeniu are folderul lui în <code>public_html/</code>, cu DNS propriu. Subdomeniile folosesc certificatul SSL al domeniului lor.</p></div>
-      <div class="row"><button type="button" class="sm" data-open="new-sub"><svg><use href="/static/icons.svg#plus"/></svg>Subdomeniu nou</button>
+      {{if not $at.ID}}<div class="row"><button type="button" class="sm" data-open="new-sub"><svg><use href="/static/icons.svg#plus"/></svg>Subdomeniu nou</button>
       <a class="btn ghost sm" href="/sites/{{$s.ID}}/install"><svg><use href="/static/icons.svg#download"/></svg>Instalează o aplicație</a>
-      {{if .Admin}}<button type="button" class="ghost sm" data-open="new-host"><svg><use href="/static/icons.svg#globe"/></svg>Alt domeniu</button>{{end}}</div></div>
+      {{if .Admin}}<button type="button" class="ghost sm" data-open="new-host"><svg><use href="/static/icons.svg#globe"/></svg>Alt domeniu</button>{{end}}</div>{{end}}</div>
     <div class="table-wrap"><table>
       <thead><tr><th>Domeniu</th><th>Folder</th><th>SSL</th><th></th></tr></thead>
       <tbody>
-      {{range .Data.Hosts}}{{$h := .}}
+      {{range .Data.Shown}}{{$h := .}}
       <tr>
         <td><a href="http{{if .SSL}}s{{end}}://{{.Host}}" target="_blank" rel="noopener noreferrer">{{.Host}}</a>{{if .Stopped}} <span class="badge warn">oprit</span>{{end}}
           <div class="cell-sub">{{if not .ID}}domeniul principal{{else if .Sub}}subdomeniu{{else}}domeniu suplimentar{{end}}{{range $i, $n := .Names}}{{if $i}}, {{$n}}{{end}}{{end}}</div>
@@ -259,14 +276,14 @@
       {{end}}
       </tbody>
     </table></div>
-    {{if not $s.DomainDir}}<div class="card-foot">
+    {{if not (or $s.DomainDir $at.ID)}}<div class="card-foot">
       <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Site-ul e făcut înainte ca fiecare domeniu să aibă folderul lui: fișierele lui {{$s.Domain}} sunt direct în <code>public_html/</code>. Le poți muta în <code>public_html/{{$s.Domain}}</code>. Se păstrează setările Git și fișierele secrete; job-urile cron și codul care conțin calea completă trebuie schimbate de tine.</span></p>
       <form method="post" action="/sites/{{$s.ID}}/domain-dir" data-confirm="Muți fișierele lui {{$s.Domain}} în public_html/{{$s.Domain}}? Site-ul poate lipsi câteva secunde."><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost sm"><svg><use href="/static/icons.svg#folder"/></svg>Mută în public_html/{{$s.Domain}}</button></form>
     </div>{{end}}
   </div>
 </section>
 {{template "newSubDialog" .}}
-{{range .Data.Hosts}}
+{{range .Data.Shown}}
 <dialog id="redirect-{{.ID}}" aria-labelledby="redirect-{{.ID}}-title">
   <form method="post" action="/sites/{{$s.ID}}/hosts/{{.ID}}/redirect">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">

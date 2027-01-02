@@ -1,4 +1,4 @@
-{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>Instalare</span>{{end}}
+{{define "crumbs"}}{{template "siteCrumbs"}}{{template "hostCrumb" .}}<span>Instalare</span>{{end}}
 {{define "content"}}
 {{$s := .Data.Site}}{{$host := or .Data.Host ""}}
 {{template "siteHead" .}}
@@ -16,7 +16,7 @@
         <label class="field">Numele subdomeniului<input name="name" placeholder="cloud" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
         <label class="field">Al domeniului<select name="parent">{{range .Data.Parents}}<option>{{.}}</option>{{end}}</select></label>
       </div>
-      {{range .Data.Targets}}{{if .Busy}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{.Busy}}.</span></p>{{end}}{{end}}
+      {{range .Data.Targets}}{{if and .Busy (or (not $.H.ID) (eq .ID $.H.ID))}}<p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>{{.Busy}}.</span></p>{{end}}{{end}}
     </div>
   </section>
   <section class="card">
@@ -27,7 +27,16 @@
     <div class="card-foot"><button><svg><use href="/static/icons.svg#download"/></svg>Instalează</button></div>
   </section>
 </form>
-{{with subSites $s .User .Admin}}
+{{$h := .H}}{{if or .Data.CanWP (and $h.CanGit (not $h.Git))}}
+<section class="card">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#plus"/></svg>Adaugă pe {{$h.Host}}</h2><p>Apare în meniul Dezvoltare după ce îl configurezi.</p></div></div>
+  <div class="row">
+    {{if .Data.CanWP}}<a class="btn ghost" href="{{$h.To "/wordpress"}}"><svg><use href="/static/icons.svg#cms"/></svg>WordPress</a>{{end}}
+    {{if and $h.CanGit (not $h.Git)}}{{if .Data.GitOn}}<span class="mute small">Git e folosit deja de {{.Data.GitOn}}: un site are un singur repository. Pentru altul, fă un site separat.</span>{{else}}<a class="btn ghost" href="{{$h.To "#git"}}"><svg><use href="/static/icons.svg#git"/></svg>Deploy din Git</a>{{end}}{{end}}
+  </div>
+</section>
+{{end}}
+{{if not .H.ID}}{{with subSites $s .User .Admin}}
 <section class="card">
   <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#check-circle"/></svg>Instalate pe subdomenii</h2></div></div>
   <div class="table-wrap"><table><tbody>{{range .}}
@@ -36,4 +45,4 @@
   </tbody></table></div>
 </section>
 {{end}}
-{{end}}
+{{end}}{{end}}

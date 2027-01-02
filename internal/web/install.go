@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 
 	"github.com/vadikonline1/shared-hosting/internal/sites"
@@ -24,8 +25,20 @@ func (s *Server) subSites(site *store.Site, who string, admin bool) []store.Site
 
 func (s *Server) installPage(w http.ResponseWriter, r *http.Request) {
 	if site, ok := s.siteFromPath(w, r); ok {
+		h := s.hostView(r, site, r.URL.Query().Get("host"))
+		canWP := false
+		if s.Sites.WPOff(site) == "" {
+			for _, x := range s.Sites.Hosts(site) {
+				canWP = canWP || x.ID == h.ID && s.Sites.WPCanInstall(site, x)
+			}
+		}
+		g, _ := s.Store.SiteGit(site.ID)
+		gitOn := ""
+		if g != nil {
+			gitOn = s.Sites.GitHost(site, g.Target)
+		}
 		data := s.siteFormData(r, map[string]any{"Site": site, "Targets": s.Sites.InstallTargets(site), "Parents": s.Sites.Parents(site),
-			"Install": true, "Pick": r.FormValue("kind"), "Host": r.FormValue("host")})
+			"Install": true, "H": h, "CanWP": canWP, "GitOn": gitOn, "Pick": r.FormValue("kind"), "Host": r.FormValue("host")})
 		s.render(w, r, "install", site.Domain+" · Instalare", data, "", "")
 	}
 }
@@ -51,7 +64,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 			return longDone{to, "", err}
 		}
 		if in.Host != "" && in.Host != site.Domain && o.Kind != "laravel" { // only a directory for files
-			return longDone{fmt.Sprintf("/sites/%d#domains", site.ID), "Subdomeniu creat: " + in.Host + ". Urcă fișierele în public_html/" + in.Host, err}
+			return longDone{hostPage(site, in.Host, "overview"), "Subdomeniu creat: " + in.Host + ". Urcă fișierele în public_html/" + in.Host, err}
 		}
 		msg := o.Host + " e gata"
 		switch {
@@ -60,6 +73,10 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		case o.Kind == "laravel" || o.Kind == "cms":
 			msg = "Instalarea a pornit pe " + o.Host
 		}
-		return longDone{appPage(in.Site, o.Kind), msg, err}
+		to := appPage(in.Site, o.Kind)
+		if in.Host != "" && o.Kind == "laravel" {
+			to += "?host=" + url.QueryEscape(in.Host)
+		}
+		return longDone{to, msg, err}
 	})
 }
