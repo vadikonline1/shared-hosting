@@ -327,7 +327,7 @@ func (m *Manager) hostOLS(site *store.Site, hosts []store.SiteHost, h *store.Sit
 		Domain: h.Host, SiteDomain: site.Domain, DocRoot: h.WebRoot(),
 		Slug: site.Slug + "-h" + strconv.FormatInt(h.ID, 10), Kind: "static",
 		NoWWW: parentOf(site, hosts, h.Host) != "", SSL: h.SSL,
-		User: so.User, Suspended: site.Suspended || h.Stopped, Restart: site.RestartGen + h.RestartGen, Secrets: so.Secrets, BotRules: so.BotRules,
+		User: so.User, Suspended: site.Suspended || h.Stopped, Restart: site.RestartGen + h.RestartGen, Secrets: so.Secrets, Gate: so.Gate, BotRules: so.BotRules,
 		WAFRules: so.WAFRules, WAFKey: so.WAFKey,
 	}
 	if site.Kind == "php" {

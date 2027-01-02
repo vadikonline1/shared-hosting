@@ -13,6 +13,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/cms"
 	"github.com/vadikonline1/shared-hosting/internal/docker"
 	"github.com/vadikonline1/shared-hosting/internal/files"
+	"github.com/vadikonline1/shared-hosting/internal/gate"
 	"github.com/vadikonline1/shared-hosting/internal/gitsync"
 	"github.com/vadikonline1/shared-hosting/internal/laravel"
 	"github.com/vadikonline1/shared-hosting/internal/services"
@@ -183,6 +184,7 @@ type Manager struct {
 
 	// VulnSources are the vulnerability databases; nil = no scanner.
 	VulnSources *vulnscan.Sources
+	gateDay     atomic.Int64 // day of the cookies in the web server
 	// NotifyUser tells one panel user, on the channels they chose; PanelURL is the panel's address in
 	// those messages.
 	NotifyUser func(u store.User, subject, body string)
@@ -347,6 +349,7 @@ func (m *Manager) Apply() error {
 		return err
 	}
 	php := m.writePHP(all)
+	now, guarded := time.Now(), m.gateKeys()
 	var list []ols.Site
 	for _, s := range all {
 		o := m.toOLS(s)
@@ -354,6 +357,9 @@ func (m *Manager) Apply() error {
 		var h string
 		o.Cache, h = m.writeCache(&s, php[s.ID])
 		o.PHPIniHash += h
+		if k := guarded[s.ID]; k != "" {
+			o.Gate = gate.Values(k, now)
+		}
 		if p, ok := py[s.ID]; ok {
 			o.StaticDir, o.MediaDir = p.StaticDir, p.MediaDir
 			m.makePublicDirs(s.Domain, p)
@@ -383,6 +389,7 @@ func (m *Manager) Apply() error {
 	if err := m.OLS.Reload(); err != nil {
 		return err
 	}
+	m.gateDay.Store(gate.Day(now))
 	m.syncLocalDNSLogged() // host names follow site changes
 	m.writeOutmailLogged() // sites added or removed
 	return nil
@@ -909,7 +916,7 @@ func (m *Manager) mayStart(id int64) error {
 	if _, err := m.Store.ActiveQuarantine(id); err == nil {
 		return errors.New("site-ul e în carantină pentru e-mailurile trimise: administratorul îl poate elibera din Carantină e-mail")
 	}
-	if _, err := m.Store.ActiveVulnBlock(id); err == nil {
+	if b, err := m.Store.ActiveVulnBlock(id); err == nil && !b.Open() {
 		return errors.New("site-ul e oprit din cauza unei vulnerabilități critice: rezolv-o, apoi confirmă din pagina Vulnerabilități")
 	}
 	return nil

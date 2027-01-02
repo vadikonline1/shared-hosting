@@ -91,10 +91,12 @@ func (m *Manager) HealthHosts() ([]HealthHost, error) {
 		}
 		out = append(out, h)
 	}
+	guarded := m.gateKeys() // closed to the check too
 	for _, s := range list {
-		add(s, s.Domain, s.SSL, s.Stopped())
+		off := guarded[s.ID] != ""
+		add(s, s.Domain, s.SSL, s.Stopped() || off)
 		for _, h := range extra[s.ID] {
-			add(s, h.Host, h.SSL, s.Suspended || h.Stopped)
+			add(s, h.Host, h.SSL, s.Suspended || h.Stopped || off)
 		}
 	}
 	return out, nil

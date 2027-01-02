@@ -71,7 +71,7 @@ func (s *Server) vulnsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "vulns", "Vulnerabilități", map[string]any{
 		"Sites": list, "Blocked": blocked, "Serious": serious, "Other": other, "History": history,
-		"Hour": s.Sites.VulnHour(), "Hours": sites.VulnHours, "Pause": s.Sites.VulnPause(), "On": s.Sites.VulnSources != nil,
+		"Hour": s.Sites.VulnHour(), "Hours": sites.VulnHours, "Pause": s.Sites.VulnPause(), "On": s.Sites.VulnSources != nil, "Days": s.Sites.VulnDays(), "DayChoices": []int{0, 1, 2, 3, 5, 7},
 	}, "", "")
 }
 
@@ -109,6 +109,12 @@ func (s *Server) vulnSettings(w http.ResponseWriter, r *http.Request) {
 		err = errors.New("oră invalidă")
 	} else {
 		err = s.Sites.SetVulnSettings(hour, r.FormValue("pause") == "1")
+		if v := r.FormValue("days"); err == nil && v != "" {
+			var n int
+			if n, err = strconv.Atoi(v); err == nil {
+				err = s.Sites.SetVulnDays(n)
+			}
+		}
 	}
 	back(w, r, "/vulns", err, "Setările scanerului au fost salvate")
 }
@@ -123,7 +129,7 @@ func (s *Server) vulnOp(w http.ResponseWriter, r *http.Request) {
 	note := truncate(strings.TrimSpace(r.FormValue("note")), 300)
 	to := fmt.Sprintf("/vulns#site-%d", site.ID)
 	op := r.PathValue("op")
-	if (op == "release" || op == "accept" || op == "unaccept") && !user(r).IsAdmin() {
+	if (op == "release" || op == "reopen" || op == "accept" || op == "unaccept") && !user(r).IsAdmin() {
 		http.Error(w, "acces permis doar administratorilor", http.StatusForbidden)
 		return
 	}
@@ -138,6 +144,8 @@ func (s *Server) vulnOp(w http.ResponseWriter, r *http.Request) {
 		err, ended = inBackground(r, func(ctx context.Context) error { return s.Sites.ConfirmVulnFix(ctx, site.ID, by) })
 	case "release":
 		err, msg = s.Sites.ReleaseVulnBlock(context.WithoutCancel(r.Context()), site.ID, by, note), site.Domain+" nu mai e blocat; riscul a fost acceptat"
+	case "reopen":
+		err, msg = s.Sites.ReopenVulnBlock(context.WithoutCancel(r.Context()), site.ID), site.Domain+" are din nou 7 zile pentru actualizare"
 	case "accept":
 		err, msg = s.Sites.AcceptVulns(site.ID, r.FormValue("component"), by, note), "Riscul a fost acceptat; vulnerabilitățile noi se anunță în continuare"
 	case "unaccept":

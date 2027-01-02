@@ -67,7 +67,7 @@ func (m *Manager) DailyReport(now time.Time) string {
 		fmt.Fprintf(&b, "Adrese blocate acum: %d\n", len(bans))
 	}
 	if n := m.Store.VulnBlockCount(); n > 0 {
-		fmt.Fprintf(&b, "Site-uri oprite pentru vulnerabilități: %d\n", n)
+		fmt.Fprintf(&b, "Site-uri blocate pentru vulnerabilități: %d\n", n)
 	}
 	if n := m.Store.OpenMalwareCount(0); n > 0 {
 		fmt.Fprintf(&b, "Fișiere periculoase de verificat (Antivirus): %d\n", n)
