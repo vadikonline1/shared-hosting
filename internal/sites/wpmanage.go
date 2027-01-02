@@ -107,7 +107,32 @@ type WPInfo struct {
 	// Broken: a plugin or the theme stops WordPress; the list was made
 	// without loading them. Err: no list could be made.
 	Broken string `json:"broken,omitempty"`
-	Err    string `json:"err,omitempty"`
+	Down   bool   `json:"down,omitempty"` // visitors get an error too
+	// NoCLI: why WP-CLI can't load the site, which works by itself. Skip is
+	// what WP-CLI leaves out then, also for Broken.
+	NoCLI string `json:"nocli,omitempty"`
+	Skip  string `json:"skip,omitempty"`
+	Err   string `json:"err,omitempty"`
+}
+
+var wpCulpritRe = regexp.MustCompile(`/wp-content/(plugin|theme)s/([^/\s:]+)`)
+
+// Culprit names what an error comes from, for people ("" = not known).
+func (i *WPInfo) Culprit() string {
+	m := wpCulpritRe.FindStringSubmatch(i.Broken + i.NoCLI)
+	if m == nil {
+		return ""
+	}
+	l, what := i.Plugins, "pluginul "
+	if m[1] == "theme" {
+		l, what = i.Themes, "tema "
+	}
+	for _, p := range l {
+		if p.Slug == m[2] {
+			return what + p.Name
+		}
+	}
+	return what + m[2]
 }
 
 // Updates counts what can be updated.
@@ -283,6 +308,9 @@ func (m *Manager) WPInfo(site *store.Site, host string) *WPInfo {
 	if json.Unmarshal([]byte(m.Store.Setting(wpInfoKey(site.ID, host))), &i) != nil || i.Domain != site.Domain {
 		return nil
 	}
+	if i.Broken != "" && i.Skip == "" { // made by an older version: read it again
+		i.Skip, i.At = safeMode, time.Time{}
+	}
 	return &i
 }
 
@@ -386,8 +414,10 @@ func (j *wpJob) prepare(ctx context.Context) error {
 	if err := j.fm.Upload(j.tmp, "wp-cli.phar", f); err != nil {
 		return err
 	}
-	if err := j.fm.WriteText(j.tmp+"/helper.php", cms.Helper); err != nil {
-		return err
+	for n, src := range map[string]string{"helper.php": cms.Helper, "direct.php": cms.Direct} {
+		if err := j.fm.WriteText(j.tmp+"/"+n, src); err != nil {
+			return err
+		}
 	}
 	j.ready = true
 	return nil
@@ -408,8 +438,8 @@ func (j *wpJob) wp(ctx context.Context, cmds ...string) error {
 	fmt.Fprintf(&s, "umask 002\nexport NO_COLOR=1 TERM=dumb COLUMNS=400 WP_CLI_DISABLE_AUTO_CHECK_UPDATE=1 WP_CLI_CACHE_DIR=\"$HOME/%s/cache\"\n", j.tmp)
 	fmt.Fprintf(&s, "wp() { php -d memory_limit=512M \"$HOME/%s/wp-cli.phar\" --url='%s' --no-color \"$@\"; }\ncd '%s' || exit 1\n", j.tmp, strings.TrimSuffix(j.t.url(), "/"), j.t.pub)
 	for _, c := range cmds {
-		if j.info != nil && j.info.Broken != "" && strings.HasPrefix(c, "wp ") && !strings.Contains(c, safeMode) {
-			c += safeMode
+		if j.info != nil && j.info.Skip != "" && strings.HasPrefix(c, "wp ") && !strings.Contains(c, safeMode) {
+			c += j.info.Skip
 		}
 		if strings.HasPrefix(c, "wp ") && !strings.Contains(c, "helper.php") {
 			fmt.Fprintf(j.out, "$ %s\n", c)
@@ -454,6 +484,10 @@ func wpReason(out string) string {
 
 // helper runs one action of cms.Helper.
 func (j *wpJob) helper(ctx context.Context, action, flags string, in map[string]any) error {
+	c := `wp eval-file "$HOME/%s/helper.php" ` + action + flags
+	if j.info != nil && j.info.NoCLI != "" {
+		c = "php -d memory_limit=512M \"$HOME/%s/direct.php\" '" + j.t.url() + "' \"$PWD\" " + action
+	}
 	if err := j.prepare(ctx); err != nil {
 		return err
 	}
@@ -466,7 +500,7 @@ func (j *wpJob) helper(ctx context.Context, action, flags string, in map[string]
 		return err
 	}
 	defer j.fm.Remove(p) // it may hold a password
-	return j.wp(ctx, `wp eval-file "$HOME/`+j.tmp+`/helper.php" `+action+flags)
+	return j.wp(ctx, fmt.Sprintf(c, j.tmp))
 }
 
 // list asks WordPress what it has and keeps the answer. quick does not look
@@ -474,15 +508,27 @@ func (j *wpJob) helper(ctx context.Context, action, flags string, in map[string]
 func (j *wpJob) list(ctx context.Context, quick bool) error {
 	in := map[string]any{"quick": quick}
 	j.info = nil // plugins are tried again each time
-	broken := ""
+	broken, noCLI, skip := "", "", ""
 	out, show := j.out, &tailWriter{}
 	j.out = show // the list is not one of the user's commands
 	defer func() { j.out = out }()
 	err := j.helper(ctx, "info", "", in)
 	if err != nil && ctx.Err() == nil && j.ready {
 		why := err.Error()
-		if err = j.helper(ctx, "info", safeMode, in); err == nil {
-			broken = why
+		skip = safeMode
+		if strings.Contains(why, "/wp-content/themes/") {
+			skip = " --skip-themes" // the plugins stay: the paid ones bring their own updates
+		}
+		// Like a visit, outside WP-CLI.
+		j.info = &WPInfo{NoCLI: why}
+		if err = j.helper(ctx, "info", "", in); err == nil {
+			noCLI = why
+		} else {
+			j.info, broken = nil, why
+			if err = j.helper(ctx, "info", skip, in); err != nil && skip != safeMode {
+				skip = safeMode
+				err = j.helper(ctx, "info", skip, in)
+			}
 		}
 	}
 	i := &WPInfo{}
@@ -501,9 +547,10 @@ func (j *wpJob) list(ctx context.Context, quick bool) error {
 		if old := j.m.WPInfo(j.site, j.t.host); old != nil {
 			i = old
 		}
-		i.Err = err.Error()
+		i.Err, broken, noCLI, skip = err.Error(), i.Broken, i.NoCLI, i.Skip
 	}
-	i.Domain, i.At, i.Broken = j.site.Domain, time.Now(), broken
+	i.Domain, i.At, i.Broken, i.NoCLI, i.Skip = j.site.Domain, time.Now(), broken, noCLI, skip
+	i.Down = broken != "" && !j.t.off && j.loads(ctx) != nil
 	j.info = i
 	b, _ := json.Marshal(i)
 	return errors.Join(err, j.m.Store.SetSetting(wpInfoKey(j.site.ID, j.t.host), string(b)))

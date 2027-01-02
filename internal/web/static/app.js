@@ -58,12 +58,62 @@
     $$("details.more[open]").forEach((d) => { if (!el || !d.contains(el)) d.open = false; });
   }
 
+  // Warnings closed by the user stay hidden until the next login. This browser
+  // keeps a hash of each one's text, with the login they were closed in. A
+  // warning whose text changes (a new failure) shows again.
+  const loginMark = document.documentElement.dataset.login;
+  function closedAlerts() {
+    try {
+      const c = JSON.parse(localStorage.getItem("hp-closed"));
+      if (c && c.login === loginMark && Array.isArray(c.ids)) return c.ids;
+    } catch (e) {}
+    return [];
+  }
+  // Names a warning: data-close-id where it is the same on every page, else
+  // the page (with its domain, when it has several) and the text.
+  function alertID(el) {
+    const host = new URLSearchParams(location.search).get("host") || "";
+    const t = el.dataset.closeId || location.pathname + "|" + host + "|" + el.textContent.replace(/\s+/g, " ").trim();
+    let a = 5381, b = 52711;
+    for (let i = 0; i < t.length; i++) {
+      a = Math.imul(a, 33) ^ t.charCodeAt(i);
+      b = Math.imul(b, 31) ^ t.charCodeAt(i);
+    }
+    return (a >>> 0).toString(36) + "-" + (b >>> 0).toString(36);
+  }
+  // Not for progress, warnings in dialogs, nor those marked data-keep: they
+  // stand in place of the content or warn about the form next to them.
+  function closableAlerts(root) {
+    if (!loginMark) return;
+    const closed = closedAlerts();
+    $$(".alert:not([data-poll]):not([data-keep])", root).forEach((el) => {
+      if (el.closest("dialog") || $(".x", el)) return;
+      const id = alertID(el);
+      if (closed.includes(id)) { el.hidden = true; return; }
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "x";
+      b.title = "Închide până la următoarea logare";
+      b.setAttribute("aria-label", b.title);
+      b.innerHTML = '<svg class="i i-sm"><use href="/static/icons.svg#x"/></svg>';
+      b.addEventListener("click", () => {
+        // Read again: another tab may have closed others.
+        const ids = closedAlerts().filter((x) => x !== id).concat(id).slice(-200);
+        try { localStorage.setItem("hp-closed", JSON.stringify({ login: loginMark, ids })); } catch (e) {}
+        el.hidden = true;
+      });
+      el.append(b);
+    });
+  }
+
   function setTheme(t) {
     document.documentElement.setAttribute("data-theme", t);
     try { localStorage.setItem("hp-theme", t); } catch (e) {}
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    closableAlerts();
+    document.documentElement.removeAttribute("data-closing");
+
     $$("form").forEach((f) => {
       if (!f.querySelector("[data-kinds]")) return;
       f.addEventListener("change", (e) => { if (e.target.name === "kind" || "kind" in e.target.dataset) syncKinds(f); });
@@ -251,6 +301,7 @@
         const part = new DOMParser().parseFromString(t, "text/html").querySelector(el.dataset.part);
         if (!part) throw new Error("no part");
         el.replaceChildren(document.adoptNode(part));
+        closableAlerts(el);
       }).catch(() => { if (wait) wait.hidden = true; });
     });
 

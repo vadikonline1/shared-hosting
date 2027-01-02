@@ -653,6 +653,7 @@ Merge pentru WordPress din orice domeniu al unui site PHP (`internal/sites/wpman
 - **Ce se poate:** pluginuri și teme (căutare pe wordpress.org, arhivă .zip scanată de antivirus, activare, dezactivare, actualizare, actualizare automată, ștergere, mai multe odată), actualizarea WordPress și a traducerilor, utilizatori, setările generale, limba, conectare fără parolă, mentenanță, verificarea și reinstalarea fișierelor, curățenia bazei, căutare și înlocuire (întâi probă), cache, cron, depanare, chei noi.
 - **Cum:** ce încarcă WordPress rulează cu WP-CLI ca utilizatorul Linux al site-ului, prin `hpanel-term` (`term.Run`), niciodată ca panel. `wp-cli.phar` e descărcat de panel săptămânal, verificat cu `.sha512`, și copiat în `tmp/` al site-ului doar cât durează comanda. Lista (pluginuri, utilizatori, setări) o scrie `internal/cms/helper.php` într-un fișier pe care panelul îl citește; se reface după fiecare operație și la deschiderea paginii, dacă e mai veche de 30 de minute. Parolele ajung la helper într-un fișier șters imediat, nu în linia de comandă.
 - **Schimbări care strică site-ul:** înainte și după activare sau actualizare se cer prima pagină și `wp-login.php`. Dacă după schimbare răspund cu 5xx, pluginul e dezactivat, tema dinainte revine sau versiunea veche e pusă la loc dintr-o copie. Versiunea WordPress nu se dă înapoi singură: pentru ea e backup-ul. Un plugin care oprește WordPress cu totul nu oprește și pagina: lista se citește cu `--skip-plugins --skip-themes`.
+- **Teme pe care WP-CLI nu le poate încărca:** WP-CLI încarcă WordPress dintr-o funcție, deci variabilele din fișierele temei nu mai sunt globale și unele teme se opresc (`array_merge(): Argument #2 must be of type array, null given`), deși site-ul merge. Atunci helper.php rulează prin `internal/cms/direct.php`, care încarcă WordPress ca o vizită, iar comenzile WP-CLI primesc `--skip-themes`; nu apare nicio avertizare. Dacă nici așa nu se încarcă, panelul numește tema sau pluginul și spune dacă eroarea apare și la vizitatori.
 - **Pluginuri plătite** (WPBakery și altele): fără licență activă pe site, vânzătorul refuză descărcarea; panelul spune asta și nu mai încearcă. Arhiva .zip urcată înlocuiește versiunea veche: se instalează fără celelalte pluginuri încărcate și se revine la versiunea veche dacă site-ul nu mai merge.
 - **Conectare fără parolă:** un fișier PHP cu nume secret, care se șterge singur la prima deschidere și nu mai e valabil după un minut.
 - **Mentenanța** pune și `wp-content/maintenance.php`, pagina „Revenim imediat” (503, doar HTML și CSS), șters la oprire. Dacă site-ul are deja un `maintenance.php` al lui, rămâne al lui.
@@ -897,6 +898,13 @@ Panel → Vulnerabilități (`internal/vulnscan`, `internal/sites/vulns.go`). Î
 - Header-e: CSP strict, `X-Frame-Options: DENY`, HSTS, `nosniff`.
 - File manager-ul folosește `os.Root`: `..`, căi absolute și symlink-uri spre afara site-ului sunt refuzate. `chmod` nu poate seta setuid/setgid/sticky.
 - Ștergerea unui site cere tastarea domeniului.
+
+## Închiderea avertizărilor
+
+Orice avertizare din panel (`.alert`) are un buton × care o ascunde până la următoarea logare. `static/app.js` ține în browser (`localStorage`, cheia `hp-closed`) doar un hash al textului fiecăreia, împreună cu un semn al logării curente (`data-login`, derivat din sesiune, fără să o dezvăluie). La altă logare semnul diferă și lista nu mai contează. Închiderea privește doar browserul acela; notificările și insignele din meniu nu se schimbă.
+
+- O avertizare cu alt text (o eroare nouă, altă dată) apare din nou. Banda „Atac în desfășurare” e ținută minte după atacuri (`data-close-id`), pe toate paginile: un atac nou o arată iar.
+- Fără buton: progresul unei operații (`data-poll`), avertizările din dialoguri și cele cu `data-keep`, care țin locul conținutului („Serverul de e-mail nu e instalat”) sau spun ce urmează să facă formularul de lângă ele.
 
 ## Ce a fost verificat și ce nu
 

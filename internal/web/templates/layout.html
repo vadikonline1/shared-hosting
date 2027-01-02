@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ro" data-theme="light">
+<html lang="ro" data-theme="light"{{with .Login}} data-login="{{.}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -98,7 +98,7 @@
     <main class="content" id="main">
       {{if .Flash}}<div class="flash ok" role="status"><svg class="i"><use href="/static/icons.svg#check-circle"/></svg><div>{{.Flash}}</div><button class="x" type="button" aria-label="Închide"><svg class="i i-sm"><use href="/static/icons.svg#x"/></svg></button></div>{{end}}
       {{if .Error}}<div class="flash err" role="alert"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>{{.Error}}</div><button class="x" type="button" aria-label="Închide"><svg class="i i-sm"><use href="/static/icons.svg#x"/></svg></button></div>{{end}}
-      {{if and .Attacks (not (hasPrefix .Path "/attacks"))}}<div class="alert err" role="alert"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><b>Atac în desfășurare</b> asupra {{range $i, $a := .Attacks}}{{if lt $i 3}}{{if $i}}, {{end}}{{$a.Site.Domain}}{{else if eq $i 3}} și altele{{end}}{{end}}. <a href="/attacks">Vezi detaliile</a></div></div>{{end}}
+      {{if and .Attacks (not (hasPrefix .Path "/attacks"))}}<div class="alert err" role="alert" data-close-id="attacks{{range .Attacks}} {{.ID}}{{end}}"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div><b>Atac în desfășurare</b> asupra {{range $i, $a := .Attacks}}{{if lt $i 3}}{{if $i}}, {{end}}{{$a.Site.Domain}}{{else if eq $i 3}} și altele{{end}}{{end}}. <a href="/attacks">Vezi detaliile</a></div></div>{{end}}
       {{if and .AskConfirm (eq .Path "/")}}<div class="alert info"><svg class="i"><use href="/static/icons.svg#info"/></svg><div>Contul tău poate fi folosit de pe orice adresă IP. <a href="/access">Pornește confirmarea adreselor noi</a></div></div>{{end}}
       {{template "content" .}}
     </main>

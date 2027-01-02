@@ -17,7 +17,7 @@
     <dt>Rămân</dt><dd>sistemul de operare, accesul SSH, programele generale (git, curl, Python, gcc), DNS-ul din Cloudflare și copiile din S3 sau Google Drive</dd>
     <dt>Firewall</dt><dd>regulile panelului dispar, deci SSH nu mai e limitat la IP-urile permise</dd>
   </dl>
-  {{if .Data.Remote}}<div class="alert warn"><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Copiile din S3 sau Google Drive nu pot fi citite fără parola depozitului. Notează parolele din <a href="/backups">Backup</a> înainte.</div></div>{{end}}
+  {{if .Data.Remote}}<div class="alert warn" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>Copiile din S3 sau Google Drive nu pot fi citite fără parola depozitului. Notează parolele din <a href="/backups">Backup</a> înainte.</div></div>{{end}}
 </section>
 {{if .Data.Waiting}}
 <section class="card danger-zone">
