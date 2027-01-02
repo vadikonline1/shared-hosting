@@ -440,6 +440,15 @@
 {{end}}
 
 <section id="db" data-tab>
+  <dialog id="db-import" aria-labelledby="db-import-t">
+    <form method="post" action="/sites/{{$s.ID}}/backups/import" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="from" value="db"><input type="hidden" name="db" data-fill="id">
+      <div class="dialog-head"><h2 id="db-import-t">Importă SQL în <code data-fill-text="name"></code></h2><button type="button" class="icon-btn" data-close aria-label="Închide"><svg class="i"><use href="/static/icons.svg#x"/></svg></button></div>
+      <div class="dialog-body stack"><label class="field">Fișier .sql sau .sql.gz <span class="hint">cel mult 2 GB</span><input type="file" name="file" accept=".sql,.gz" required></label>
+        <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Tabelele din fișier le pot înlocui pe cele cu același nume din bază. Un import lung continuă în fundal și primești o notificare la sfârșit.</span></p></div>
+      <div class="dialog-foot"><button type="button" class="ghost" data-close>Anulează</button><button><svg><use href="/static/icons.svg#upload"/></svg>Importă</button></div>
+    </form>
+  </dialog>
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#database"/></svg>Baze de date</h2><p>Fiecare bază are utilizatorul ei. MariaDB: host <code>localhost</code>{{if .Data.PGOn}}; PostgreSQL: host <code>127.0.0.1</code>, port <code>5432</code>{{end}}.</p></div></div>
     <div class="table-wrap"><table>
@@ -449,6 +458,7 @@
       <tr><td><span class="cell-main"><svg class="i i-sm"><use href="/static/icons.svg#database"/></svg><code>{{.Name}}</code></span>{{with index $.Data.DBHosts .ID}}<div class="cell-sub">folosită de {{range $i, $n := .}}{{if $i}}, {{end}}{{$n}}{{end}}</div>{{end}}</td><td>{{if .IsPostgres}}<span class="badge">PostgreSQL</span>{{else}}<span class="badge">MariaDB</span>{{end}}</td><td><code>{{.User}}</code></td><td class="actions">
         {{with $.Data.DBAdmin.Tool .}}<a class="btn ghost sm" href="/dbadmin/{{$db.ID}}/" target="_blank" rel="noopener"><svg><use href="/static/icons.svg#external"/></svg>{{.}}</a>{{end}}
         {{if and $.Data.DBAdmin ($.Data.DBAdmin.Full .)}}<a class="btn ghost sm" href="/sites/{{$s.ID}}/db/{{.ID}}/full" title="Backup, restore, import/export și PSQL"><svg><use href="/static/icons.svg#key"/></svg>Acces complet</a>{{end}}
+        <button type="button" class="ghost sm" data-open="db-import" data-id="{{.ID}}" data-name="{{.Name}}"><svg><use href="/static/icons.svg#upload"/></svg>Importă SQL</button>
         <form method="post" action="/sites/{{$s.ID}}/db/{{.ID}}/delete" class="inline" data-confirm="Ștergi baza {{.Name}} și utilizatorul ei?">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <button class="danger-ghost sm"><svg><use href="/static/icons.svg#trash"/></svg>Șterge</button>

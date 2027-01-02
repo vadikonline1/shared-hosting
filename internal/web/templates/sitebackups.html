@@ -88,10 +88,11 @@ Atenție: {{.}}.{{end}}</div></div>
 <section class="card"><div class="empty-state"><span class="stat-icon"><svg class="i i-lg"><use href="/static/icons.svg#archive"/></svg></span><h3>Nicio destinație de backup</h3><p>{{if .Admin}}Adaugă una în <a href="/backups">Backup</a>.{{else}}Cere administratorului să configureze backup-ul.{{end}}</p></div></section>
 {{end}}
 <section class="card">
-  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#database"/></svg>Importă un fișier SQL</h2><p>După restaurare, dump-urile sunt în <code>restore-…/…/databases/</code>. Calea e relativă la directorul site-ului.</p></div></div>
-  <form method="post" action="/sites/{{$s.ID}}/backups/import" class="row">
+  <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#database"/></svg>Importă un fișier SQL</h2><p>De pe calculator (.sql sau .sql.gz, oricât de mare până la 2 GB) sau dintr-un fișier al site-ului. După restaurare, dump-urile sunt în <code>restore-…/…/databases/</code>.</p></div></div>
+  <form method="post" action="/sites/{{$s.ID}}/backups/import" enctype="multipart/form-data" class="row">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="path" placeholder="restore-20261215-030000/.../databases/{{$s.Slug}}_wp.sql" size="56" required aria-label="Cale fișier SQL" class="mono">
+    <label>De pe calculator<input type="file" name="file" accept=".sql,.gz"></label>
+    <input name="path" placeholder="restore-20261215-030000/.../databases/{{$s.Slug}}_wp.sql" size="56" aria-label="sau calea unui fișier SQL din site" title="sau calea unui fișier din site, relativă la directorul lui" class="mono">
     <select name="db" aria-label="Bază de date">{{range .Data.DBs}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
     <button><svg><use href="/static/icons.svg#upload"/></svg>Importă</button>
   </form>

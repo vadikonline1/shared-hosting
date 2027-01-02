@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/backup"
+	"github.com/vadikonline1/shared-hosting/internal/files"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
@@ -227,8 +229,31 @@ func (s *Server) siteBackupOp(w http.ResponseWriter, r *http.Request) {
 		})
 	case "import":
 		dbID, _ := strconv.ParseInt(r.FormValue("db"), 10, 64)
-		file := r.FormValue("path")
+		file, sent := strings.TrimSpace(r.FormValue("path")), false
+		if r.FormValue("from") == "db" {
+			to = fmt.Sprintf("/sites/%d#db", site.ID)
+		}
+		if r.MultipartForm != nil && len(r.MultipartForm.File["file"]) > 0 {
+			var err error
+			if file, err = s.stageSQL(r, site); err != nil {
+				back(w, r, to, err, "")
+				return
+			}
+			sent = true
+		}
+		if file == "" {
+			back(w, r, to, errors.New("alege un fișier .sql sau .sql.gz"), "")
+			return
+		}
 		s.long(w, r, to, "Import SQL "+site.Domain, site.ID, func(ctx context.Context) longDone {
+			if sent {
+				defer func() {
+					if fm, err := files.Open(s.Sites.OLS.SiteRoot(site.Domain)); err == nil {
+						_ = fm.RemoveOne(file)
+						fm.Close()
+					}
+				}()
+			}
 			return longDone{to, "Fișierul SQL a fost importat", s.Sites.ImportSQL(ctx, site, dbID, file)}
 		})
 	default:

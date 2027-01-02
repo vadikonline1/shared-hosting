@@ -119,6 +119,10 @@ PHP
 chown root:"$PMA_USER" "$CONF.tmp"; chmod 0640 "$CONF.tmp"
 mv -f "$CONF.tmp" "$CONF"
 "$PHP_CLI" -l "$CONF" >/dev/null
+# Sends large imports in parts: Cloudflare refuses requests over 100 MB. The
+# panel serves the script (internal/web/parts.go).
+echo '<script src="hpanel-upload.js" defer></script>' > "$DEST/config.footer.inc.php"
+chmod 0644 "$DEST/config.footer.inc.php"
 
 ln -sfn "phpMyAdmin-$VER" "$PMA_ROOT/phpmyadmin.new"
 mv -Tf "$PMA_ROOT/phpmyadmin.new" "$PMA_ROOT/phpmyadmin"
