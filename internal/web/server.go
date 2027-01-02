@@ -37,7 +37,9 @@ import (
 )
 
 //go:embed templates/*.html
-var tplFS embed.FS
+var rawTplFS embed.FS
+
+var tplFS = versioned(rawTplFS)
 
 //go:embed static/*
 var staticFS embed.FS
@@ -206,8 +208,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	}
 
 	mux := http.NewServeMux()
-	static, _ := fs.Sub(staticFS, "static")
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	mux.Handle("GET /static/", serveStatic())
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("POST /hooks/git/{id}/{secret}", s.gitHook)
