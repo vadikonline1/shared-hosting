@@ -28,13 +28,15 @@ import (
 // wpEnv is a site with a WordPress whose WP-CLI is a fake.
 type wpEnv struct {
 	*env
-	mu      sync.Mutex
-	scripts []string
-	in      []string // what the helper was asked
-	info    sites.WPInfo
-	down    bool // the site answers 500
-	badZip  bool // the uploaded version breaks the site
-	paid    bool // bun's seller wants a licence
+	mu       sync.Mutex
+	scripts  []string
+	in       []string // what the helper was asked
+	info     sites.WPInfo
+	down     bool   // the site answers 500
+	badZip   bool   // the uploaded version breaks the site
+	paid     bool   // bun's seller wants a licence
+	noCLI    string // file that stops WordPress in WP-CLI
+	noDirect bool   // and in direct.php
 }
 
 var wpTmpRe = regexp.MustCompile(`tmp/wp-cli-\d+`)
@@ -61,7 +63,11 @@ func newWPEnv(t *testing.T) *wpEnv {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		tmp := filepath.Join(l.root, s.Domain, wpTmpRe.FindString(script))
-		if strings.Contains(script, `helper.php" info`) {
+		if l.noCLI != "" && strings.Contains(script, `helper.php" info`) && !strings.Contains(script, "--skip-") || l.noDirect && strings.Contains(script, `direct.php" `) {
+			fmt.Fprintln(out, "Uncaught TypeError: array_merge() null given in "+l.noCLI+":433\nStack trace:")
+			return fmt.Errorf("cod 1")
+		}
+		if strings.Contains(script, `helper.php" info`) || strings.Contains(script, `"$PWD" info`) {
 			b, _ := json.Marshal(l.info)
 			return os.WriteFile(filepath.Join(tmp, "out.json"), b, 0o644)
 		}
@@ -374,5 +380,36 @@ func TestWordPressLogin(t *testing.T) {
 	}
 	if f := l.read("wp.ro/public_html/wp.ro/" + m[1]); !strings.Contains(f, "unlink(__FILE__)") || !strings.Contains(f, "get_user_by('id', 1)") {
 		t.Error(f)
+	}
+}
+
+// A theme that only WP-CLI can't load is not reported as broken; one that
+// stops WordPress is named, with what visitors see.
+func TestWordPressTheme(t *testing.T) {
+	l := newWPEnv(t)
+	l.noCLI = "/home/x/wp-content/themes/tema/f.php"
+	body, _ := l.op("refresh", url.Values{})
+	if strings.Contains(body, "array_merge") || !strings.Contains(body, "1 de actualizat") {
+		t.Error("warned for nothing")
+	}
+	if _, ran := l.op("plugin-deactivate", url.Values{"item": {"bun"}}); !strings.Contains(ran, "deactivate 'bun' --skip-themes") {
+		t.Error(ran)
+	}
+	if _, ran := l.op("clean", url.Values{"what": {"revisions"}}); !strings.Contains(ran, `/direct.php" 'http`) || strings.Contains(ran, "eval-file") {
+		t.Error(ran)
+	}
+	l.noDirect = true
+	body, _ = l.op("refresh", url.Values{})
+	if !strings.Contains(body, "se deschide pentru vizitatori") || !strings.Contains(body, "tema Tema: TypeError") || !strings.Contains(body, "fără temă") {
+		t.Error("the theme is not named")
+	}
+	l.down = true
+	if body, _ = l.op("refresh", url.Values{}); !strings.Contains(body, "dă eroare și la vizitatori") {
+		t.Error("the site is down")
+	}
+	l.noCLI, l.noDirect, l.down = "", false, false
+	l.op("refresh", url.Values{})
+	if strings.Contains(l.page("overview"), "array_merge") {
+		t.Error("the warning stays")
 	}
 }
