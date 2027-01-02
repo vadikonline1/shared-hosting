@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -57,7 +58,12 @@ func (s *Server) dockerSave(w http.ResponseWriter, r *http.Request) {
 		o.Mode = "?"
 	}
 	s.long(w, r, to, "Docker "+site.Domain, site.ID, func(ctx context.Context) longDone {
-		return longDone{to, msg, s.Sites.SetDomainDocker(ctx, site.ID, host, o)}
+		err := s.Sites.SetDomainDocker(ctx, site.ID, host, o)
+		if l := s.Sites.LaravelRun(site); err == nil && o.Mode == sites.ModeWebsite && l != nil && l.Running && l.Import != "" {
+			return longDone{fmt.Sprintf("/sites/%d/laravel?host=%s", site.ID, url.QueryEscape(l.Host)),
+				"Domeniul e acum doar website. Datele din " + l.Import + " trec acum în MariaDB; fișierul rămâne neschimbat", nil}
+		}
+		return longDone{to, msg, err}
 	})
 }
 

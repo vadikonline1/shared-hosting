@@ -83,7 +83,8 @@ func (s *Server) laravelOp(w http.ResponseWriter, r *http.Request) {
 		msg = host + " servește din nou tot directorul."
 	default:
 		err = s.Sites.StartLaravel(site.ID, host, op, sites.LaravelOpts{
-			Sub: r.FormValue("sub"), NewDB: r.FormValue("newdb") == "1", Migrate: r.FormValue("migrate") == "1"})
+			Sub: r.FormValue("sub"), NewDB: r.FormValue("newdb") == "1", Migrate: r.FormValue("migrate") == "1",
+			Import: r.FormValue("import")})
 	}
 	back(w, r, fmt.Sprintf("/sites/%d/laravel?host=%s", site.ID, url.QueryEscape(host)), err, msg)
 }

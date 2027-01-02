@@ -84,6 +84,9 @@ func newLaravelEnv(t *testing.T) *laravelEnv {
 			return errors.New("cod 1")
 		}
 		fmt.Fprintln(out, "gata")
+		if strings.Contains(script, `copy.php" copy`) {
+			fmt.Fprintln(out, `hpanel-import:{"tables":2,"rows":7}`)
+		}
 		if strings.Contains(script, "hpanel-db:") {
 			fmt.Fprintln(out, l.appDB)
 		}

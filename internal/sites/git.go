@@ -18,6 +18,7 @@ import (
 	"github.com/vadikonline1/shared-hosting/internal/backup"
 	"github.com/vadikonline1/shared-hosting/internal/files"
 	"github.com/vadikonline1/shared-hosting/internal/gitsync"
+	"github.com/vadikonline1/shared-hosting/internal/laravel"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
 
@@ -242,13 +243,25 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 	for _, k := range strings.Fields(g.Keep) {
 		keep[k] = true
 	}
-	lj := m.laravelTarget(site, g.Target)
+	lj := m.laravelTarget(site, g.Target, laravel.PublicDir)
+	var plain *laravelJob // a Laravel project that is not configured yet
+	if lj == nil && laravel.At(fm, stage) != nil && m.dockerTarget(site, g.Target) == nil {
+		plain = m.laravelTarget(site, g.Target, "")
+	}
+	ready := false
+	if plain != nil && laravel.At(fm, g.Target) != nil {
+		lj = plain // the same things stay
+	}
+	if lj != nil || plain != nil {
+		_, err := fm.Stat(stage + "/vendor/autoload.php")
+		ready = err == nil // it brings its packages
+	}
 	if lj != nil {
 		for _, k := range laravelGitKeep {
 			keep[k] = true
 		}
-		if _, err := fm.Stat(stage + "/vendor/autoload.php"); err == nil {
-			delete(keep, "vendor") // the repository brings its own
+		if ready {
+			delete(keep, "vendor")
 		}
 		back, err := lj.keepSQLite(fm, g.Target, stage)
 		defer back()
@@ -278,7 +291,13 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 	if public {
 		m.SweepSecretsLogged(site.ID) // the repository may hold a .env
 	}
-	if lj != nil {
+	if plain != nil {
+		if !ready {
+			if err := plain.unpacked(ctx, fm); err != nil {
+				return "", "", fmt.Errorf("fișierele sunt aduse, dar pachetele PHP (vendor) nu s-au putut instala: %w. Dacă release-ul are o arhivă pregătită pentru hosting, alege-o la „Ce se ia din release”", err)
+			}
+		}
+	} else if lj != nil {
 		if err := lj.deployed(ctx, fm); err != nil {
 			return "", "", fmt.Errorf("fișierele sunt aduse, dar pregătirea Laravel a eșuat: %w", err)
 		}
