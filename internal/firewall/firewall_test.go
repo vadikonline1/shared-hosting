@@ -42,6 +42,7 @@ func TestRenderAndLoad(t *testing.T) {
 	}
 	for _, want := range []string{
 		"policy drop;",
+		`oif != "lo" tcp dport 25 meta skuid != { 0`,
 		`tcp dport { 80, 443 } ct state new accept comment "public"`,
 		`udp dport { 443 } accept comment "public"`,
 		"ip saddr 203.0.113.7/32 tcp dport 22 ct state new accept",

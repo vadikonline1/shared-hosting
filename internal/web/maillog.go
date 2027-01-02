@@ -40,7 +40,7 @@ var mailPeriods = []struct {
 
 var mailStatuses = []option{
 	{"", "toate"}, {"sent", "livrate"}, {"failed", "nelivrate"}, {"deferred", "se reîncearcă"}, {"queued", "în coadă"},
-	{"held", "reținute"}, {"deleted", "șterse"}, {"spam", "conținut de spam"}, {"limit", "peste limita căsuței"},
+	{"held", "reținute"}, {"deleted", "șterse"}, {"spam", "conținut de spam"}, {"limit", "refuzate"},
 }
 
 // mailLog renders the journal of the whole server, or of one site (site

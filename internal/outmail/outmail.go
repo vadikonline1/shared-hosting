@@ -108,17 +108,34 @@ func Render(entries []Entry) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+// WriteNoAuth writes dir/noauth_to: who gets mail that local programs (PHP
+// mail(), cron, SMTP on 127.0.0.1) send without a login. That is the
+// administrator, or everyone if open.
+func WriteNoAuth(dir, admin string, open bool) error {
+	b := "# hpanel: cine primeste e-mail trimis de pe server fara autentificare (scris de panel)\n"
+	if open {
+		b += "all:\n"
+	} else if a := strings.ToLower(admin); addrRe.MatchString(a) {
+		b += a + ":\n"
+	}
+	return replace(dir, "noauth_to", []byte(b))
+}
+
 // Write replaces dir/outsites atomically (0640, read by Exim's group).
 func Write(dir string, entries []Entry) error {
 	b, err := Render(entries)
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "outsites")
+	return replace(dir, "outsites", b)
+}
+
+func replace(dir, name string, b []byte) error {
+	path := filepath.Join(dir, name)
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
 		return nil
 	}
-	tmp, err := os.CreateTemp(dir, ".outsites-*")
+	tmp, err := os.CreateTemp(dir, "."+name+"-*")
 	if err != nil {
 		return err
 	}

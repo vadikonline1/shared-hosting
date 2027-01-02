@@ -313,6 +313,17 @@ Exim e setuid, iar serviciul panelului are `NoNewPrivileges`, deci panelul nu po
 
 Limită cunoscută: mailul trimis prin SMTP local cu un domeniu de expeditor care nu e al niciunui site, sau de site-uri care împart utilizatorul `hpsites` și folosesc un expeditor străin, nu poate fi atribuit unui site și nu are limite.
 
+### Trimiterea fără autentificare
+
+Un site spart trimite spam de obicei prin PHP `mail()`, SMTP pe 127.0.0.1 sau direct spre serverele altora. De aceea ce pleacă de pe server fără parolă ajunge doar la administrator (adresa de la instalare și adresele hostname-ului, care merg tot la el). Orice alt destinatar, inclusiv o căsuță de aici, cere autentificare.
+
+- Exim citește `<mail dir>/noauth_to`, scris de panel: adresa administratorului, sau `all` când comutatorul din **Carantină e-mail** e oprit. La o instalare nouă fișierul pornește cu `all`, până pornește prima dată panelul.
+- **Panelul** se autentifică și el (linkuri de intrare, coduri, date de căsuțe, notificări către clienți), cu o cheie din `<mail dir>/panel_key` pe care o pot citi doar el și Exim, prin mecanismul propriu `X-HPANEL`, oferit doar pe loopback.
+- **Site-urile** folosesc o căsuță (poate fi una care doar trimite): `127.0.0.1`, port 587 sau 25, fără criptare, adresa și parola ei. Pe loopback parola nu poate fi ascultată și nu depinde de certificat sau de NAT. Se aplică limita de 300 de destinatari pe oră a căsuței.
+- Prin SMTP refuzul e un 550. La `sendmail` mesajul e aruncat cu cod de ieșire 1 (PHP `mail()` întoarce `false`), nu refuzat: Exim ar trimite altfel refuzul, cu tot cu conținut, la un expeditor ales de script. Root și Exim însuși (bounce-uri) nu sunt limitați.
+- Refuzurile apar în Jurnal e-mail, un rând pe oră pentru fiecare site. Proprietarul și administratorul sunt anunțați la primul refuz după 24 de ore de liniște. Un refuz nu duce la carantină.
+- Firewall-ul lasă doar root și Exim să se conecteze la portul 25 al altor servere (lanțul `output` din tabelul `hpanel`), ca un script să nu ocolească Exim. 465 și 587 rămân deschise. Fără firewall administrat (`--firewall none`) această parte lipsește, iar cu `--no-mail` Exim rămâne cu configurația distribuției, fără restricție.
+
 ## Jurnalul de e-mail și analiza de spam
 
 Pagina **Jurnal e-mail** (admin) arată tot ce se expediază de pe server; din pagina site-ului, proprietarul vede doar ce ține de site-ul lui. Se păstrează metadatele (expeditor, destinatari, subiect, scor, răspunsul serverului destinatar), niciodată conținutul, implicit 30 de zile și cel mult 500.000 de mesaje.

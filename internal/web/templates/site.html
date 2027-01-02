@@ -756,6 +756,7 @@
       <dt>Pe oră / pe zi</dt><dd>{{if .Limits.PerHour}}{{.Limits.PerHour}}{{else}}nelimitat{{end}} / {{if .Limits.PerDay}}{{.Limits.PerDay}}{{else}}nelimitat{{end}} destinatari</dd>
       <dt>Într-un mesaj</dt><dd>{{if .Limits.MaxRcpt}}cel mult {{.Limits.MaxRcpt}} destinatari{{else}}nelimitat{{end}}</dd>
       <dt>Tranzacționale</dt><dd>{{if .Senders}}<code class="wrap">{{.Senders}}</code> · {{if .Limits.TransDay}}{{.Limits.TransDay}}/zi{{else}}nelimitat{{end}}{{else}}<span class="mute">nicio adresă permisă</span>{{end}}</dd>
+      {{if .NoAuth}}<dt>Autentificare</dt><dd>Codul site-ului trimite doar autentificat cu o căsuță: server <code>127.0.0.1</code>, port 587, fără criptare, adresa și parola căsuței. Fără autentificare se poate scrie doar administratorului.</dd>{{end}}
     </dl>
   </div>
   {{if $.Admin}}

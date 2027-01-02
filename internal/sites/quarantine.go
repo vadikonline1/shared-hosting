@@ -94,10 +94,60 @@ func (m *Manager) SetOutPolicy(p store.OutPolicy) error {
 // OutmailOn reports whether the limits are in force (mail server installed).
 func (m *Manager) OutmailOn() bool { return m.Mail != nil }
 
+// SettingNoAuth is "all" when sites may write to anyone without a login.
+const SettingNoAuth = "out_noauth"
+
+// NoAuthOnlyAdmin reports whether mail sent without a login (PHP mail(),
+// cron, SMTP on 127.0.0.1) goes only to the administrator.
+func (m *Manager) NoAuthOnlyAdmin() bool { return m.Store.Setting(SettingNoAuth) != "all" }
+
+// SetNoAuthOnlyAdmin changes that.
+func (m *Manager) SetNoAuthOnlyAdmin(on bool) error {
+	v := "all"
+	if on {
+		v = ""
+	}
+	if err := m.Store.SetSetting(SettingNoAuth, v); err != nil {
+		return err
+	}
+	return m.writeNoAuth()
+}
+
+func (m *Manager) writeNoAuth() error {
+	if m.Mail == nil {
+		return nil
+	}
+	// First the login: from then on the panel needs it.
+	if err := m.Mail.PanelKey(); err != nil {
+		return err
+	}
+	return outmail.WriteNoAuth(m.Mail.Path, m.AdminMail, !m.NoAuthOnlyAdmin())
+}
+
+// tellNoAuth says, at most once a day for a site, that its mail is refused.
+func (m *Manager) tellNoAuth(siteID int64, user string) {
+	const how = "Fără autentificare se poate scrie doar administratorului, ca un script străin să nu poată trimite spam.\n\n"
+	site, err := m.Store.Site(siteID)
+	if siteID == 0 || err != nil {
+		if m.Notify != nil {
+			m.Notify("⚠️ E-mail refuzat: trimis fără autentificare", "Un program de pe server ("+user+") a încercat să trimită e-mail fără autentificare. Mesajul nu a plecat. "+how+"Detalii în panel: Jurnal e-mail.")
+		}
+		return
+	}
+	m.tellSite(siteID, "⚠️ "+site.Domain+": e-mail refuzat, trimis fără autentificare",
+		"Codul site-ului (formular, PHP mail() sau cron) a încercat să trimită e-mail fără autentificare. Mesajul nu a plecat. "+how+
+			"Dacă e un mesaj al tău:\n1. Creează o căsuță în tabul E-mail (poate fi una care doar trimite).\n"+
+			"2. În aplicație, de exemplu într-un plugin SMTP pentru WordPress, pune: server 127.0.0.1, port 587, fără criptare, autentificare cu adresa și parola căsuței, expeditor aceeași adresă.\n\n"+
+			"Dacă nu știi de unde vine, site-ul poate fi compromis: verifică fișierele modificate recent.", fmt.Sprintf("/sites/%d#mail", siteID), true)
+}
+
 // WriteOutmail writes the limits file Exim reads for every message.
 func (m *Manager) WriteOutmail() error {
 	if m.Mail == nil {
 		return nil
+	}
+	if err := m.writeNoAuth(); err != nil {
+		return err
 	}
 	all, err := m.Store.Sites()
 	if err != nil {
@@ -151,6 +201,8 @@ func HoldReason(hold string) string {
 		return "reținut: site-ul e în carantină"
 	case "limita-casuta":
 		return "limita pe oră a căsuței depășită (300 de destinatari)"
+	case store.HoldNoAuth:
+		return "trimis fără autentificare; așa se poate scrie doar administratorului"
 	case "manual":
 		if rest != "" {
 			return "pus în carantină de administrator " + rest

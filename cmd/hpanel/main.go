@@ -393,12 +393,12 @@ func manager(cfg *config.Config, cfgPath string, r *ols.Renderer) (*sites.Manage
 	if cfg.Mail.Dir != "" {
 		m.Mail, m.MailHost = mailDir(cfg), cfg.Hostname
 		m.OutQueue = &outmail.Queue{Bin: eximBin()}
-		m.EximLog = cfg.Shield.EximLog
+		m.EximLog, m.AdminMail = cfg.Shield.EximLog, cfg.SMTP.To
 	}
 	personal := personalChannels(cfg, st)
 	hub := &notify.Hub{
 		Personal: personal,
-		Mailer:   &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, To: cfg.SMTP.To},
+		Mailer:   &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, To: cfg.SMTP.To, KeyFile: panelKey(cfg)},
 		Telegram: func() *notify.Telegram { return web.TelegramFrom(st) },
 		Host:     cfg.Hostname,
 	}
@@ -746,7 +746,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 	au := auth.New(m.Store)
 	au.Guard = gd
 	srv := &web.Server{
-		Auth: au, Sites: m, Store: m.Store, Mailer: &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From},
+		Auth: au, Sites: m, Store: m.Store, Mailer: &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, KeyFile: panelKey(cfg)},
 		PanelHost: cfg.Hostname, PHP: cfg.PHP.Version, Secure: true, SFTPListen: cfg.SFTP.Listen,
 		UpdateStatus:    filepath.Join(stateDir, "update-status"),
 		OS:              osPaths(cfg),
@@ -867,9 +867,17 @@ func dnsApply() {
 	}
 }
 
+// panelKey is the login of the panel for the local Exim ("" = none).
+func panelKey(cfg *config.Config) string {
+	if cfg.Mail.Dir == "" {
+		return ""
+	}
+	return mail.PanelKeyFile(cfg.Mail.Dir)
+}
+
 // personalChannels sends on the channels users connected in "Contul meu".
 func personalChannels(cfg *config.Config, st *store.Store) *notify.Personal {
-	return &notify.Personal{Store: st, Mailer: &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From}, Host: cfg.Hostname, ServerMail: cfg.SMTP.To}
+	return &notify.Personal{Store: st, Mailer: &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, KeyFile: panelKey(cfg)}, Host: cfg.Hostname, ServerMail: cfg.SMTP.To}
 }
 
 func shieldPaths(cfg *config.Config) shield.Paths { return shield.NewPaths(cfg.DataDir, stateDir) }
@@ -911,7 +919,7 @@ func uninstallRoot(cfgPath, cmd string, args []string) {
 	}
 	cfg, err := config.Load(cfgPath)
 	must(err)
-	m := &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From}
+	m := &notify.Mailer{Addr: cfg.SMTP.Addr, From: cfg.SMTP.From, KeyFile: panelKey(cfg)}
 	g := &uninstall.Guard{
 		Paths: uninstall.NewPaths(cfg.DataDir, stateDir), Gid: groupID("hpanel"), Host: cfg.Hostname, Email: cfg.SMTP.To,
 		Send: func(to, subject, body string) error {
