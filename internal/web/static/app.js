@@ -309,7 +309,36 @@
     $$(".git-form").forEach((form) => {
       const mode = form.elements.mode, pick = form.elements.variant, say = $("[data-found]", form), find = $("[data-find]", form);
       const show = () => $$("[data-mode]", form).forEach((el) => { el.hidden = el.dataset.mode !== mode.value; });
-      mode.addEventListener("change", show);
+
+      // What is typed but not saved stays in this tab (never the token), so a
+      // refused save or a reload loses nothing.
+      const key = "hp-git:" + form.getAttribute("action"), names = ["url", "mode", "branch", "variant", "target", "keep", "interval"];
+      const read = () => Object.fromEntries(names.map((n) => [n, form.elements[n].value]));
+      const store = (v) => { try { v ? sessionStorage.setItem(key, JSON.stringify(v)) : sessionStorage.removeItem(key); } catch (e) {} };
+      const saved = JSON.stringify(read()), deploy = $("[data-git-deploy]", form.closest("section"));
+      const mark = () => {
+        const v = read(), dirty = JSON.stringify(v) !== saved;
+        store(dirty ? v : null);
+        $("[data-dirty]", form).hidden = $("[data-undo]", form).hidden = !dirty;
+        if (deploy) deploy.disabled = dirty;
+      };
+      let draft = null;
+      try { draft = JSON.parse(sessionStorage.getItem(key)); } catch (e) {}
+      if (draft && !(draft.sent && $(".flash.ok"))) { // sent and accepted: saved
+        names.forEach((n) => {
+          const el = form.elements[n], was = el.value;
+          if (typeof draft[n] !== "string") return;
+          if (n === "variant" && draft[n] && !Array.from(el.options).some((o) => o.value === draft[n])) el.add(new Option(draft[n], draft[n]));
+          el.value = draft[n];
+          if (el.tagName === "SELECT" && el.selectedIndex < 0) el.value = was; // no longer offered
+        });
+      }
+      mark();
+      form.addEventListener("input", mark);
+      form.addEventListener("change", mark);
+      form.addEventListener("submit", () => store({ ...read(), sent: true }));
+      $("[data-undo]", form).addEventListener("click", () => { store(null); location.reload(); });
+      mode.addEventListener("change", () => { show(); if (mode.value === "release" && form.elements.url.value) find.click(); });
       show();
       find.addEventListener("click", async () => {
         if (!form.elements.url.reportValidity()) return;
@@ -325,7 +354,9 @@
           if (was && !list.some((v) => v.name === was)) all.push(new Option(was, was));
           pick.replaceChildren(pick.options[0], ...all);
           pick.value = was;
-          say.textContent = "Găsite: " + list.map((v) => v.name).join(", ") + ". Alege una și salvează.";
+          if (!was && list.length === 1) pick.value = list[0].name;
+          mark();
+          say.textContent = "Găsite: " + list.map((v) => v.name).join(", ") + (list.length === 1 && !was ? ". Am ales-o; salvează." : ". Alege una și salvează.");
         } catch { say.textContent = "Lista nu a putut fi citită. Încearcă din nou."; } finally { find.disabled = false; }
       });
     });

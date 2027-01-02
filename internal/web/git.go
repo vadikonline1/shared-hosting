@@ -27,6 +27,7 @@ func (s *Server) gitData(r *http.Request, site *store.Site, data map[string]any)
 	data["GitIntervals"] = sites.GitIntervals
 	if g, err := s.Store.SiteGit(site.ID); err == nil {
 		data["Git"] = g
+		data["GitTarget"] = g.Target
 	}
 	if s.Sites.Git == nil {
 		return
