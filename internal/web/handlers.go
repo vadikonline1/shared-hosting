@@ -12,12 +12,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/auth"
 	"github.com/vadikonline1/shared-hosting/internal/captcha"
@@ -378,13 +376,14 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		log.Printf("DNS e-mail: %v", err)
 	}
 	logMB, logDays := s.Sites.LogPolicy()
+	hook, hookAt := s.updateHookData(r)
 	s.render(w, r, "settings", "Setări", map[string]any{
 		"Uninstall": s.Uninstall.Available(), "SystemOn": systemOn, "System": system, "SystemSet": s.OS.Load(), "Hours": hours,
 		"CFToken": masked, "CFSync": s.Sites.CFSyncOn(), "CFProtect": s.Sites.CFProtect(), "CFPerms": sites.CFPermissions, "CFTokenURL": sites.CFTokenURL, "PublicIP": s.Sites.PublicIP(), "AppsEnabled": s.Sites.Apps != nil,
 		"Captcha": s.captcha(), "CaptchaProvider": st("captcha_provider"),
 		"TSSite": st("turnstile_site_key"), "TSSecret": st("turnstile_secret") != "",
 		"RCSite": st("recaptcha_site_key"), "RCSecret": st("recaptcha_secret") != "",
-		"Updates": s.UpdateTrigger != "", "Update": s.updateStatus(),
+		"Updates": s.UpdateTrigger != "", "Update": s.updateStatus(), "UpdateHook": hook, "UpdateHookAt": hookAt,
 		"TGOn": st(SettingTGToken) != "" && st(SettingTGChat) != "", "TGToken": mask(st(SettingTGToken)), "TGChat": st(SettingTGChat), "TGTopic": st(SettingTGTopic),
 		"HostMail": hostMail, "Daily": st(SettingNotifyDaily) != "off",
 		"LogMB": logMB, "LogDays": logDays, "LogMBs": sites.LogMBs, "LogDayList": sites.LogDays,
@@ -399,12 +398,7 @@ func (s *Server) updateStatus() map[string]string { return firewall.ReadStatus(s
 // checkUpdate asks systemd (hpanel-update.path) for an update check. The
 // panel only touches a file: what runs as root is fixed.
 func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
-	var err error
-	if s.UpdateTrigger == "" {
-		err = fmt.Errorf("actualizarea automată nu e configurată")
-	} else {
-		err = os.WriteFile(s.UpdateTrigger, []byte(time.Now().UTC().Format(time.RFC3339Nano)+"\n"), 0o640)
-	}
+	err := s.askUpdate()
 	back(w, r, "/settings#updates", err, "Verificare pornită: dacă există o versiune nouă în main, se instalează în câteva minute")
 }
 

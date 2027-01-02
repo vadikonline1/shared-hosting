@@ -216,6 +216,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("POST /hooks/git/{id}/{secret}", s.gitHook)
+	mux.HandleFunc("POST /hooks/update/{secret}", s.updateHook)
 	mux.HandleFunc("POST /login/2fa", s.login2FA)
 	mux.HandleFunc("GET /login/email", s.loginEmailPage)
 	mux.HandleFunc("POST /login/email", s.loginEmail)
