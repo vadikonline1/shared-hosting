@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
+	"os/user"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -15,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/vadikonline1/shared-hosting/internal/docker"
@@ -645,13 +648,14 @@ func (m *Manager) buildDomain(ctx context.Context, x *dockerDomain, d *store.Dom
 		return err
 	}
 	kind, file := docker.DetectBuild(dir)
-	var run func() error
+	var run func(*handover) error
+	var data []string // directories that the containers write
 	next := *d
 	switch kind {
 	case "compose":
-		run, err = m.prepareCompose(ctx, x, &next, dir, file)
+		run, data, err = m.prepareCompose(ctx, x, &next, dir, file)
 	case "dockerfile":
-		run, err = m.prepareImage(ctx, x, &next, dir)
+		run, data, err = m.prepareImage(ctx, x, &next, dir)
 	default:
 		return fmt.Errorf("în %s nu există %s sau Dockerfile", path.Join(x.docRoot, d.Dir), strings.Join(docker.ComposeFiles, ", "))
 	}
@@ -664,10 +668,134 @@ func (m *Manager) buildDomain(ctx context.Context, x *dockerDomain, d *store.Dom
 		}
 	}
 	d.Build, d.RunService, d.RunPort, d.Private = next.Build, next.RunService, next.RunPort, next.Private
-	if err := run(); err != nil {
-		return err
+	name := dockerContainer(x.site, d)
+	start := func(all bool) error {
+		h, err := m.handOver(x.site, data, all)
+		if err != nil {
+			return err
+		}
+		if err := run(h); err != nil {
+			h.restore()
+			return err
+		}
+		h.done()
+		return m.settled(ctx, name)
 	}
-	return m.settled(ctx, dockerContainer(x.site, d))
+	err = start(false)
+	if err != nil && deniedRe.MatchString(err.Error()) && m.panelOwned(x.site, data) {
+		// Files of the project that the program wants to be its own.
+		log.Printf("%s: %v; datele proiectului trec la utilizatorul containerului", x.host, err)
+		if err := m.runContainers(ctx, x, d, "stop"); err != nil {
+			return err
+		}
+		return start(true)
+	}
+	return err
+}
+
+// deniedRe finds in the last lines of a container that it may not use a file.
+var deniedRe = regexp.MustCompile(`(?i)permission denied|operation not permitted|not writable|\b(EACCES|EPERM)\b`)
+
+// handover are directories with the data of containers, on their way from the
+// panel's user to that of the containers, which only Docker can give them.
+type handover struct {
+	dirs map[string]string // new directory -> the one put aside ("" = none)
+}
+
+// handOver puts aside the directories in data that are still the panel's, so
+// that Docker makes them again: the empty ones, or all of them.
+func (m *Manager) handOver(site *store.Site, data []string, all bool) (*handover, error) {
+	h := &handover{dirs: map[string]string{}}
+	pass := map[string]string{}
+	for _, p := range data {
+		if _, ok := h.dirs[p]; ok {
+			continue
+		}
+		fi, err := os.Lstat(p)
+		if os.IsNotExist(err) {
+			h.dirs[p] = ""
+			m.passTo(site, pass, filepath.Dir(p), "rwx")
+			continue
+		}
+		if err != nil || !fi.IsDir() || !m.ownedHere(site, fi) || !all && !placeholder(p) {
+			continue
+		}
+		old := filepath.Join(filepath.Dir(p), fmt.Sprintf(".hpanel-%s-%d", filepath.Base(p), time.Now().UnixNano()))
+		if err := os.Rename(p, old); err != nil {
+			h.restore()
+			return nil, err
+		}
+		h.dirs[p] = old
+		m.passTo(site, pass, filepath.Dir(p), "rwx")
+	}
+	m.applyPass(pass)
+	return h, nil
+}
+
+// restore undoes handOver.
+func (h *handover) restore() {
+	for p := range h.dirs {
+		h.restoreOne(p)
+	}
+}
+
+func (h *handover) restoreOne(p string) {
+	old := h.dirs[p]
+	delete(h.dirs, p)
+	if old == "" {
+		return
+	}
+	if err := os.RemoveAll(p); err != nil { // Docker's: move it out of the way
+		if err := os.Rename(p, old+"-nou"); err != nil {
+			log.Printf("%s: %v (fișierele sunt în %s)", p, err, old)
+			return
+		}
+	}
+	if err := os.Rename(old, p); err != nil {
+		log.Printf("%s: %v (fișierele sunt în %s)", p, err, old)
+	}
+}
+
+func (h *handover) done() {
+	for _, old := range h.dirs {
+		if old != "" {
+			if err := os.RemoveAll(old); err != nil {
+				log.Printf("%s: %v", old, err)
+			}
+		}
+	}
+}
+
+// panelOwned reports whether some of the data is not the containers' yet.
+func (m *Manager) panelOwned(site *store.Site, data []string) bool {
+	return slices.ContainsFunc(data, func(p string) bool {
+		fi, err := os.Lstat(p)
+		return err == nil && fi.IsDir() && m.ownedHere(site, fi)
+	})
+}
+
+// ownedHere reports whether a file is the panel's or the site user's.
+func (m *Manager) ownedHere(site *store.Site, fi os.FileInfo) bool {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false
+	}
+	if int(st.Uid) == os.Getuid() {
+		return true
+	}
+	u, err := user.Lookup(m.siteUser(site))
+	return err == nil && u.Uid == strconv.Itoa(int(st.Uid))
+}
+
+// placeholder reports whether a directory has no files but those that keep
+// its place in Git.
+func placeholder(dir string) bool {
+	ents, err := os.ReadDir(dir)
+	return err == nil && !slices.ContainsFunc(ents, func(e os.DirEntry) bool { return !keepsPlace(e.Name()) })
+}
+
+func keepsPlace(name string) bool {
+	return name == ".gitkeep" || name == ".gitignore" || name == ".keep"
 }
 
 // settled waits to see that a new container keeps running.
@@ -692,28 +820,28 @@ func (m *Manager) settled(ctx context.Context, name string) error {
 	}
 }
 
-func (m *Manager) prepareCompose(ctx context.Context, x *dockerDomain, d *store.DomainDocker, dir, file string) (func() error, error) {
+func (m *Manager) prepareCompose(ctx context.Context, x *dockerDomain, d *store.DomainDocker, dir, file string) (func(*handover) error, []string, error) {
 	if m.Compose == nil {
-		return nil, errors.New("docker compose nu e instalat pe server")
+		return nil, nil, errors.New("docker compose nu e instalat pe server")
 	}
 	p, err := docker.ParseCompose(dir, file, m.secretsRoot(x.site))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	web, port, err := p.WebService(d.Service)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if d.Port > 0 {
 		port = d.Port
 	}
 	if port == 0 {
-		return nil, fmt.Errorf("nu știu pe ce port ascultă serviciul %s: adaugă ports/expose în compose sau completează portul", web)
+		return nil, nil, fmt.Errorf("nu știu pe ce port ascultă serviciul %s: adaugă ports/expose în compose sau completează portul", web)
 	}
 	project := dockerKey(x.site, d.HostID)
 	over := append(p.Override(web, d.HostPort, port), p.OwnNames(project)...)
 	if err := os.WriteFile(m.overrideFile(x, d), over, 0o600); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	binds := p.Binds()
 	docker.OpenProject(dir)
@@ -722,48 +850,82 @@ func (m *Manager) prepareCompose(ctx context.Context, x *dockerDomain, d *store.
 	compose := []string{file, m.overrideFile(x, d)}
 	// Built first: the old containers answer until the new images are ready.
 	if _, err := m.Compose.Run(ctx, dir, project, compose, "build"); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return func() error {
+	var data []string
+	for _, b := range p.WriteBinds() {
+		data = append(data, filepath.Join(dir, b))
+	}
+	return func(h *handover) error {
 		// A file that a deploy replaced is mounted again only in a new container.
-		_, err := m.Compose.Run(ctx, dir, project, compose, "up", "-d", "--force-recreate", "--remove-orphans")
+		if len(h.dirs) == 0 {
+			_, err := m.Compose.Run(ctx, dir, project, compose, "up", "-d", "--force-recreate", "--remove-orphans")
+			return err
+		}
+		if _, err := m.Compose.Run(ctx, dir, project, compose, "up", "--no-start", "--force-recreate", "--remove-orphans"); err != nil {
+			return err
+		}
+		out, err := m.Compose.Run(ctx, dir, project, compose, "ps", "--all", "--quiet")
+		if err != nil {
+			return err
+		}
+		left := maps.Clone(h.dirs)
+		for _, id := range strings.Fields(out) {
+			if !containerIDRe.MatchString(id) {
+				continue
+			}
+			if err := m.own(ctx, x, id, left); err != nil {
+				return err
+			}
+		}
+		for p, old := range left {
+			if old != "" { // no container took it
+				h.restoreOne(p)
+			}
+		}
+		_, err = m.Compose.Run(ctx, dir, project, compose, "up", "-d", "--remove-orphans")
 		return err
-	}, nil
+	}, data, nil
 }
 
-func (m *Manager) prepareImage(ctx context.Context, x *dockerDomain, d *store.DomainDocker, dir string) (func() error, error) {
+func (m *Manager) prepareImage(ctx context.Context, x *dockerDomain, d *store.DomainDocker, dir string) (func(*handover) error, []string, error) {
 	port := d.Port
 	if port == 0 {
 		port = docker.DockerfilePort(dir)
 	}
 	if port == 0 {
-		return nil, errors.New("Dockerfile nu are EXPOSE: completează portul containerului")
+		return nil, nil, errors.New("Dockerfile nu are EXPOSE: completează portul containerului")
 	}
 	env, err := ParseEnv(d.Env)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	name := dockerKey(x.site, d.HostID)
 	spec := docker.Spec{
 		Name: name, Image: name + ":git", Env: env, ContainerPort: port, HostPort: d.HostPort, NetworkMode: m.AppsNetwork,
 		Labels: map[string]string{"hpanel.site": x.site.Domain}, MemoryBytes: 1 << 30, PidsLimit: 512,
 	}
+	var dirs []string
 	if d.MountPath != "" {
 		data := path.Join("data", x.host)
 		fm, err := files.Open(m.OLS.SiteRoot(x.site.Domain))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		err = fm.Mkdir(data)
+		err = fm.Mkdir("data")
 		fm.Close()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if real, err := filepath.EvalSymlinks(filepath.Join(m.OLS.SiteRoot(x.site.Domain), data)); err == nil {
+		if real, err := filepath.EvalSymlinks(filepath.Join(m.OLS.SiteRoot(x.site.Domain), "data")); err == nil {
+			p := filepath.Join(real, x.host)
+			if fi, err := os.Lstat(p); err == nil && m.ownedHere(x.site, fi) {
+				m.grantApps(p)
+			}
 			pass := map[string]string{}
-			m.passTo(x.site, pass, filepath.Dir(real), "x")
+			m.passTo(x.site, pass, real, "x")
 			m.applyPass(pass)
-			m.grantApps(real)
+			dirs = append(dirs, p)
 		}
 		root := m.OLS.SiteRoot(x.site.Domain)
 		if m.HostSites != "" {
@@ -774,18 +936,29 @@ func (m *Manager) prepareImage(ctx context.Context, x *dockerDomain, d *store.Do
 	tar := docker.TarDir(dir)
 	defer tar.Close()
 	if err := m.Apps.Build(ctx, tar, spec.Image); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	d.Build, d.RunService, d.RunPort, d.Private = "dockerfile", "", port, ""
-	return func() error {
+	return func(h *handover) error {
 		if err := m.Apps.Remove(ctx, name); err != nil {
 			return err
 		}
 		if _, err := m.Apps.Create(ctx, spec); err != nil {
 			return err
 		}
+		left := map[string]string{}
+		for _, old := range h.dirs { // at most one, maybe by another path for Docker
+			src, _, _ := strings.Cut(spec.Binds[0], ":")
+			left[src] = old
+		}
+		if err := m.own(ctx, x, name, left); err != nil {
+			return err
+		}
+		if len(left) > 0 {
+			h.restore()
+		}
 		return m.Apps.Start(ctx, name)
-	}, nil
+	}, dirs, nil
 }
 
 // grantBinds lets the containers use what they mount from the project. A
@@ -814,6 +987,30 @@ func (m *Manager) grantBinds(site *store.Site, dir string, binds []string) {
 		m.passTo(site, pass, parent, "rwx")
 	}
 	m.applyPass(pass)
+}
+
+var containerIDRe = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
+
+// own gives the directories of dirs to a container that was just created. When
+// that fails but no file would be lost, the container may work anyway.
+func (m *Manager) own(ctx context.Context, x *dockerDomain, name string, dirs map[string]string) error {
+	if len(dirs) == 0 {
+		return nil
+	}
+	given, err := m.Apps.Own(ctx, name, dirs)
+	for _, p := range given { // the first container that has it decides
+		delete(dirs, p)
+	}
+	if err == nil {
+		return nil
+	}
+	for _, old := range dirs {
+		if old != "" && !placeholder(old) {
+			return err
+		}
+	}
+	log.Printf("%s: proprietarul datelor: %v", x.host, err)
+	return nil
 }
 
 // passTo notes in pass the rights that the Docker user needs to reach dir, in
@@ -916,7 +1113,12 @@ func (m *Manager) dockerKept(site *store.Site, fm *files.FM, target, stage strin
 		if _, err := fm.Stat(target + "/" + p); err != nil && !errors.Is(err, os.ErrPermission) {
 			continue
 		}
-		if slices.ContainsFunc(out, func(q string) bool { return inside(p, q) }) || brings(fm, stage+"/"+p) {
+		if slices.ContainsFunc(out, func(q string) bool { return inside(p, q) }) {
+			continue
+		}
+		// What is the containers' own stays theirs, whatever the repository has.
+		fi, err := os.Lstat(filepath.Join(root, target, p))
+		if (err != nil || m.ownedHere(site, fi)) && brings(fm, stage+"/"+p) {
 			continue
 		}
 		out = append(out, p)
@@ -936,7 +1138,7 @@ func brings(fm *files.FM, p string) bool {
 	}
 	ents, err := fm.ReadDir(p)
 	return err != nil || slices.ContainsFunc(ents, func(e os.FileInfo) bool {
-		return e.Name() != ".gitkeep" && e.Name() != ".gitignore" && e.Name() != ".keep"
+		return !keepsPlace(e.Name())
 	})
 }
 

@@ -615,6 +615,7 @@ panel, PHP ──127.0.0.1:25 / sendmail──► Exim ──► DKIM (după dom
 - Deploy-ul din Git în folderul domeniului construiește versiunea nouă și păstrează `.env` și folderele montate.
 - **Reguli compose** (`internal/docker/safe.go`, valabile și la „Docker din Git”): `docker compose` rulează ca utilizatorul panelului, deci fișierul nu poate citi nimic din afara proiectului. Sunt refuzate `include`, `extends`, `provider`, `volumes_from`, resursele `external`, `driver_opts` și orice cale (build, `env_file`, secrete, montări) care iese din proiect, inclusiv prin link-uri simbolice. `container_name` e ignorat.
 - Fișierele proiectului ajung în imagini și în montări cu drepturile obișnuite (0644, scripturile 0755): pe server sunt închise pentru alți utilizatori, iar un program din container care nu rulează ca root nu le-ar putea citi. Folderul site-ului rămâne închis.
+- Folderele în care scrie containerul („Date păstrate”, montările compose fără `:ro`) trec la utilizatorul cu care rulează proiectul, cum face Docker la un volum nou (`internal/docker/own.go`): proprietarul vine din imagine sau din `USER`. Panelul nu poate da fișiere altui utilizator, deci pune folderul deoparte, Docker îl face din nou, iar fișierele sunt copiate în el înainte de pornire. Cele goale trec din prima; cele cu fișiere doar dacă proiectul se oprește cu „permission denied”. Deploy-ul din Git nu mai atinge un folder care e al containerului.
 - Teste: `internal/web/domaindocker_test.go`, `internal/docker/compose_test.go`.
 
 ## Deploy din Git

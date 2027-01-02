@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -83,6 +84,9 @@ type fakeApps struct {
 	broken  string              // containers of this image keep stopping
 	dropped []string            // RemoveImage
 	dead    bool                // the containers keep stopping
+	logs    string
+	owned   []map[string]string // Own
+	noOwner bool                // the program stops: its data is not its own
 	once    []docker.Spec       // RunOnce
 	typed   []string            // answers given in RunOnce
 	onOnce  func(docker.Spec) (string, error)
@@ -160,7 +164,7 @@ func (f *fakeApps) Inspect(_ context.Context, n string) (docker.State, error) {
 		return docker.State{}, nil
 	}
 	st := "exited"
-	if f.running[n] {
+	if f.running[n] && !f.noOwner {
 		st = "running"
 	}
 	restarts := 0
@@ -170,7 +174,26 @@ func (f *fakeApps) Inspect(_ context.Context, n string) (docker.State, error) {
 	return docker.State{Exists: true, Status: st, Restarts: restarts}, nil
 }
 func (f *fakeApps) Logs(_ context.Context, n string, _ int) (string, error) {
-	return "ascult pe 20000\n", nil
+	return cmp.Or(f.logs, "ascult pe 20000\n"), nil
+}
+
+// Own does what Docker does with the mounts of a new container. A program
+// that wants its data to itself stops until it gets the files too.
+func (f *fakeApps) Own(_ context.Context, n string, dirs map[string]string) (given []string, _ error) {
+	f.owned = append(f.owned, maps.Clone(dirs))
+	for dir, from := range dirs {
+		if err := os.MkdirAll(dir, 0o777); err != nil {
+			return given, err
+		}
+		given = append(given, dir)
+		if from != "" {
+			if err := os.CopyFS(dir, os.DirFS(from)); err != nil {
+				return given, err
+			}
+			f.noOwner = false
+		}
+	}
+	return given, nil
 }
 
 func (f *fakeApps) CopyLogs(_ context.Context, n string, w io.Writer) error {

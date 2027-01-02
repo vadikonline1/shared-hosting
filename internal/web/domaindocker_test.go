@@ -190,7 +190,7 @@ volumes: {db: {name: shared}}
 	if !strings.Contains(v, "context /api/ {") || !strings.Contains(v, "^/+backend(/|$)") {
 		t.Fatal(v)
 	}
-	if l := log(); !strings.Contains(l, "--project-name hpapp-shop-ro-h1") || !strings.Contains(l, "up -d --force-recreate") {
+	if l := log(); !strings.Contains(l, "--project-name hpapp-shop-ro-h1") || !strings.Contains(l, "up --no-start --force-recreate") {
 		t.Fatal(l)
 	}
 	ov, _ := os.ReadFile(filepath.Join(e.srv.Sites.GitWork, "hpapp-shop-ro-h1.override.yml"))
@@ -225,5 +225,44 @@ volumes: {db: {name: shared}}
 	}
 	if rows, _ := e.srv.Store.DomainDockers(0); len(rows) != 0 {
 		t.Fatal(rows)
+	}
+}
+
+// The data folder becomes the containers': at once while it is empty, and with
+// the files that are in it when the program stops for lack of rights.
+func TestDomainDockerOwner(t *testing.T) {
+	e, pub, _, _ := dockerEnv(t)
+	put(t, filepath.Join(pub, "Dockerfile"), "FROM x\nEXPOSE 80\n")
+	data := filepath.Join(e.root, "shop.ro", "data", "shop.ro")
+	form := url.Values{"kind": {"docker"}, "mount_path": {"/app/data"}}
+	started := func() {
+		t.Helper()
+		if _, body := e.post("/sites/1/docker/0", form); !strings.Contains(body, "Domeniul folosește acum Docker") {
+			t.Fatal(body)
+		}
+	}
+	os.MkdirAll(data, 0o775) // as older versions made it
+	started()
+	if n := len(e.apps.owned); n == 0 || e.apps.owned[0][data] == "" {
+		t.Fatal("empty folder not handed over", e.apps.owned)
+	}
+	put(t, filepath.Join(data, "app.db"), "live")
+	n := len(e.apps.owned)
+	started()
+	if len(e.apps.owned) != n {
+		t.Fatal("touched data of a program that works")
+	}
+	e.apps.noOwner, e.apps.logs = true, "chown: cannot read directory '/app/data': Permission denied"
+	started()
+	if b, _ := os.ReadFile(filepath.Join(data, "app.db")); string(b) != "live" || len(e.apps.owned) != n+1 {
+		t.Fatalf("%q %v", b, e.apps.owned)
+	}
+	if l, _ := filepath.Glob(filepath.Join(filepath.Dir(data), ".hpanel-*")); len(l) != 0 {
+		t.Fatal(l)
+	}
+	// Another reason to stop leaves the files alone.
+	e.apps.noOwner, e.apps.logs = true, "lipsește DB_HOST"
+	if _, body := e.post("/sites/1/docker/0", form); !strings.Contains(body, "DB_HOST") || len(e.apps.owned) != n+1 {
+		t.Fatal("handed over")
 	}
 }
