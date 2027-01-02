@@ -34,6 +34,11 @@ const wpCLIAge = 7 * 24 * time.Hour
 //go:embed helper.php
 var Helper string
 
+// Direct runs Helper without WP-CLI.
+//
+//go:embed direct.php
+var Direct string
+
 // Fetch returns the path of wp-cli.phar, downloaded again once a week. The
 // old copy is good enough when that fails.
 func (c *WPCLI) Fetch(ctx context.Context) (string, error) {

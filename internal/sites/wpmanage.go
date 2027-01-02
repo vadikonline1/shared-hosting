@@ -1,6 +1,7 @@
 package sites
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -104,7 +105,32 @@ type WPInfo struct {
 	// Broken: a plugin or the theme stops WordPress; the list was made
 	// without loading them. Err: no list could be made.
 	Broken string `json:"broken,omitempty"`
-	Err    string `json:"err,omitempty"`
+	Down   bool   `json:"down,omitempty"` // visitors get an error too
+	// NoCLI: why WP-CLI can't load the site, which works by itself. Skip is
+	// what WP-CLI leaves out then, also for Broken.
+	NoCLI string `json:"nocli,omitempty"`
+	Skip  string `json:"skip,omitempty"`
+	Err   string `json:"err,omitempty"`
+}
+
+var wpCulpritRe = regexp.MustCompile(`/wp-content/(plugin|theme)s/([^/\s:]+)`)
+
+// Culprit names what an error comes from, for people ("" = not known).
+func (i *WPInfo) Culprit() string {
+	m := wpCulpritRe.FindStringSubmatch(i.Broken + i.NoCLI)
+	if m == nil {
+		return ""
+	}
+	l, what := i.Plugins, "pluginul "
+	if m[1] == "theme" {
+		l, what = i.Themes, "tema "
+	}
+	for _, p := range l {
+		if p.Slug == m[2] {
+			return what + p.Name
+		}
+	}
+	return what + m[2]
 }
 
 // Updates counts what can be updated.
@@ -280,6 +306,9 @@ func (m *Manager) WPInfo(site *store.Site, host string) *WPInfo {
 	if json.Unmarshal([]byte(m.Store.Setting(wpInfoKey(site.ID, host))), &i) != nil || i.Domain != site.Domain {
 		return nil
 	}
+	if i.Broken != "" && i.Skip == "" { // made by an older version: read it again
+		i.Skip, i.At = safeMode, time.Time{}
+	}
 	return &i
 }
 
@@ -383,8 +412,10 @@ func (j *wpJob) prepare(ctx context.Context) error {
 	if err := j.fm.Upload(j.tmp, "wp-cli.phar", f); err != nil {
 		return err
 	}
-	if err := j.fm.WriteText(j.tmp+"/helper.php", cms.Helper); err != nil {
-		return err
+	for n, src := range map[string]string{"helper.php": cms.Helper, "direct.php": cms.Direct} {
+		if err := j.fm.WriteText(j.tmp+"/"+n, src); err != nil {
+			return err
+		}
 	}
 	j.ready = true
 	return nil
@@ -405,8 +436,8 @@ func (j *wpJob) wp(ctx context.Context, cmds ...string) error {
 	fmt.Fprintf(&s, "umask 002\nexport NO_COLOR=1 TERM=dumb COLUMNS=400 WP_CLI_DISABLE_AUTO_CHECK_UPDATE=1 WP_CLI_CACHE_DIR=\"$HOME/%s/cache\"\n", j.tmp)
 	fmt.Fprintf(&s, "wp() { php -d memory_limit=512M \"$HOME/%s/wp-cli.phar\" --url='%s' --no-color \"$@\"; }\ncd '%s' || exit 1\n", j.tmp, strings.TrimSuffix(j.t.url(), "/"), j.t.pub)
 	for _, c := range cmds {
-		if j.info != nil && j.info.Broken != "" && strings.HasPrefix(c, "wp ") && !strings.Contains(c, safeMode) {
-			c += safeMode
+		if j.info != nil && j.info.Skip != "" && strings.HasPrefix(c, "wp ") && !strings.Contains(c, safeMode) {
+			c += j.info.Skip
 		}
 		if strings.HasPrefix(c, "wp ") && !strings.Contains(c, "helper.php") {
 			fmt.Fprintf(j.out, "$ %s\n", c)
@@ -451,6 +482,10 @@ func wpReason(out string) string {
 
 // helper runs one action of cms.Helper.
 func (j *wpJob) helper(ctx context.Context, action, flags string, in map[string]any) error {
+	c := `wp eval-file "$HOME/%s/helper.php" ` + action + flags
+	if j.info != nil && j.info.NoCLI != "" {
+		c = "php -d memory_limit=512M \"$HOME/%s/direct.php\" '" + j.t.url() + "' \"$PWD\" " + action
+	}
 	if err := j.prepare(ctx); err != nil {
 		return err
 	}
@@ -463,7 +498,7 @@ func (j *wpJob) helper(ctx context.Context, action, flags string, in map[string]
 		return err
 	}
 	defer j.fm.Remove(p) // it may hold a password
-	return j.wp(ctx, `wp eval-file "$HOME/`+j.tmp+`/helper.php" `+action+flags)
+	return j.wp(ctx, fmt.Sprintf(c, j.tmp))
 }
 
 // list asks WordPress what it has and keeps the answer. quick does not look
@@ -471,15 +506,27 @@ func (j *wpJob) helper(ctx context.Context, action, flags string, in map[string]
 func (j *wpJob) list(ctx context.Context, quick bool) error {
 	in := map[string]any{"quick": quick}
 	j.info = nil // plugins are tried again each time
-	broken := ""
+	broken, noCLI, skip := "", "", ""
 	out, show := j.out, &tailWriter{}
 	j.out = show // the list is not one of the user's commands
 	defer func() { j.out = out }()
 	err := j.helper(ctx, "info", "", in)
 	if err != nil && ctx.Err() == nil && j.ready {
 		why := err.Error()
-		if err = j.helper(ctx, "info", safeMode, in); err == nil {
-			broken = why
+		skip = safeMode
+		if strings.Contains(why, "/wp-content/themes/") {
+			skip = " --skip-themes" // the plugins stay: the paid ones bring their own updates
+		}
+		// Like a visit, outside WP-CLI.
+		j.info = &WPInfo{NoCLI: why}
+		if err = j.helper(ctx, "info", "", in); err == nil {
+			noCLI = why
+		} else {
+			j.info, broken = nil, why
+			if err = j.helper(ctx, "info", skip, in); err != nil && skip != safeMode {
+				skip = safeMode
+				err = j.helper(ctx, "info", skip, in)
+			}
 		}
 	}
 	i := &WPInfo{}
@@ -498,9 +545,10 @@ func (j *wpJob) list(ctx context.Context, quick bool) error {
 		if old := j.m.WPInfo(j.site, j.t.host); old != nil {
 			i = old
 		}
-		i.Err = err.Error()
+		i.Err, broken, noCLI, skip = err.Error(), i.Broken, i.NoCLI, i.Skip
 	}
-	i.Domain, i.At, i.Broken = j.site.Domain, time.Now(), broken
+	i.Domain, i.At, i.Broken, i.NoCLI, i.Skip = j.site.Domain, time.Now(), broken, noCLI, skip
+	i.Down = broken != "" && !j.t.off && j.loads(ctx) != nil
 	j.info = i
 	b, _ := json.Marshal(i)
 	return errors.Join(err, j.m.Store.SetSetting(wpInfoKey(j.site.ID, j.t.host), string(b)))
@@ -563,8 +611,6 @@ func (j *wpJob) try(ctx context.Context, change, undo func() error) error {
 
 // wpSettle is shorter in tests.
 var wpSettle = 2500 * time.Millisecond
-
-var wpNames = map[string]string{"plugin": "plugin", "theme": "temă"}
 
 // wpOp is an operation on a WordPress that exists.
 type wpOp struct {
@@ -892,8 +938,18 @@ func (j *wpJob) each(ctx context.Context, doing string, items []string, f func(s
 }
 
 func (j *wpJob) install(ctx context.Context, k string, o WPOpts) error {
-	what, old := "", ""
+	what, old, kept := "", "", ""
+	act := " --activate"
 	if o.Zip != "" {
+		f, err := j.fm.Open(o.Zip)
+		if err != nil {
+			return err
+		}
+		slug, err := zipSlug(f)
+		f.Close()
+		if err != nil {
+			return err
+		}
 		if err := j.prepare(ctx); err != nil {
 			return err
 		}
@@ -904,6 +960,26 @@ func (j *wpJob) install(ctx context.Context, k string, o WPOpts) error {
 			return err
 		}
 		what = `"$HOME/` + j.tmp + `/pachet.zip" --force`
+		// Without the other plugins: a paid one may answer every download,
+		// also this one, with its demand for a licence.
+		what += safeMode
+		if act = ""; wpOnDisk.MatchString(slug) {
+			act = "\nwp " + k + " activate '" + slug + "'"
+		} else if o.Activate {
+			return errors.New("arhiva trebuie să aibă pluginul sau tema într-un director, ca arhivele de pe wordpress.org")
+		}
+		if j.info != nil && wpOnDisk.MatchString(slug) {
+			have := j.info.Plugins
+			if k == "theme" {
+				have = j.info.Themes
+			}
+			if slices.ContainsFunc(have, func(p WPPlugin) bool { return p.Slug == slug }) {
+				if err := j.keep(ctx, k, slug); err != nil {
+					return err
+				}
+				kept = slug
+			}
+		}
 		j.step("Instalez arhiva")
 	} else {
 		what = o.Items[0]
@@ -918,10 +994,19 @@ func (j *wpJob) install(ctx context.Context, k string, o WPOpts) error {
 			}
 		}
 	}
-	if !o.Activate {
-		return j.try(ctx, func() error { return j.wp(ctx, "wp "+k+" install "+what) }, nil)
+	back := func() error { return j.putBack(ctx, k, kept) }
+	if !o.Activate || k == "plugin" && strings.Contains(before, "|"+kept+"|") {
+		if kept == "" {
+			back = nil
+		}
+		return j.try(ctx, func() error { return j.wp(ctx, "wp "+k+" install "+what) }, back)
 	}
 	undo := func() error { // what was not active before
+		if kept != "" {
+			if err := back(); err != nil {
+				return err
+			}
+		}
 		if k == "theme" {
 			if !wpOnDisk.MatchString(old) {
 				return errors.New("tema de dinainte nu e cunoscută")
@@ -945,7 +1030,7 @@ func (j *wpJob) install(ctx context.Context, k string, o WPOpts) error {
 		}
 		return nil
 	}
-	return j.try(ctx, func() error { return j.wp(ctx, "wp "+k+" install "+what+" --activate") }, undo)
+	return j.try(ctx, func() error { return j.wp(ctx, strings.Split("wp "+k+" install "+what+act, "\n")...) }, undo)
 }
 
 func (j *wpJob) activate(ctx context.Context, k string, o WPOpts) error {
@@ -983,14 +1068,86 @@ func (j *wpJob) update(ctx context.Context, k string, o WPOpts) error {
 		return err
 	}
 	return j.each(ctx, "Actualizez", o.Items, func(s string) error {
-		at, copied := "wp-content/"+k+"s/"+s, `"$HOME/`+j.tmp+`/vechi/`+s+`"`
-		if err := j.wp(ctx, "mkdir -p \"$HOME/"+j.tmp+"/vechi\"", "if [ -d '"+at+"' ] && [ ! -L '"+at+"' ]; then cp -a '"+at+"' "+copied+"; fi"); err != nil {
-			return fmt.Errorf("copia versiunii de acum: %w", err)
+		if j.locked(k, s) {
+			return errors.New(wpNoLicence)
 		}
-		return j.try(ctx, func() error { return j.wp(ctx, "wp "+k+" update '"+s+"'") }, func() error {
-			return j.wp(ctx, "[ -d "+copied+" ]", "rm -rf '"+at+"'", "mv "+copied+" '"+at+"'")
-		})
+		if err := j.keep(ctx, k, s); err != nil {
+			return err
+		}
+		err := j.try(ctx, func() error { return j.wp(ctx, "wp "+k+" update '"+s+"'") }, func() error { return j.putBack(ctx, k, s) })
+		if err != nil && wpLicenceRe.MatchString(err.Error()) {
+			return fmt.Errorf("%s (răspunsul primit: %w)", wpNoLicence, err)
+		}
+		return err
 	})
+}
+
+// wpLicenceRe is how the sellers of paid plugins refuse a download. WPBakery
+// answers: Malformed URL: "key"" is required.
+var wpLicenceRe = regexp.MustCompile(`(?i)licen[cs]e|purchase code|"key"+ is required|valid URL was not provided`)
+
+const wpNoLicence = "e plătit și nu are o licență activă pe acest site, așa că vânzătorul nu dă versiunea nouă. Activează licența în wp-admin sau urcă arhiva .zip cu versiunea nouă la „Adaugă”: înlocuiește versiunea veche și setările rămân"
+
+// locked reports whether WordPress said that the new version needs a licence.
+func (j *wpJob) locked(k, slug string) bool {
+	if j.info == nil {
+		return false
+	}
+	l := j.info.Plugins
+	if k == "theme" {
+		l = j.info.Themes
+	}
+	return slices.ContainsFunc(l, func(p WPPlugin) bool { return p.Slug == slug && p.Locked })
+}
+
+// wpKept is where a plugin or a theme is, and its copy.
+func (j *wpJob) wpKept(k, s string) (at, copied string) {
+	return "wp-content/" + k + "s/" + s, `"$HOME/` + j.tmp + `/vechi/` + s + `"`
+}
+
+func (j *wpJob) keep(ctx context.Context, k, s string) error {
+	at, copied := j.wpKept(k, s)
+	if err := j.wp(ctx, "mkdir -p \"$HOME/"+j.tmp+"/vechi\"", "if [ -d '"+at+"' ] && [ ! -L '"+at+"' ]; then cp -a '"+at+"' "+copied+"; fi"); err != nil {
+		return fmt.Errorf("copia versiunii de acum: %w", err)
+	}
+	return nil
+}
+
+func (j *wpJob) putBack(ctx context.Context, k, s string) error {
+	at, copied := j.wpKept(k, s)
+	return j.wp(ctx, "[ -d "+copied+" ]", "rm -rf '"+at+"'", "mv "+copied+" '"+at+"'")
+}
+
+// zipSlug is the directory in a plugin's or theme's archive. Sellers also
+// give archives that hold the plugin's own archive next to its manual.
+func zipSlug(f *os.File) (string, error) {
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	z, err := zip.NewReader(f, fi.Size())
+	if err != nil {
+		return "", errors.New("fișierul nu e o arhivă .zip întreagă")
+	}
+	slug, inner, php := "", "", false
+	for _, e := range z.File {
+		top, rest, _ := strings.Cut(e.Name, "/")
+		if top == "__MACOSX" || top == "" {
+			continue
+		}
+		if strings.HasSuffix(strings.ToLower(e.Name), ".zip") && strings.Count(rest, "/") == 0 {
+			inner = path.Base(e.Name)
+		}
+		if name := strings.ToLower(rest); !strings.Contains(name, "/") && (strings.HasSuffix(name, ".php") || name == "style.css") {
+			slug, php = top, true
+		} else if rest == "" && strings.HasSuffix(strings.ToLower(top), ".php") {
+			php = true
+		}
+	}
+	if !php && inner != "" {
+		return "", fmt.Errorf("arhiva e pachetul întreg de la vânzător: despacheteaz-o pe calculator și urcă arhiva dinăuntru, %s", inner)
+	}
+	return slug, nil
 }
 
 func (j *wpJob) remove(ctx context.Context, k string, o WPOpts) error {
