@@ -10,13 +10,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -26,12 +25,14 @@ type Repo struct {
 	Mode   string // "branch" or "release" (newest version tag)
 	Branch string
 	Token  string
+	// Variant picks one archive or tag series of a release; empty is the
+	// source code of the newest v1.2.3 tag.
+	Variant string
 }
 
 var (
 	branchRe = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,100}$`)
 	shaRe    = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
-	semverRe = regexp.MustCompile(`^v?(\d+)\.(\d+)(?:\.(\d+))?(-[0-9A-Za-z.-]+)?$`)
 )
 
 // AllowFile lets tests use file:// repositories.
@@ -55,6 +56,10 @@ func (r *Repo) Validate() error {
 			return errors.New("nume de branch invalid")
 		}
 	case "release":
+		r.Variant = strings.TrimSpace(r.Variant)
+		if !variantRe.MatchString(r.Variant) {
+			return errors.New("variantă de release invalidă: litere, cifre și . _ - + @ /")
+		}
 	default:
 		return errors.New("alege branch sau release")
 	}
@@ -66,8 +71,9 @@ func (r *Repo) Validate() error {
 
 // Git runs git commands. Bin can be replaced in tests.
 type Git struct {
-	Bin  string // "git"
-	Home string // HOME for git (no user config is read)
+	Bin  string            // "git"
+	Home string            // HOME for git (no user config is read)
+	HTTP http.RoundTripper // for release archives; nil is the default
 }
 
 func (g *Git) cmd(ctx context.Context, dir string, r *Repo, args ...string) *exec.Cmd {
@@ -131,48 +137,15 @@ func (g *Git) Remote(ctx context.Context, r *Repo) (ref, sha string, err error) 
 		}
 		return "refs/heads/" + r.Branch, f[0], nil
 	}
-	out, err := g.run(ctx, "", r, "ls-remote", "--tags", "--refs", "--", r.URL)
+	tags, err := g.tags(ctx, r)
 	if err != nil {
 		return "", "", err
 	}
-	type tag struct {
-		name, sha string
-		v         [3]int
-		pre       bool
+	t, err := pickTag(tags, "")
+	if err != nil {
+		return "", "", err
 	}
-	var tags []tag
-	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.Fields(line)
-		if len(f) != 2 || !shaRe.MatchString(f[0]) {
-			continue
-		}
-		name := strings.TrimPrefix(f[1], "refs/tags/")
-		m := semverRe.FindStringSubmatch(name)
-		if m == nil {
-			continue
-		}
-		t := tag{name: name, sha: f[0], pre: m[4] != ""}
-		for i := 0; i < 3; i++ {
-			t.v[i], _ = strconv.Atoi(m[i+1])
-		}
-		tags = append(tags, t)
-	}
-	if len(tags) == 0 {
-		return "", "", errors.New("repository-ul nu are niciun tag de versiune (ex. v1.2.0)")
-	}
-	sort.Slice(tags, func(i, j int) bool {
-		a, b := tags[i], tags[j]
-		if a.pre != b.pre {
-			return b.pre // stable releases first
-		}
-		for k := 0; k < 3; k++ {
-			if a.v[k] != b.v[k] {
-				return a.v[k] > b.v[k]
-			}
-		}
-		return a.name > b.name
-	})
-	return "refs/tags/" + tags[0].name, tags[0].sha, nil
+	return "refs/tags/" + t.name, t.sha, nil
 }
 
 // Archive fetches ref (shallow) into workDir and writes its tree as a tar

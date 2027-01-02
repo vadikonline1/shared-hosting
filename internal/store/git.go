@@ -12,6 +12,7 @@ type SiteGit struct {
 	URL        string
 	Mode       string // branch, release
 	Branch     string
+	Variant    string // release archive or tag series, "" = source code
 	Token      string
 	Target     string // directory inside the site: public_html, app
 	Keep       string // top-level names kept on deploy, space separated
@@ -24,13 +25,13 @@ type SiteGit struct {
 	CheckedAt  time.Time
 }
 
-const gitCols = `site_id, url, mode, branch, token, target, keep, interval_min, hook_secret, last_ref, last_sha, last_at, last_status, checked_at`
+const gitCols = `site_id, url, mode, branch, token, target, keep, interval_min, hook_secret, last_ref, last_sha, last_at, last_status, checked_at, variant`
 
 func scanGit(r scanner) (*SiteGit, error) {
 	var g SiteGit
 	var last, checked int64
 	err := r.Scan(&g.SiteID, &g.URL, &g.Mode, &g.Branch, &g.Token, &g.Target, &g.Keep, &g.Interval, &g.HookSecret,
-		&g.LastRef, &g.LastSHA, &last, &g.LastStatus, &checked)
+		&g.LastRef, &g.LastSHA, &last, &g.LastStatus, &checked, &g.Variant)
 	g.LastAt, g.CheckedAt = timeOrZero(last), timeOrZero(checked)
 	return &g, err
 }
@@ -62,11 +63,11 @@ func (s *Store) SiteGits() ([]SiteGit, error) {
 
 // SaveSiteGit stores the settings; the last-deploy fields are kept.
 func (s *Store) SaveSiteGit(g *SiteGit) error {
-	_, err := s.db.Exec(`INSERT INTO site_git(site_id, url, mode, branch, token, target, keep, interval_min, hook_secret)
-		VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET url=excluded.url, mode=excluded.mode,
+	_, err := s.db.Exec(`INSERT INTO site_git(site_id, url, mode, branch, token, target, keep, interval_min, hook_secret, variant)
+		VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET url=excluded.url, mode=excluded.mode,
 		branch=excluded.branch, token=excluded.token, target=excluded.target, keep=excluded.keep,
-		interval_min=excluded.interval_min, hook_secret=excluded.hook_secret`,
-		g.SiteID, g.URL, g.Mode, g.Branch, g.Token, g.Target, g.Keep, g.Interval, g.HookSecret)
+		interval_min=excluded.interval_min, hook_secret=excluded.hook_secret, variant=excluded.variant`,
+		g.SiteID, g.URL, g.Mode, g.Branch, g.Token, g.Target, g.Keep, g.Interval, g.HookSecret, g.Variant)
 	return err
 }
 

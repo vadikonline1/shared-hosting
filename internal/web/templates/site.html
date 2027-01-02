@@ -531,18 +531,21 @@
     {{with .Data.Git}}<dl class="kv">
       <dt>Ultimul deploy</dt><dd>{{if .LastAt.IsZero}}—{{else}}{{time .LastAt}} · <code>{{.LastRef}}</code> {{if .LastSHA}}<code>{{slice .LastSHA 0 12}}</code>{{end}} {{if eq .LastStatus "ok"}}<span class="badge on">ok</span>{{else}}<span class="badge err">eșuat</span> <span class="mute small">{{.LastStatus}}</span>{{end}}{{end}}</dd>
     </dl>{{end}}
-    <form method="post" action="/sites/{{$s.ID}}/git" class="stack git-form">
+    <form method="post" action="/sites/{{$s.ID}}/git" class="stack git-form" data-variants="/sites/{{$s.ID}}/git/variants">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       {{$g := .Data.Git}}
       <div class="form-grid">
         <label class="field span-all">Repository (HTTPS)<input name="url" value="{{with $g}}{{.URL}}{{end}}" placeholder="https://github.com/firma/site.git" required spellcheck="false"></label>
         <label class="field">Sursă<select name="mode"><option value="branch"{{with $g}}{{if eq .Mode "branch"}} selected{{end}}{{end}}>Branch</option><option value="release"{{with $g}}{{if eq .Mode "release"}} selected{{end}}{{end}}>Ultimul release (tag vX.Y.Z)</option></select></label>
-        <label class="field">Branch<input name="branch" value="{{with $g}}{{.Branch}}{{else}}main{{end}}" spellcheck="false"></label>
+        <label class="field" data-mode="branch">Branch<input name="branch" value="{{with $g}}{{.Branch}}{{else}}main{{end}}" spellcheck="false"></label>
+        <label class="field" data-mode="release">Ce se ia din release<select name="variant"><option value="">Codul sursă (tagul vX.Y.Z)</option>{{with $g}}{{if .Variant}}<option value="{{.Variant}}" selected>{{.Variant}}</option>{{end}}{{end}}</select></label>
         <label class="field">Token (repository privat) <span class="hint">{{with $g}}{{if .Token}}salvat; gol = neschimbat{{else}}opțional{{end}}{{else}}opțional{{end}}</span><input name="token" type="password" autocomplete="off"></label>
         <label class="field">Director<select name="target">{{range .Data.GitTargets}}<option>{{.}}</option>{{end}}</select></label>
         <label class="field">Păstrează la deploy <span class="hint">nume din primul nivel</span><input name="keep" value="{{with $g}}{{.Keep}}{{else}}{{.Data.GitKeep}}{{end}}" spellcheck="false"></label>
         <label class="field">Verificare automată<select name="interval">{{range .Data.GitIntervals}}{{$min := .Min}}<option value="{{.Min}}"{{with $g}}{{if eq .Interval $min}} selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select></label>
       </div>
+      <div class="row" data-mode="release"><button type="button" class="ghost sm" data-find><svg><use href="/static/icons.svg#search"/></svg>Caută arhivele din release</button>
+        <span class="mute small" data-found role="status">Dacă un release are mai multe arhive (ex. docker, shared), caută-le și alege una. Panelul ia mereu cea mai nouă versiune a ei.</span></div>
       {{with $g}}{{if .Token}}<label class="check"><input type="checkbox" name="clear_token" value="1"> șterge tokenul salvat</label>{{end}}{{end}}
       <div class="form-actions"><button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button></div>
     </form>
@@ -555,7 +558,7 @@
     <dl class="kv">
       <dt>Adresă (Payload URL)</dt><dd class="row"><code class="wrap">{{.}}</code><button type="button" class="ghost sm" data-copy="{{.}}"><svg><use href="/static/icons.svg#copy"/></svg><span>Copiază adresa</span></button></dd>
       <dt>Token generat</dt><dd class="row"><code class="wrap">{{$.Data.GitHookToken}}</code><button type="button" class="ghost sm" data-copy="{{$.Data.GitHookToken}}"><svg><use href="/static/icons.svg#copy"/></svg><span>Copiază tokenul</span></button></dd>
-      <dt>Unde se pune</dt><dd>În repository: Settings → Webhooks → Add webhook. Lipește adresa, alege evenimentul „push” (sau „tag”, dacă sursa e ultimul release) și salvează.</dd>
+      <dt>Unde se pune</dt><dd>În repository: Settings → Webhooks → Add webhook. Lipește adresa, alege evenimentul „push” (sau „tag”, respectiv „release” pentru arhive, dacă sursa e ultimul release) și salvează.</dd>
     </dl>
     <p class="mute small">Tokenul e deja inclus în adresă, deci câmpul „Secret” poate rămâne gol. Nu publica adresa: cine o are poate porni un deploy. Panelul trebuie să fie accesibil din internet; altfel folosește „Verificare automată”.</p>
   </div>{{end}}

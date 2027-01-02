@@ -57,9 +57,9 @@ func inPublic(target string) (rel string, ok bool) {
 
 // GitOpts is what the Git form sets.
 type GitOpts struct {
-	URL, Mode, Branch, Token, Target, Keep string
-	Interval                               int
-	KeepToken                              bool // empty token field: keep the saved one
+	URL, Mode, Branch, Variant, Token, Target, Keep string
+	Interval                                        int
+	KeepToken                                       bool // empty token field: keep the saved one
 }
 
 // SaveGit validates and stores a site's Git settings.
@@ -75,7 +75,7 @@ func (m *Manager) SaveGit(siteID int64, o GitOpts) error {
 	if o.KeepToken && old != nil && o.Token == "" {
 		o.Token = old.Token
 	}
-	r := gitsync.Repo{URL: o.URL, Mode: o.Mode, Branch: o.Branch, Token: strings.TrimSpace(o.Token)}
+	r := gitsync.Repo{URL: o.URL, Mode: o.Mode, Branch: o.Branch, Variant: o.Variant, Token: strings.TrimSpace(o.Token)}
 	if err := r.Validate(); err != nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func (m *Manager) SaveGit(siteID int64, o GitOpts) error {
 	if err != nil {
 		return err
 	}
-	g := &store.SiteGit{SiteID: siteID, URL: r.URL, Mode: r.Mode, Branch: r.Branch, Token: r.Token,
+	g := &store.SiteGit{SiteID: siteID, URL: r.URL, Mode: r.Mode, Branch: r.Branch, Variant: r.Variant, Token: r.Token,
 		Target: o.Target, Keep: strings.Join(keep, " "), Interval: o.Interval, HookSecret: secret}
 	return m.Store.SaveSiteGit(g)
 }
@@ -163,15 +163,21 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 	if err != nil {
 		return "", "", err
 	}
-	repo := &gitsync.Repo{URL: g.URL, Mode: g.Mode, Branch: g.Branch, Token: g.Token}
-	ref, _, err := m.Git.Remote(ctx, repo)
+	repo := gitRepo(g)
+	found, err := m.Git.Find(ctx, repo)
 	if err != nil {
 		return "", "", err
 	}
 	work := filepath.Join(m.GitWork, site.Slug)
 	tarPath := filepath.Join(m.GitWork, site.Slug+".tar")
 	defer os.Remove(tarPath)
-	sha, err := m.Git.Archive(ctx, repo, ref, work, tarPath)
+	ref, sha, stagedName := found.Label(), found.ID, "git.tar"
+	if found.Asset != nil {
+		stagedName = found.Asset.Name
+		err = m.Git.Download(ctx, repo, found.Asset, tarPath)
+	} else {
+		sha, err = m.Git.Archive(ctx, repo, found.Ref, work, tarPath)
+	}
 	if err != nil {
 		return "", "", err
 	}
@@ -186,7 +192,7 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 	if err != nil {
 		return "", "", err
 	}
-	staged, err := fm.Stage("git.tar", src)
+	staged, err := fm.Stage(stagedName, src)
 	src.Close()
 	if err != nil {
 		return "", "", err
@@ -199,6 +205,11 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 	}
 	if _, err := fm.Extract(staged, stage); err != nil {
 		return "", "", fmt.Errorf("despachetare: %w", err)
+	}
+	if found.Asset != nil {
+		if stage, err = unwrap(fm, stage); err != nil {
+			return "", "", err
+		}
 	}
 
 	// Backup of the current files.
@@ -306,6 +317,43 @@ func (m *Manager) deployGit(ctx context.Context, g *store.SiteGit) (string, stri
 	return ref, sha, nil
 }
 
+func gitRepo(g *store.SiteGit) *gitsync.Repo {
+	return &gitsync.Repo{URL: g.URL, Mode: g.Mode, Branch: g.Branch, Variant: g.Variant, Token: g.Token}
+}
+
+// GitVariants lists what the newest release of a repository offers. The saved
+// token is used only for the saved address.
+func (m *Manager) GitVariants(ctx context.Context, siteID int64, addr, token string) ([]gitsync.Variant, error) {
+	if m.Git == nil {
+		return nil, errors.New("git nu e instalat pe server")
+	}
+	r := &gitsync.Repo{URL: addr, Mode: "release", Token: strings.TrimSpace(token)}
+	if err := r.Validate(); err != nil {
+		return nil, err
+	}
+	if old, err := m.Store.SiteGit(siteID); err == nil && r.Token == "" && old.URL == r.URL {
+		r.Token = old.Token
+	}
+	return m.Git.Variants(ctx, r)
+}
+
+// unwrap goes into the single directory a release archive often has around
+// its files (app-1.2.0/...), and refuses an empty archive.
+func unwrap(fm *files.FM, dir string) (string, error) {
+	list, err := fm.List(dir)
+	if err != nil {
+		return "", err
+	}
+	list = slices.DeleteFunc(list, func(e files.Entry) bool { return e.Name == "__MACOSX" })
+	if len(list) == 0 {
+		return "", errors.New("arhiva din release e goală")
+	}
+	if len(list) == 1 && list[0].IsDir {
+		return dir + "/" + list[0].Name, nil
+	}
+	return dir, nil
+}
+
 // topLevel are the paths without a directory in them, except .env: the backup
 // before a deploy has it.
 func topLevel(paths []string) []string {
@@ -337,12 +385,12 @@ func (m *Manager) gitCheck(ctx context.Context, now time.Time) {
 			continue
 		}
 		_ = m.Store.SetGitChecked(g.SiteID, now)
-		_, sha, err := m.Git.Remote(ctx, &gitsync.Repo{URL: g.URL, Mode: g.Mode, Branch: g.Branch, Token: g.Token})
+		found, err := m.Git.Find(ctx, gitRepo(&g))
 		if err != nil {
 			log.Printf("git site %d: %v", g.SiteID, err)
 			continue
 		}
-		if sha != g.LastSHA {
+		if found.ID != g.LastSHA {
 			if _, err := m.DeployGit(ctx, g.SiteID); err != nil {
 				log.Printf("git site %d: %v", g.SiteID, err)
 			}

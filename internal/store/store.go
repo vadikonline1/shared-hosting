@@ -634,6 +634,9 @@ func migrate(db *sql.DB) error {
 	}); err != nil {
 		return err
 	}
+	if err := addColumns(db, "site_git", map[string]string{"variant": "TEXT NOT NULL DEFAULT ''"}); err != nil {
+		return err
+	}
 	if err := addColumns(db, "site_hosts", map[string]string{
 		"stopped":     "INTEGER NOT NULL DEFAULT 0",
 		"web_dir":     "TEXT NOT NULL DEFAULT ''",

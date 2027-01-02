@@ -1,7 +1,12 @@
 package web
 
 import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -140,6 +145,69 @@ func TestGitDeploySecrets(t *testing.T) {
 				t.Fatalf("deploy %d: %s: %q %v", i, name, b, err)
 			}
 		}
+	}
+}
+
+// A release with several archives: the site follows the chosen one.
+func TestGitDeployReleaseArchive(t *testing.T) {
+	pack := func(text string) []byte {
+		var b bytes.Buffer
+		z := zip.NewWriter(&b)
+		f, _ := z.Create("app-1/index.php") // one directory around everything
+		f.Write([]byte(text))
+		f, _ = z.Create("app-1/vendor/autoload.php")
+		f.Write([]byte("<?php"))
+		z.Close()
+		return b.Bytes()
+	}
+	version := 9
+	var hub *httptest.Server
+	hub = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/repos/o/app/releases":
+			type m = map[string]any
+			var list []m
+			for v := version; v > 7; v-- {
+				var as []m
+				for i, k := range []string{"docker", "shared"} {
+					n := fmt.Sprintf("app-%s-v1.%d.0.zip", k, v)
+					as = append(as, m{"id": v*10 + i, "name": n, "browser_download_url": hub.URL + "/dl/" + n})
+				}
+				list = append(list, m{"tag_name": fmt.Sprintf("v1.%d.0", v), "assets": as})
+			}
+			json.NewEncoder(w).Encode(list)
+		case strings.HasPrefix(r.URL.Path, "/dl/"):
+			w.Write(pack(strings.TrimPrefix(r.URL.Path, "/dl/")))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer hub.Close()
+
+	e := newEnv(t)
+	e.login()
+	e.srv.Sites.Git = &gitsync.Git{Bin: "/bin/false", Home: t.TempDir(), HTTP: hub.Client().Transport}
+	e.srv.Sites.GitWork = t.TempDir()
+	e.post("/sites", url.Values{"domain": {"blog.ro"}, "kind": {"php"}})
+	if _, body := e.post("/sites/1/git/variants", url.Values{"url": {hub.URL + "/o/app.git"}}); !strings.Contains(body, `"name":"app-shared","from":"app-shared-v1.9.0.zip"`) {
+		t.Fatal(body)
+	}
+	form := url.Values{"url": {hub.URL + "/o/app.git"}, "mode": {"release"}, "variant": {"app-shared"}, "target": {"public_html/blog.ro"}, "interval": {"15"}}
+	e.post("/sites/1/git", form)
+	if _, page := e.get("/sites/1"); !strings.Contains(page, `<option value="app-shared" selected>`) {
+		t.Fatal("variant not shown")
+	}
+	index := filepath.Join(e.root, "blog.ro", "public_html", "blog.ro", "index.php")
+	for version = 9; version < 12; version += 2 { // v1.11.0 is newer than v1.9.0
+		want := fmt.Sprintf("app-shared-v1.%d.0.zip", version)
+		_, body := e.post("/sites/1/git/deploy", url.Values{})
+		if b, _ := os.ReadFile(index); string(b) != want || !strings.Contains(body, want) {
+			t.Fatalf("deployed %q, want %s", b, want)
+		}
+	}
+	form.Set("variant", "a|b")
+	if _, body := e.post("/sites/1/git", form); !strings.Contains(body, "invalidă") {
+		t.Fatal("bad variant accepted")
 	}
 }
 
