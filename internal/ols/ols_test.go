@@ -247,8 +247,9 @@ func TestRenderSuspended(t *testing.T) {
 	if strings.Contains(vh, "lsphp") {
 		t.Error("suspended site still runs PHP")
 	}
-	if !strings.Contains(read(t, filepath.Join(r.SuspendedDir, "index.html")), "Site suspendat temporar") {
-		t.Error("suspended page missing")
+	page := read(t, filepath.Join(r.SuspendedDir, "index.html"))
+	if !strings.Contains(page, "Site suspendat temporar") || strings.Contains(page, "<script") || strings.Contains(page, "://") {
+		t.Error("the page is not the one meant for visitors")
 	}
 
 	// Restart changes the LSAPI socket (fresh lsphp process).

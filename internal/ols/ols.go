@@ -1209,40 +1209,10 @@ vhssl {
 }
 {{end}}`))
 
-// SuspendedPage is served for every URL of a suspended site.
-const SuspendedPage = `<!doctype html>
-<html lang="ro">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>Site suspendat temporar</title>
-<style>
-:root{color-scheme:light dark;--bg:#f6f7fb;--card:#fff;--text:#0f172a;--mute:#64748b;--line:#e2e8f0;--accent:#2563eb}
-@media (prefers-color-scheme:dark){:root{--bg:#0b1120;--card:#111827;--text:#e5e7eb;--mute:#94a3b8;--line:#1f2937;--accent:#60a5fa}}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--text);
-font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif}
-main{max-width:520px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:40px 36px;text-align:center;
-box-shadow:0 10px 30px rgba(15,23,42,.08)}
-.icon{width:64px;height:64px;margin:0 auto 20px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
-h1{font-size:1.5rem;margin:0 0 8px;letter-spacing:-.01em}
-p{margin:0 0 6px;color:var(--mute)}
-.host{margin-top:22px;padding-top:18px;border-top:1px solid var(--line);font-size:.875rem;color:var(--mute)}
-</style>
-</head>
-<body>
-<main>
-<div class="icon" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg></div>
-<h1>Site suspendat temporar</h1>
-<p>Acest site nu este disponibil în acest moment.</p>
-<p>Vă rugăm să reveniți puțin mai târziu.</p>
-<div class="host" id="h"></div>
-</main>
-<script>document.getElementById("h").textContent=location.hostname</script>
-</body>
-</html>
-`
+// suspendedPage is served for every URL of a suspended site.
+//
+//go:embed suspended.html
+var suspendedPage string
 
 // WritePages makes sure the pages shared by all sites are in place.
 func (r *Renderer) WritePages() error {
@@ -1252,7 +1222,7 @@ func (r *Renderer) WritePages() error {
 	if err := os.MkdirAll(r.SuspendedDir, 0o750); err != nil {
 		return err
 	}
-	for name, page := range map[string]string{"index.html": SuspendedPage, "404.html": notFoundPage} {
+	for name, page := range map[string]string{"index.html": suspendedPage, "404.html": notFoundPage} {
 		p := filepath.Join(r.SuspendedDir, name)
 		if b, err := os.ReadFile(p); err == nil && string(b) == page {
 			continue
