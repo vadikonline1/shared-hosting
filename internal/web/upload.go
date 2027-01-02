@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/vadikonline1/shared-hosting/internal/av"
@@ -118,11 +119,11 @@ func userName(r *http.Request) string {
 	return "?"
 }
 
-// stageSQL puts the SQL file of a form in tmp/.uploads, for the import.
+// stageSQL puts the SQL or SQLite file of a form in tmp/.uploads, for the import.
 func (s *Server) stageSQL(r *http.Request, site *store.Site) (string, error) {
 	n := strings.ToLower(r.MultipartForm.File["file"][0].Filename)
-	if !strings.HasSuffix(n, ".sql") && !strings.HasSuffix(n, ".sql.gz") {
-		return "", errors.New("alege un fișier .sql sau .sql.gz")
+	if !slices.ContainsFunc([]string{".sql", ".sql.gz", ".sqlite", ".sqlite3", ".db", ".db3"}, func(x string) bool { return strings.HasSuffix(n, x) }) {
+		return "", errors.New("alege un fișier SQL (.sql, .sql.gz) sau SQLite (.sqlite, .db)")
 	}
 	fm, err := files.Open(s.Sites.OLS.SiteRoot(site.Domain))
 	if err != nil {

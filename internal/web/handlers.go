@@ -309,6 +309,9 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	s.onlyHost(h, data)
 	data["PGOn"] = s.Sites.PG != nil
 	data["DBAdmin"] = s.DBAdmin
+	if len(dbs) > 0 {
+		data["DBFiles"] = s.Sites.FindDBFiles(site)
+	}
 	s.render(w, r, "site", site.Domain, data, "", "")
 }
 

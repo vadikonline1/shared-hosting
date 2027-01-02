@@ -242,10 +242,10 @@ func (s *Server) siteBackupOp(w http.ResponseWriter, r *http.Request) {
 			sent = true
 		}
 		if file == "" {
-			back(w, r, to, errors.New("alege un fișier .sql sau .sql.gz"), "")
+			back(w, r, to, errors.New("alege un fișier SQL sau SQLite"), "")
 			return
 		}
-		s.long(w, r, to, "Import SQL "+site.Domain, site.ID, func(ctx context.Context) longDone {
+		s.long(w, r, to, "Import bază de date "+site.Domain, site.ID, func(ctx context.Context) longDone {
 			if sent {
 				defer func() {
 					if fm, err := files.Open(s.Sites.OLS.SiteRoot(site.Domain)); err == nil {
@@ -254,7 +254,8 @@ func (s *Server) siteBackupOp(w http.ResponseWriter, r *http.Request) {
 					}
 				}()
 			}
-			return longDone{to, "Fișierul SQL a fost importat", s.Sites.ImportSQL(ctx, site, dbID, file)}
+			msg, err := s.Sites.ImportDB(ctx, site, dbID, file)
+			return longDone{to, msg, err}
 		})
 	default:
 		http.NotFound(w, r)

@@ -158,7 +158,7 @@ func TestImportSQLUpload(t *testing.T) {
 	p := inParts{e, partsURL, map[string]string{"X-CSRF": e.csrf}}
 	sql := "SELECT 1;" + strings.Repeat("-- x\n", 2000)
 	typ, body := form(e.csrf, "dump.sql", sql, "db", "1", "from", "db", "path", "")
-	if _, b := e.post("/sites/1/backups/import?hp_body="+p.all(typ, body), url.Values{}); !strings.Contains(b, "Fișierul SQL a fost importat") {
+	if _, b := e.post("/sites/1/backups/import?hp_body="+p.all(typ, body), url.Values{}); !strings.Contains(b, "dump.sql a fost importat în") {
 		t.Fatalf("import: %s", b)
 	}
 	if n := len(e.dumps.imported); n != 1 || !strings.HasSuffix(e.dumps.imported[0], ":"+sql) {
@@ -168,7 +168,7 @@ func TestImportSQLUpload(t *testing.T) {
 		t.Fatalf("left: %v", l)
 	}
 	typ, body = form(e.csrf, "dump.zip", "x", "db", "1")
-	if _, b := e.post("/sites/1/backups/import?hp_body="+p.all(typ, body), url.Values{}); !strings.Contains(b, "alege un fișier .sql") {
+	if _, b := e.post("/sites/1/backups/import?hp_body="+p.all(typ, body), url.Values{}); !strings.Contains(b, "alege un fișier SQL (") {
 		t.Fatal("zip accepted")
 	}
 }
