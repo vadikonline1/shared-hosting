@@ -140,24 +140,83 @@ func TestTotalLimit(t *testing.T) {
 	}
 }
 
+// tail is what the page shows when it opens.
+func (d *Dir) tail(base string, n int) string { return d.Follow(base, "", n).Text }
+
+func TestFollow(t *testing.T) {
+	root, d := site(t)
+	add := func(s string) {
+		t.Helper()
+		f, err := os.OpenFile(filepath.Join(root, "logs", "access.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.WriteString(s)
+		f.Close()
+	}
+	var pos string
+	next := func(text string, reset bool) {
+		t.Helper()
+		c := d.Follow("access.log", pos, 3)
+		if c.Text != text || c.Reset != reset {
+			t.Fatalf("%+v, want %q %v", c, text, reset)
+		}
+		pos = c.Pos
+	}
+	next("", true) // no log yet
+	next("", false)
+	add(numbered(1, 5))
+	next("line 3\nline 4\nline 5", true)
+	next("", false)
+	add(numbered(6, 7))
+	next("line 6\nline 7", false)
+	add(numbered(8, 20))
+	next("line 18\nline 19\nline 20", false)
+	add("li") // a line not written to its end
+	next("li", false)
+	next("", false)
+	add("ne 21\n")
+	next("line 19\nline 20\nline 21", true)
+
+	// Rotated: what was written at the end of the old file is not lost.
+	add(numbered(22, 22))
+	if err := d.Rotate(Policy{MaxSize: 1, Keep: time.Hour, MaxTotal: 1 << 20}, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	next("line 20\nline 21\nline 22", true)
+	add(numbered(23, 23))
+	next("line 21\nline 22\nline 23", true)
+	add(numbered(24, 24))
+	next("line 24", false)
+
+	os.Truncate(filepath.Join(root, "logs", "access.log"), 0)
+	next("line 20\nline 21\nline 22", true)
+	for _, bad := range []string{"x", "1-2", "-1--5", pos + "9", strings.Split(pos, "-")[0] + "--1", "99999999999999999999-0"} {
+		if c := d.Follow("access.log", bad, 3); !c.Reset || c.Pos != pos {
+			t.Errorf("%q: %+v", bad, c)
+		}
+	}
+	add(strings.Repeat("x", tailMax) + "\n" + numbered(1, 1)) // too much since last time
+	next("line 20\nline 21\nline 22\nline 1"[len("line 20\n"):], true)
+}
+
 func TestTail(t *testing.T) {
 	root, d := site(t)
 	put(t, root, "access.log", numbered(301, 350), 0)
 	put(t, root, "access.log.2026_12_30", numbered(1, 300), time.Hour)
-	_, old, _ := d.List()
-	if got := d.Tail("access.log", 100, old); got+"\n" != numbered(251, 350) {
+	if got := d.tail("access.log", 100); got+"\n" != numbered(251, 350) {
 		t.Fatalf("%q", got)
 	}
-	if got := d.Tail("access.log", 10, old); got+"\n" != numbered(341, 350) {
+	if got := d.tail("access.log", 10); got+"\n" != numbered(341, 350) {
 		t.Fatalf("%q", got)
 	}
-	if d.Tail("cron.log", 10, old) != "" {
+	if d.tail("cron.log", 10) != "" {
 		t.Fatal("missing log")
 	}
 
 	// A big log with long lines costs a bounded amount.
 	put(t, root, "error.log", strings.Repeat(strings.Repeat("ă", 5000)+"\n", 2000), 0)
-	got := d.Tail("error.log", 500, nil)
+	got := d.tail("error.log", 500)
 	if n := len(strings.Split(got, "\n")); len(got) > tailMax || n < 20 || strings.Contains(got, "\ufffd") {
 		t.Fatalf("%d bytes, %d lines", len(got), n)
 	}
@@ -174,7 +233,7 @@ func TestLinksAndPipes(t *testing.T) {
 		t.Skip(err)
 	}
 	_, old, _ := d.List()
-	if len(old) != 0 || d.Tail("access.log", 10, []File{{Name: "access.log.2026_12_30", Base: "access.log"}}) != "" || d.Tail("error.log", 10, nil) != "" {
+	if len(old) != 0 || d.tail("access.log", 10) != "" || d.tail("error.log", 10) != "" {
 		t.Fatal("followed")
 	}
 	for _, n := range []string{"access.log", "access.log.2026_12_30", "error.log", "../public_html/index.php", "notes.txt", "", "."} {

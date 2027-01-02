@@ -1128,8 +1128,8 @@ func (m *Manager) DockerLogs(ctx context.Context, site *store.Site, d *store.Dom
 	if m.Apps == nil || d.Mode == ModeWebsite || d.Build == "" {
 		return "", nil
 	}
-	if d.Build == "compose" && m.Compose != nil {
-		return m.Compose.Run(ctx, m.GitWork, dockerKey(site, d.HostID), nil, "logs", "--no-color", "--tail", strconv.Itoa(lines))
+	if d.Build == "compose" {
+		return m.Apps.ProjectLogs(ctx, dockerKey(site, d.HostID), lines)
 	}
 	return m.Apps.Logs(ctx, dockerContainer(site, d), lines)
 }

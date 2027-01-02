@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -324,6 +325,50 @@ func (c *Client) Logs(ctx context.Context, name string, tail int) (string, error
 		return "", err
 	}
 	return Demux(raw), nil
+}
+
+// ProjectLogs returns the last lines of all the containers of a compose
+// project, in the order they were written.
+func (c *Client) ProjectLogs(ctx context.Context, project string, tail int) (string, error) {
+	filter, _ := json.Marshal(map[string][]string{"label": {"com.docker.compose.project=" + project}})
+	resp, err := c.do(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filter)}}, nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var list []struct {
+		ID     string `json:"Id"`
+		Labels map[string]string
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		return "", err
+	}
+	var lines []string
+	for _, x := range list {
+		out, err := c.Logs(ctx, x.ID, tail)
+		if errors.Is(err, ErrNoSuchContainer) {
+			continue // replaced meanwhile
+		}
+		if err != nil {
+			return "", err
+		}
+		for _, l := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
+			at, text, ok := strings.Cut(l, " ")
+			if !ok && at == "" {
+				continue
+			}
+			if len(list) > 1 {
+				text = x.Labels["com.docker.compose.service"] + " | " + text
+			}
+			lines = append(lines, at+" "+text)
+		}
+	}
+	slices.SortStableFunc(lines, func(a, b string) int { // each starts with its time
+		x, _, _ := strings.Cut(a, " ")
+		y, _, _ := strings.Cut(b, " ")
+		return strings.Compare(x, y)
+	})
+	return strings.Join(lines[max(len(lines)-tail, 0):], "\n"), nil
 }
 
 // CopyLogs writes all that Docker keeps of stdout+stderr to w, piece by piece.

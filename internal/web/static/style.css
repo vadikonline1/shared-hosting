@@ -414,6 +414,11 @@ input.perm{width:64px;font-family:var(--mono);text-align:center;min-height:30px;
 
 /* ---------- Logs ---------- */
 pre.log{background:var(--log-bg);color:var(--log-text);padding:var(--sp-4) var(--sp-5);border-radius:0 0 var(--r-lg) var(--r-lg);margin:0;overflow:auto;max-height:60vh;font:12px/1.6 var(--mono);white-space:pre-wrap;word-break:break-all}
+pre.log:empty::before{content:"— gol —"}
+.log-bar{margin-bottom:var(--sp-4)}
+.log-live{display:inline-flex;align-items:center;gap:var(--sp-2);margin-left:auto}
+.log-live .badge.on::before{animation:live 1.6s ease-in-out infinite}
+@keyframes live{50%{opacity:.15}}
 .secret{font-family:var(--mono);background:var(--code-bg);padding:var(--sp-3) var(--sp-4);border-radius:var(--r);letter-spacing:.04em;line-height:1.9}
 
 /* ---------- Auth ---------- */

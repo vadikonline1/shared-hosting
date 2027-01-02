@@ -289,6 +289,107 @@
       setTimeout(ask, 1500);
     });
 
+    // Live logs: asks for the lines added after those on the page, only while
+    // the page is visible and never before the last answer came. Docker's
+    // logs (data-slow) cost more, so they are asked for less often.
+    $$("[data-live]").forEach((bar) => {
+      const badge = $(".badge", bar), btn = $("button", bar), max = +bar.dataset.max;
+      let on = true;
+      const say = (text, cls) => { if (badge.textContent !== text) badge.textContent = text; badge.className = "badge " + cls; };
+      const atEnd = (p) => p.scrollHeight - p.scrollTop - p.clientHeight < 24;
+      const draw = (p, lines) => p.append(...lines.map((l) => l + "\n"));
+      const split = (t) => (t ? t.split("\n") : []);
+      // How many of the new last lines are already shown.
+      const shown = (old, now) => {
+        for (let k = Math.min(old.length, now.length); k > 0; k--) {
+          let i = 0;
+          while (i < k && old[old.length - k + i] === now[i]) i++;
+          if (i === k) return k;
+        }
+        return 0;
+      };
+      const update = (p, j) => {
+        if (j.pos === p.dataset.pos) return;
+        p.dataset.pos = j.pos;
+        const end = atEnd(p);
+        let add = split(j.text);
+        if (j.reset) {
+          const k = shown(Array.from(p.childNodes, (n) => n.data.slice(0, -1)), add);
+          if (k) add = add.slice(k); else p.replaceChildren();
+        }
+        draw(p, add);
+        // While older lines are being read nothing moves under the reader,
+        // up to a limit.
+        const keep = end ? max : max * 10;
+        while (p.childNodes.length > keep) p.firstChild.remove();
+        if (end) p.scrollTop = p.scrollHeight;
+      };
+      const logs = $$("[data-log]");
+      logs.forEach((p) => {
+        const lines = split(p.textContent);
+        p.replaceChildren();
+        draw(p, lines);
+        p.scrollTop = p.scrollHeight;
+      });
+
+      const follow = (list, every) => {
+        if (!list.length) return () => {};
+        let timer = 0, busy = false, fails = 0;
+        const ask = async () => {
+          clearTimeout(timer);
+          if (busy || !on || document.hidden) return;
+          busy = true;
+          try {
+            const q = new URLSearchParams(list.map((p) => [p.dataset.log, p.dataset.pos]));
+            const r = await fetch(bar.dataset.live + "&" + q, { redirect: "manual", signal: AbortSignal.timeout(30000) });
+            // Logged out, or the address must be confirmed again.
+            if (r.type === "opaqueredirect" || r.status === 401 || r.status === 403 || r.status === 404) {
+              on = false;
+              say("Oprit: reîncarcă pagina", "warn");
+              btn.hidden = true;
+              return;
+            }
+            if (!r.ok) throw new Error(r.status);
+            const j = await r.json();
+            if (!on) return;
+            list.forEach((p) => {
+              const l = j[p.dataset.log];
+              if (!l) return;
+              update(p, l);
+              if (!l.size) return;
+              const card = p.closest(".card"), size = $("[data-size]", card), get = $("a[hidden]", card);
+              if (size) size.textContent = ", " + l.size;
+              if (get) get.hidden = false;
+            });
+            fails = 0;
+            say("Live", "on");
+          } catch (e) {
+            fails++;
+            if (on) say("Fără legătură, reîncerc", "warn");
+          } finally {
+            busy = false;
+            if (on) timer = setTimeout(ask, Math.min(every * 2 ** fails, 30000));
+          }
+        };
+        timer = setTimeout(ask, every);
+        return ask;
+      };
+      const asks = [
+        follow(logs.filter((p) => !("slow" in p.dataset)), 2000),
+        follow(logs.filter((p) => "slow" in p.dataset), 5000),
+      ];
+      const resume = () => asks.forEach((ask) => ask());
+      document.addEventListener("visibilitychange", resume);
+      btn.addEventListener("click", () => {
+        on = !on;
+        say(on ? "Live" : "Oprit", on ? "on" : "");
+        $("span", btn).textContent = on ? "Oprește" : "Pornește";
+        $("use", btn).setAttribute("href", "/static/icons.svg#" + (on ? "stop" : "play"));
+        if (on) resume();
+      });
+      bar.hidden = false;
+    });
+
     // A part of another page that is slow to build:
     // <div data-load="/page" data-part="#id">. The link inside stays if it fails.
     $$("[data-load]").forEach((el) => {
