@@ -526,7 +526,7 @@
   <div class="card">
     <div class="card-head"><div><h2><svg class="i"><use href="/static/icons.svg#git"/></svg>Deploy din Git</h2>
       <p>Codul se ia dintr-un branch sau din cel mai nou tag de versiune (release). Înainte de fiecare deploy, fișierele curente se arhivează în <code>backup/git/</code> (ultimele 5).</p></div>
-      {{with .Data.Git}}<form method="post" action="/sites/{{$s.ID}}/git/deploy" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="sm"><svg><use href="/static/icons.svg#refresh"/></svg>Deploy acum</button></form>{{end}}</div>
+      {{with .Data.Git}}<form method="post" action="/sites/{{$s.ID}}/git/deploy" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="sm" data-git-deploy><svg><use href="/static/icons.svg#refresh"/></svg>Deploy acum</button></form>{{end}}</div>
     {{if not .Data.GitOn}}<div class="alert warn" data-keep><svg class="i"><use href="/static/icons.svg#alert"/></svg><div>git nu e instalat pe server.</div></div>{{else}}
     {{with .Data.Git}}<dl class="kv">
       <dt>Ultimul deploy</dt><dd>{{if .LastAt.IsZero}}—{{else}}{{time .LastAt}} · <code>{{.LastRef}}</code> {{if .LastSHA}}<code>{{slice .LastSHA 0 12}}</code>{{end}} {{if eq .LastStatus "ok"}}<span class="badge on">ok</span>{{else}}<span class="badge err">eșuat</span> <span class="mute small">{{.LastStatus}}</span>{{end}}{{end}}</dd>
@@ -540,14 +540,15 @@
         <label class="field" data-mode="branch">Branch<input name="branch" value="{{with $g}}{{.Branch}}{{else}}main{{end}}" spellcheck="false"></label>
         <label class="field" data-mode="release">Ce se ia din release<select name="variant"><option value="">Codul sursă (tagul vX.Y.Z)</option>{{with $g}}{{if .Variant}}<option value="{{.Variant}}" selected>{{.Variant}}</option>{{end}}{{end}}</select></label>
         <label class="field">Token (repository privat) <span class="hint">{{with $g}}{{if .Token}}salvat; gol = neschimbat{{else}}opțional{{end}}{{else}}opțional{{end}}</span><input name="token" type="password" autocomplete="off"></label>
-        <label class="field">Director<select name="target">{{range .Data.GitTargets}}<option>{{.}}</option>{{end}}</select></label>
+        <label class="field">Director<select name="target">{{$t := .Data.GitTarget}}{{range .Data.GitTargets}}<option{{if eq . $t}} selected{{end}}>{{.}}</option>{{end}}</select></label>
         <label class="field">Păstrează la deploy <span class="hint">nume din primul nivel</span><input name="keep" value="{{with $g}}{{.Keep}}{{else}}{{.Data.GitKeep}}{{end}}" spellcheck="false"></label>
         <label class="field">Verificare automată<select name="interval">{{range .Data.GitIntervals}}{{$min := .Min}}<option value="{{.Min}}"{{with $g}}{{if eq .Interval $min}} selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select></label>
       </div>
       <div class="row" data-mode="release"><button type="button" class="ghost sm" data-find><svg><use href="/static/icons.svg#search"/></svg>Caută arhivele din release</button>
         <span class="mute small" data-found role="status">Dacă un release are mai multe arhive (ex. docker, shared), caută-le și alege una. Panelul ia mereu cea mai nouă versiune a ei.</span></div>
       {{with $g}}{{if .Token}}<label class="check"><input type="checkbox" name="clear_token" value="1"> șterge tokenul salvat</label>{{end}}{{end}}
-      <div class="form-actions"><button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button></div>
+      <div class="form-actions"><button><svg><use href="/static/icons.svg#check"/></svg>Salvează</button>
+        <button type="button" class="ghost" data-undo hidden>Renunță la modificări</button><span class="mute small" data-dirty role="status" hidden>Ai modificări nesalvate. Salvează înainte de deploy.</span></div>
     </form>
     {{end}}
   </div>

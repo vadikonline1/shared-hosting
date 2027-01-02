@@ -205,6 +205,18 @@ func TestGitDeployReleaseArchive(t *testing.T) {
 			t.Fatalf("deployed %q, want %s", b, want)
 		}
 	}
+	// The form shows the saved directory, not the first one.
+	e.post("/sites/1/hosts", url.Values{"host": {"app.blog.ro"}})
+	if site, _ := e.srv.Store.Site(1); len(e.srv.Sites.GitTargets(site)) < 2 {
+		t.Fatal("no second directory to test with")
+	} else {
+		last := e.srv.Sites.GitTargets(site)[len(e.srv.Sites.GitTargets(site))-1]
+		form.Set("target", last)
+		e.post("/sites/1/git", form)
+		if _, page := e.get("/sites/1"); !strings.Contains(page, "<option selected>"+last+"</option>") {
+			t.Fatal("saved directory not selected: " + last)
+		}
+	}
 	form.Set("variant", "a|b")
 	if _, body := e.post("/sites/1/git", form); !strings.Contains(body, "invalidă") {
 		t.Fatal("bad variant accepted")
