@@ -221,6 +221,22 @@ SecRule TX:hpanel_big "@eq 1" "id:%[6]d,phase:2,pass,nolog,t:none,skipAfter:HPAN
 
 `
 
+// adCookies are set by Google's ads and consent message (AdSense, Ad Manager,
+// Funding Choices) in the site's own name. They hold JSON inside JSON or random
+// text, which looks like an attack (942550), so visitors who accepted the ads
+// were refused from the second page on. No application reads them, so nothing
+// in them can do harm; a cookie with any other name is still searched.
+var adCookies = []string{"FCCDCF", "FCNEC", "FCOEC", "__gads", "__gpi", "__eoi"}
+
+// passCookies is the rule that leaves cookies out of the search.
+func passCookies(id int, names []string) string {
+	b := fmt.Sprintf(`SecAction "id:%d,phase:1,pass,nolog,t:none`, id)
+	for _, n := range names {
+		b += ",ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES:" + n
+	}
+	return b + "\"\n"
+}
+
 // strict is where the rules of the higher paranoia levels begin.
 var strict = regexp.MustCompile(`(?m)^SecRule TX:DETECTION_PARANOIA_LEVEL "@lt 2"`)
 var endMark = regexp.MustCompile(`(?m)^SecMarker "END-.*$`)
@@ -276,6 +292,7 @@ func Files(dir, log string) map[string][]byte {
 	slices.Sort(names)
 	var b strings.Builder
 	fmt.Fprintf(&b, setup, bodyLimit, plainLimit, maxArgs, log, ruleSetup, ruleSetup+1, ruleSetup+2, ruleSetup+3, ruleSetup+4)
+	b.WriteString(passCookies(ruleSetup+5, adCookies))
 	for _, n := range append([]string{"WORDPRESS-EXCLUSIONS.conf"}, names...) {
 		if n == "REQUEST-911-METHOD-ENFORCEMENT.conf" { // after 901, which sets the scores to 0
 			fmt.Fprintf(&b, tooBig, plainLimit, maxArgs, ruleTooBig, ruleTooBig+1, ruleTooMany, ruleTooMany+1)

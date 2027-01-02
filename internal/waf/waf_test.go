@@ -24,6 +24,10 @@ func TestFiles(t *testing.T) {
 		at("id:9900110") < at("REQUEST-920") && at("REQUEST-942") < at("SecMarker \"HPANEL-SEARCHED\"") && at("SecMarker \"HPANEL-SEARCHED\"") < at("REQUEST-949")) {
 		t.Error(main)
 	}
+	// Only takes effect before the rules it is about.
+	if c := "ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES:FCCDCF"; at(c) > at("REQUEST-911") {
+		t.Error("Google's cookies are let through too late")
+	}
 	data := regexp.MustCompile(`@(?:pmFromFile|pmf|ipMatchFromFile) ([^"]+)"`)
 	ids := map[string]string{}
 	for n, b := range f {
