@@ -33,10 +33,18 @@ echo "=== $(date -Is) verificare actualizări"
 
 status() { # result, commit, message
   local tmp="$STATUS.tmp"
-  printf 'result=%s\ncommit=%s\nchecked=%s\nmessage=%s\n' "$1" "$2" "$(date -Is)" "$3" >"$tmp"
+  printf 'result=%s\ncommit=%s\nnumber=%s\nchecked=%s\nmessage=%s\n' "$1" "$2" "$(number "$2")" "$(date -Is)" "$3" >"$tmp"
   chown root:hpanel "$tmp" 2>/dev/null; chmod 0640 "$tmp"
   mv -f "$tmp" "$STATUS"
 }
+
+# number counts the commits up to one, as GitHub shows on the repository's page
+# ("" in a clone without the whole history).
+number() {
+  [[ "$(git rev-parse --is-shallow-repository 2>/dev/null)" == false ]] && git rev-list --count "$1" 2>/dev/null
+  return 0
+}
+ver() { local n; n="$(number "$1")"; printf '%s' "${n:-${1:0:12}}"; }
 
 # what_changed names the installed commit. The subject of a merge commit has
 # the name of the merged branch, which reads as if the update came from that
@@ -86,13 +94,13 @@ run_install() {
 echo "actualizare ${OLD:0:12} -> ${NEW:0:12}"
 if run_install "$NEW"; then
   echo "actualizat la ${NEW:0:12}"
-  status ok "${NEW:0:12}" "actualizat din main, de la ${OLD:0:12}: $(what_changed)"
+  status ok "${NEW:0:12}" "actualizat din main, de la versiunea $(ver "$OLD"): $(what_changed)"
   exit 0
 fi
 
 echo "actualizarea la ${NEW:0:12} a eșuat, revin la ${OLD:0:12}"
 if run_install "$OLD"; then
-  status rolled_back "${OLD:0:12}" "actualizarea la ${NEW:0:12} a eșuat; am revenit (vezi $LOG)"
+  status rolled_back "${OLD:0:12}" "actualizarea la versiunea $(ver "$NEW") a eșuat; am revenit (vezi $LOG)"
 else
   status failed "${OLD:0:12}" "actualizarea și revenirea au eșuat (vezi $LOG)"
 fi

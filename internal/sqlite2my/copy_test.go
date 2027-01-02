@@ -187,3 +187,56 @@ func TestCopyFailureReal(t *testing.T) {
 		}
 	}
 }
+
+// PHP stores binary data as text, whatever the column's type says: a PDF
+// with a UTF-16 title came back as "Incorrect string value".
+func TestBinaryAsTextReal(t *testing.T) {
+	const pdf = "255044462d312e370a2854297e00feff0064006f0063ff270a25454f46"
+	src := liteFile(t, `CREATE TABLE votes (id INTEGER PRIMARY KEY, receipt_pdf blob, loose TEXT, note blob, hash blob NOT NULL UNIQUE);
+		CREATE TABLE props (a varchar, b varchar, c varchar, d varchar, UNIQUE (a, b, c, d)); INSERT INTO props VALUES ('x', 'y', 'z', '1');
+		INSERT INTO votes VALUES (1, CAST(x'`+pdf+`' AS TEXT), CAST(x'`+pdf+`' AS TEXT), 'plain', CAST(x'ff00fe' AS TEXT)), (2, NULL, 'ok', NULL, CAST(x'ff01' AS TEXT))`)
+	ctx := context.Background()
+	tabs, _, err := read(ctx, src)
+	if err == nil {
+		err = chooseTypes(ctx, src, tabs[0])
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"BIGINT", "LONGBLOB", "LONGBLOB", "LONGBLOB", "VARBINARY(255)"} {
+		if c := tabs[0].cols[i]; c.typ != want {
+			t.Errorf("%s: %s, want %s", c.name, c.typ, want)
+		}
+	}
+
+	dsn := os.Getenv("HPANEL_TEST_MARIADB_DSN")
+	if dsn == "" {
+		t.Skip("HPANEL_TEST_MARIADB_DSN")
+	}
+	cfg, _ := mysql.ParseDSN(dsn)
+	cfg.DBName, cfg.InterpolateParams = "", true
+	root, _ := sql.Open("mysql", cfg.FormatDSN())
+	defer root.Close()
+	root.Exec("DROP DATABASE IF EXISTS hpt_lite3")
+	if _, err := root.Exec("CREATE DATABASE hpt_lite3 CHARACTER SET utf8mb4"); err != nil {
+		t.Fatal(err)
+	}
+	defer root.Exec("DROP DATABASE hpt_lite3")
+	cfg.DBName = "hpt_lite3"
+	dst, _ := sql.Open("mysql", cfg.FormatDSN())
+	defer dst.Close()
+	for _, when := range []string{"new table", "over the old rows"} {
+		res, err := Copy(ctx, src, dst)
+		if err != nil || len(res.Notes) != 0 {
+			t.Fatal(when, err, res.Notes)
+		}
+		var a, b, h string
+		if err := dst.QueryRow("SELECT LOWER(HEX(receipt_pdf)), LOWER(HEX(loose)), LOWER(HEX(hash)) FROM votes WHERE id=1").Scan(&a, &b, &h); err != nil || a != pdf || b != pdf || h != "ff00fe" {
+			t.Fatal(when, err, a, b, h)
+		}
+		// A unique key over 3072 bytes still refuses the same row twice.
+		if _, err := dst.Exec("INSERT INTO props VALUES ('x', 'y', 'z', '1')"); err == nil || !strings.Contains(err.Error(), "Duplicate") {
+			t.Fatal(when, err)
+		}
+	}
+}

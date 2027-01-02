@@ -166,7 +166,7 @@
     {{with .Data.Update}}{{if eq .result "ok"}}<span class="badge on">ok</span>{{else if eq .result "rolled_back"}}<span class="badge warn">revenit</span>{{else if .result}}<span class="badge err">eșuat</span>{{end}}{{end}}</div>
   {{with .Data.Update}}<dl class="kv">
     <dt>Ultima verificare</dt><dd>{{.checked}}</dd>
-    <dt>Versiune</dt><dd><code>{{.commit}}</code></dd>
+    <dt>Versiune</dt><dd>{{if .number}}<strong title="commit {{.commit}}">{{.number}}</strong>{{else}}<code>{{.commit}}</code>{{end}}</dd>
     {{if .message}}<dt>Mesaj</dt><dd class="mute">{{.message}}</dd>{{end}}
   </dl>{{end}}
   <p class="note"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Log: <code>/var/log/hpanel-update.log</code>. Oprire: <code>systemctl disable --now hpanel-update.timer</code>.</span></p>
