@@ -81,10 +81,9 @@ func TestUpdateFollowsMain(t *testing.T) {
 	run(up, "git", "checkout", "-q", "refs/heads/main")
 	run(up, "git", "merge", "-q", "--no-ff", "other", "-m", "Merge pull request #7 from me/other", "-m", title)
 	run(up, "git", "update-ref", "refs/heads/main", "HEAD")
-	old := run(d+"/src", "git", "rev-parse", "HEAD")[:12]
 	st := update()
-	want := "message=actualizat din main, de la " + old + ": " + strings.Repeat("ăî", 60) + "\n"
-	if !strings.Contains(st, want) || !strings.Contains(st, "commit="+head("HEAD")[:12]) {
+	want := "message=actualizat din main, de la versiunea 1: " + strings.Repeat("ăî", 60) + "\n"
+	if !strings.Contains(st, want) || !strings.Contains(st, "commit="+head("HEAD")[:12]+"\nnumber=3\n") {
 		t.Fatalf("status %q, want %q", st, want)
 	}
 

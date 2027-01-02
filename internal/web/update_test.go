@@ -19,6 +19,10 @@ func TestAutoUpdateCard(t *testing.T) {
 	if !strings.Contains(body, "abc123def456") || !strings.Contains(body, "revenit") || !strings.Contains(body, "Verifică acum") {
 		t.Fatal("update status not shown")
 	}
+	os.WriteFile(e.srv.UpdateStatus, []byte("result=ok\ncommit=abc123def456\nnumber=287\nmessage=la zi\n"), 0o640)
+	if _, body := e.get("/settings"); !strings.Contains(body, `title="commit abc123def456">287<`) {
+		t.Fatal("version number not shown")
+	}
 	if code, _ := e.post("/settings/update", url.Values{}); code != 200 {
 		t.Fatalf("check update: %d", code)
 	}

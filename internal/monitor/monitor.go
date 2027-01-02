@@ -197,7 +197,11 @@ func (m *Monitor) checkUpdate() {
 	case st["result"] == "ok" && strings.HasPrefix(st["message"], "la zi"):
 		// Nothing new: no message.
 	case st["result"] == "ok":
-		m.Notify("🔄 Panel actualizat", mergeSubject.ReplaceAllString(st["message"], "main, PR $1")+" (commit "+st["commit"]+")")
+		now := "commit " + st["commit"]
+		if st["number"] != "" {
+			now = "acum versiunea " + st["number"]
+		}
+		m.Notify("🔄 Panel actualizat", mergeSubject.ReplaceAllString(st["message"], "main, PR $1")+" ("+now+")")
 	default:
 		m.Notify("⚠️ Actualizare eșuată", st["result"]+": "+st["message"])
 	}
