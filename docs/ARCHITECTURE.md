@@ -681,9 +681,13 @@ Implicit intră oricine, în afară de IP-urile blocate. Cu „Doar lista”, vh
 
 Verificat cu OpenLiteSpeed, WordPress 7.2 și WP-CLI reale în stiva de dezvoltare; neverificat cu trafic IPv6.
 
-## Pagina 404
+## Paginile de eroare
 
-Când serverul web nu găsește un fișier, răspunde cu `internal/ols/notfound.html` (`errorpage 404`, servită din directorul paginii de suspendare), la fel pentru toate site-urile. WordPress, Laravel și aplicațiile din spatele unui proxy își păstrează paginile 404 proprii.
+Când eroarea vine de la serverul web, vizitatorul vede o pagină din `internal/ols/error.html` (lista e `errorPages` din `internal/ols/errors.go`: 403, 404, 413, 500, 502, 503, 504), la fel pentru toate site-urile. Paginile sunt scrise în `error/` din directorul paginii de suspendare și servite la `/_hpanel-error/`.
+
+- WordPress, Laravel și aplicațiile din spatele unui proxy își păstrează paginile de eroare proprii.
+- Un `context` de tip proxy nu preia paginile din vhost, de aceea le are și el. Regula care lasă să treacă `/_hpanel-error/` e prima din rewrite, altfel un 403 dat de o regulă refuză și pagina de eroare.
+- Rămân cu pagina serverului cererile refuzate înainte să se știe site-ul (400, 414, 501). Un 500 gol trimis de PHP rămâne gol.
 
 ## Operații lungi
 

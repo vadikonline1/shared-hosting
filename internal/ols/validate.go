@@ -20,12 +20,14 @@ var (
 	directive    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\s+[^{}]*)?$`)
 	cacheStoreRe = regexp.MustCompile(`^(/[A-Za-z0-9_.-]*[A-Za-z0-9_-])+$`)
 	siteUserRe   = regexp.MustCompile(`^hp_[a-z0-9_]{1,29}$`)
+	errorURLRe   = regexp.MustCompile(`^` + errorURL + `[0-9]{3}\.html$`)
 	aclRe        = regexp.MustCompile(`^(ALL|[0-9a-fA-F:.]+(/[0-9]{1,3})?T?)$`)
 	hostRe       = regexp.MustCompile(`^(\*|(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$`)
 )
 
 // Block kinds the panel generates; anything else means an interpolated value
-// broke out of its directive. Only a context's accessControl is nested.
+// broke out of its directive. Only a context's accessControl and its error
+// pages are nested.
 var (
 	mainBlocks  = map[string]bool{"virtualhost": true, "listener": true, "extprocessor": true, "accessControl": true, "module": true}
 	vhostBlocks = map[string]bool{"extprocessor": true, "context": true, "websocket": true, "index": true,
@@ -38,6 +40,12 @@ func checkKinds(name string, p *parsed, allowed map[string]bool) error {
 		if len(b.path) == 1 && b.head == "accessControl" && strings.HasPrefix(b.path[0], "context ") {
 			if err := checkACL(name, b); err != nil {
 				return err
+			}
+			continue
+		}
+		if len(b.path) == 1 && strings.HasPrefix(b.head, "errorpage ") && strings.HasPrefix(b.path[0], "context ") {
+			if k, v := field(strings.Join(b.lines, "\n")); k != "url" || !errorURLRe.MatchString(v) {
+				return fmt.Errorf("%s: pagină de eroare invalidă: %q", name, b.lines)
 			}
 			continue
 		}
