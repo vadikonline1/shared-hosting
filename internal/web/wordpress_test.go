@@ -1,6 +1,7 @@
 package web
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -32,6 +33,8 @@ type wpEnv struct {
 	in      []string // what the helper was asked
 	info    sites.WPInfo
 	down    bool // the site answers 500
+	badZip  bool // the uploaded version breaks the site
+	paid    bool // bun's seller wants a licence
 }
 
 var wpTmpRe = regexp.MustCompile(`tmp/wp-cli-\d+`)
@@ -72,6 +75,13 @@ func newWPEnv(t *testing.T) *wpEnv {
 			l.down = true
 		case strings.Contains(script, "deactivate 'rau'"):
 			l.down = false
+		case strings.Contains(script, "pachet.zip") && l.badZip:
+			l.down = true
+		case strings.Contains(script, "mv \"$HOME"):
+			l.down = false
+		case strings.Contains(script, "update 'bun'") && l.paid:
+			fmt.Fprintln(out, "Warning: Malformed URL: \"key\"\" is required\nError: No plugins updated.")
+			return fmt.Errorf("cod 1")
 		case strings.Contains(script, "install lipsa"):
 			fmt.Fprintln(out, "Warning: lipsa: Plugin not found.\nError: No plugins installed.")
 			return fmt.Errorf("cod 1")
@@ -235,11 +245,9 @@ func TestWordPressUndo(t *testing.T) {
 	}
 }
 
-func TestWordPressUpload(t *testing.T) {
-	l := newWPEnv(t)
-	l.page("")
-	l.idle()
-	send := func(name string) string {
+// sender uploads an archive with these files as a plugin.
+func (l *wpEnv) sender() func(name string, files ...string) string {
+	return func(name string, files ...string) string {
 		var b bytes.Buffer
 		w := multipart.NewWriter(&b)
 		_, p := l.get("/sites/1/wordpress?host=wp.ro&tab=plugins")
@@ -247,29 +255,72 @@ func TestWordPressUpload(t *testing.T) {
 			w.WriteField(k, v)
 		}
 		f, _ := w.CreateFormFile("file", name)
-		f.Write([]byte("PK"))
+		z := zip.NewWriter(f)
+		for _, n := range files {
+			z.Create(n)
+		}
+		z.Close()
 		w.Close()
 		resp, err := l.c.Post(l.url+"/sites/1/wordpress/plugin-install", w.FormDataContentType(), &b)
 		if err != nil {
-			t.Fatal(err)
+			l.t.Fatal(err)
 		}
 		defer resp.Body.Close()
 		out, _ := io.ReadAll(resp.Body)
 		return string(out)
 	}
+}
+
+func TestWordPressUpload(t *testing.T) {
+	l := newWPEnv(t)
+	l.page("")
+	l.idle()
+	send := l.sender()
 	if b := send("x.php"); !strings.Contains(b, "alege arhiva .zip") {
 		t.Error("not a zip")
 	}
-	send("x.zip")
+	send("x.zip", "nou/nou.php")
 	l.idle()
 	l.mu.Lock()
 	ran := strings.Join(l.scripts, "\n")
 	l.mu.Unlock()
-	if !strings.Contains(ran, `/pachet.zip" --force --activate`) {
+	if !strings.Contains(ran, `/pachet.zip" --force --skip-plugins`) || !strings.Contains(ran, "activate 'nou'") {
 		t.Error(ran)
 	}
 	if left, _ := filepath.Glob(filepath.Join(l.root, "wp.ro/tmp/*.zip")); len(left) > 0 {
 		t.Error(left)
+	}
+}
+
+// Uploading a version over an active plugin goes back when it breaks the site.
+func TestWordPressUploadOver(t *testing.T) {
+	l := newWPEnv(t)
+	l.page("")
+	l.idle()
+	send := l.sender()
+	send("full.zip", "pachet/js_composer.zip", "pachet/manual.pdf")
+	l.idle()
+	if b := l.page("overview"); !strings.Contains(b, "urcă arhiva dinăuntru, js_composer.zip") {
+		t.Error("the seller's whole package")
+	}
+	l.badZip = true
+	send("bun.zip", "bun/bun.php", "bun/lib/x.php")
+	l.idle()
+	ran := strings.Join(l.scripts, "\n")
+	if b := l.page("overview"); !strings.Contains(b, "schimbarea a fost anulată") || !strings.Contains(ran, "cp -a 'wp-content/plugins/bun'") || l.down {
+		t.Error(ran)
+	}
+}
+
+func TestWordPressLicence(t *testing.T) {
+	l := newWPEnv(t)
+	l.paid = true
+	l.page("")
+	if b, _ := l.op("plugin-update", url.Values{"item": {"bun"}}); !strings.Contains(b, "nu are o licență activă") || !strings.Contains(b, "is required") {
+		t.Error("the seller's answer is not explained")
+	}
+	if b, ran := l.op("plugin-update", url.Values{"item": {"scump"}}); !strings.Contains(b, "nu are o licență activă") || strings.Contains(ran, "update 'scump'") {
+		t.Error(ran)
 	}
 }
 

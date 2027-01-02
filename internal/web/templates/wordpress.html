@@ -20,7 +20,7 @@
     {{range .Items}}
     <tr data-row>
       <td><input type="checkbox" name="item" value="{{.Slug}}" form="wp-bulk" aria-label="Alege {{.Name}}"></td>
-      <td><b>{{.Name}}</b> {{if .Active}}<span class="badge on">{{if eq $k "plugin"}}activ{{else}}activă{{end}}</span>{{else if .Used}}<span class="badge info">folosită de tema activă</span>{{else}}<span class="badge">{{if eq $k "plugin"}}inactiv{{else}}inactivă{{end}}</span>{{end}}{{if .New}} {{if .Locked}}<span class="badge warn" title="Actualizarea cere o licență activă: activeaz-o în WordPress">{{.New}}, cere licență</span>{{else}}<span class="badge warn">nouă: {{.New}}</span>{{end}}{{end}}<div class="cell-sub" title="{{.About}}">{{.Slug}}{{if .Author}} · {{.Author}}{{end}}{{if .Parent}} · temă copil pentru {{.Parent}}{{end}}</div>{{if .Error}}<div class="cell-sub"><span class="badge err">{{.Error}}</span></div>{{end}}</td>
+      <td><b>{{.Name}}</b> {{if .Active}}<span class="badge on">{{if eq $k "plugin"}}activ{{else}}activă{{end}}</span>{{else if .Used}}<span class="badge info">folosită de tema activă</span>{{else}}<span class="badge">{{if eq $k "plugin"}}inactiv{{else}}inactivă{{end}}</span>{{end}}{{if .New}} {{if .Locked}}<span class="badge warn" title="Activează licența în wp-admin sau urcă mai jos arhiva .zip cu versiunea nouă">{{.New}}, cere licență</span>{{else}}<span class="badge warn">nouă: {{.New}}</span>{{end}}{{end}}<div class="cell-sub" title="{{.About}}">{{.Slug}}{{if .Author}} · {{.Author}}{{end}}{{if .Parent}} · temă copil pentru {{.Parent}}{{end}}</div>{{if .Error}}<div class="cell-sub"><span class="badge err">{{.Error}}</span></div>{{end}}</td>
       <td class="hide-sm">{{.Version}}</td>
       <td class="hide-sm">{{if .Auto}}<button class="ghost sm" form="wp-bulk" formaction="{{$base}}{{$k}}-auto?on=0" name="only" value="{{.Slug}}" title="Oprește actualizarea automată"{{if $d.Busy}} disabled{{end}}><svg><use href="/static/icons.svg#check"/></svg>Pornită</button>{{else}}<button class="ghost sm" form="wp-bulk" formaction="{{$base}}{{$k}}-auto?on=1" name="only" value="{{.Slug}}" title="Pornește actualizarea automată"{{if $d.Busy}} disabled{{end}}>Oprită</button>{{end}}</td>
       <td class="actions">
@@ -62,7 +62,7 @@
     <label class="check"><input type="checkbox" name="activate" value="1"> Activează după instalare</label>
     <button class="ghost"{{if .Busy}} disabled{{end}}><svg><use href="/static/icons.svg#upload"/></svg>Urcă și instalează</button>
   </form>
-  <p class="note wp-row"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Arhiva e scanată de antivirus. Dacă {{if eq $k "plugin"}}pluginul există{{else}}tema există{{end}} deja, e înlocuit{{if eq $k "theme"}}ă{{end}} cu versiunea din arhivă. Dacă activarea strică site-ul, panoul o anulează singur.</span></p>
+  <p class="note wp-row"><svg class="i i-sm"><use href="/static/icons.svg#info"/></svg><span>Arhiva e scanată de antivirus. Dacă {{if eq $k "plugin"}}pluginul există{{else}}tema există{{end}} deja, e înlocuit{{if eq $k "theme"}}ă{{end}} cu versiunea din arhivă, iar setările rămân: așa actualizezi și cele plătite, fără licență activă pe site. Dacă noua versiune strică site-ul, panoul revine la cea veche.</span></p>
 </section>
 {{end}}
 
