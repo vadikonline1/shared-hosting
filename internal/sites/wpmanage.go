@@ -3,9 +3,11 @@ package sites
 import (
 	"archive/zip"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"log"
 	"net/http"
 	"os"
@@ -1197,9 +1199,50 @@ const wpMaintenance = "<?php $upgrading = time();\n"
 func (j *wpJob) maintenance(_ context.Context, o WPOpts) error {
 	p := j.t.pub + "/.maintenance"
 	if o.On {
+		j.maintenancePage()
 		return j.fm.WriteText(p, wpMaintenance)
 	}
-	return j.fm.Remove(p)
+	if err := j.fm.Remove(p); err != nil {
+		return err
+	}
+	if page := j.t.pub + wpMaintPage; j.ownMaintPage(page) {
+		return j.fm.Remove(page)
+	}
+	return nil
+}
+
+// WordPress shows this file instead of its own line of text.
+const (
+	wpMaintPage = "/wp-content/maintenance.php"
+	wpMaintMark = "<?php // hpanel: pagina de mentenanță\n"
+	wpMaintHead = `http_response_code(503);
+header('Content-Type: text/html; charset=utf-8');
+header('Retry-After: 600');
+header('Cache-Control: no-store');
+header('X-LiteSpeed-Cache-Control: no-cache');
+?>
+`
+)
+
+//go:embed maintenance.html
+var maintenanceHTML string
+
+// maintenancePage puts the page in place, unless the site has one of its own.
+// Without it WordPress still answers, with its plain text.
+func (j *wpJob) maintenancePage() {
+	p := j.t.pub + wpMaintPage
+	if _, err := j.fm.Stat(p); err == nil && !j.ownMaintPage(p) {
+		return
+	}
+	page := wpMaintMark + wpMaintHead + strings.ReplaceAll(maintenanceHTML, "{{domain}}", html.EscapeString(j.t.host))
+	if err := j.fm.WriteText(p, page); err != nil {
+		log.Printf("%s: pagina de mentenanță: %v", j.t.host, err)
+	}
+}
+
+func (j *wpJob) ownMaintPage(p string) bool {
+	s, err := j.fm.ReadText(p)
+	return err == nil && strings.HasPrefix(s, wpMaintMark)
 }
 
 // constants changes wp-config.php. The panel does it: the site's own PHP
