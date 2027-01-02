@@ -92,6 +92,7 @@ func (s *Server) ExpireLoop(ctx context.Context) {
 }
 
 func (s *Server) expireTemporary(now time.Time) {
+	s.parts.expire(now)
 	if n, err := s.Store.DeleteExpiredSFTPUsers(now); err != nil {
 		log.Printf("conturi SFTP expirate: %v", err)
 	} else if n > 0 {

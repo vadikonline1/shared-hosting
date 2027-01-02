@@ -368,7 +368,7 @@ func (s *Server) wpZip(r *http.Request, site *store.Site) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := s.scan(r, site, fm, staged, name); err != nil {
+	if err := s.scan(r.Context(), uploaderOf(r), site, fm, staged, name); err != nil {
 		_ = fm.RemoveOne(staged)
 		return "", err
 	}

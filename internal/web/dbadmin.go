@@ -267,6 +267,23 @@ func (s *Server) dbAdmin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if proxy == a.pma {
+		owner := auth.TokenHash(token) + "|" + prefix
+		if s.toolParts(w, r, t.path, owner) {
+			return
+		}
+		if hasParts(r) {
+			whole, f, err := s.parts.swap(r, owner)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			defer f.Close()
+			ctx, cancel := toolImportCtx(r.Context())
+			defer cancel()
+			r = whole.WithContext(ctx)
+		}
+	}
 	if t.user, t.pass, err = s.dbToolAccount(r.Context(), d); err != nil {
 		log.Printf("dbadmin %s: %v", d.Name, err)
 		http.Error(w, "Baza de date nu poate fi deschisă: "+err.Error(), http.StatusBadGateway)

@@ -695,6 +695,28 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 			return longDone{to: fmt.Sprintf("/sites/%d/files?p=%s", site.ID, urlq(dst)), msg: msg}
 		})
 		return
+	case "upload":
+		if !files.UploadAllowed(dir) {
+			back(w, r, to, files.ErrUploadDir, "")
+			return
+		}
+		list, err := stage(r, fm)
+		if err != nil {
+			back(w, r, to, err, "")
+			return
+		}
+		by, extract := uploaderOf(r), r.FormValue("extract") == "1"
+		// Scanning and unpacking can take longer than the browser waits.
+		s.long(w, r, to, site.Domain+": încărcarea fișierelor", site.ID, func(ctx context.Context) longDone {
+			fm, err := files.Open(s.Sites.OLS.SiteRoot(site.Domain)) // the page's own is closed by then
+			if err != nil {
+				return longDone{to: to, err: err}
+			}
+			defer fm.Close()
+			msg, err := s.upload(ctx, by, site, fm, dir, list, extract)
+			return longDone{to: to, msg: msg, err: err}
+		})
+		return
 	case "unpack":
 		p, dst, replace := files.Clean(r.FormValue("path")), files.Clean(r.FormValue("to")), r.FormValue("replace") == "1"
 		s.long(w, r, to, site.Domain+": dezarhivarea "+path.Base(p), site.ID, func(ctx context.Context) longDone {
@@ -720,12 +742,6 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var msg string
 	switch r.PathValue("op") {
-	case "upload":
-		if r.MultipartForm == nil {
-			err = fmt.Errorf("lipsește fișierul")
-			break
-		}
-		msg, err = s.upload(r, site, fm, dir)
 	case "mkdir":
 		err = fm.Mkdir(path.Join(dir, r.FormValue("name")))
 		msg = "Director creat"

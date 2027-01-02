@@ -759,6 +759,7 @@ func serve(cfg *config.Config, cfgPath string, r *ols.Renderer) {
 		Shield:          sh,
 		AdminEmail:      cfg.SMTP.To,
 		Channels:        personalChannels(cfg, m.Store),
+		UploadDir:       filepath.Join(cfg.DataDir, "uploads"),
 	}
 	if r.PMAOn() || cfg.PGAdmin.Socket != "" && m.PG != nil {
 		srv.DBAdmin = &web.DBAdmin{PMASecret: cfg.PHPMyAdmin.Secret}

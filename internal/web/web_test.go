@@ -383,7 +383,7 @@ func newEnv(t *testing.T) *env {
 			return []string{"203.0.113.7"}, nil
 		},
 		Mail: &mail.Dir{Path: e.mailDir, VmailDir: e.vmail, ReloadTrigger: filepath.Join(d, "mail-reload")}, MailHost: "panel.host.ro"}
-	s := &Server{Auth: auth.New(st), Sites: m, Store: st, PanelHost: "panel.host.ro", PHP: "8.5", SFTPListen: ":2222"}
+	s := &Server{Auth: auth.New(st), Sites: m, Store: st, PanelHost: "panel.host.ro", PHP: "8.5", SFTPListen: ":2222", UploadDir: filepath.Join(d, "uploads")}
 	e.srv = s
 	h, err := s.Handler()
 	if err != nil {

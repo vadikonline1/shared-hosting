@@ -89,7 +89,10 @@ type Server struct {
 	Channels *notify.Personal
 	// TelegramURL replaces https://api.telegram.org (tests).
 	TelegramURL string
+	// UploadDir holds large forms while their parts arrive (parts.go).
+	UploadDir string
 
+	parts bodyParts
 	pages map[string]*template.Template
 }
 
@@ -198,6 +201,7 @@ var funcs = template.FuncMap{
 }
 
 func (s *Server) Handler() (http.Handler, error) {
+	s.initParts()
 	s.pages = map[string]*template.Template{}
 	for _, p := range []string{"login", "login2fa", "loginemail", "dashboard", "sites", "site", "files", "edit", "logs", "settings", "backups", "sitebackups", "install", "laravel", "wordpress", "opencloud", "account", "users", "firewall", "services", "terminal", "quarantine", "maillog", "malware", "shield", "dbfull", "health", "uninstall", "vulns", "attacks", "access", "view", "cfzones", "cfimport"} {
 		t, err := template.New("layout.html").Funcs(funcs).Funcs(template.FuncMap{"https": s.https, "domains": s.domains, "subSites": s.subSites}).ParseFS(tplFS, "templates/layout.html", "templates/partials.html", "templates/channels.html", "templates/"+p+".html")
@@ -407,10 +411,34 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			s.refuseAccess(w, r)
 			return
 		}
+		if r.Method == http.MethodPost && r.URL.Path == partsURL {
+			if !auth.CSRFValid(csrf, r.Header.Get("X-CSRF")) {
+				http.Error(w, "token CSRF invalid, reîncarcă pagina", http.StatusForbidden)
+				return
+			}
+			s.parts.receive(w, r, auth.TokenHash(token), maxBody)
+			return
+		}
 		if r.Method == http.MethodPost {
+			limit := int64(maxDirect)
+			if hasParts(r) {
+				whole, f, err := s.parts.swap(r, auth.TokenHash(token))
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				defer f.Close()
+				r, limit = whole, maxBody
+				// The server removes only the files of its own request.
+				defer func() {
+					if whole.MultipartForm != nil {
+						_ = whole.MultipartForm.RemoveAll()
+					}
+				}()
+			}
 			// Uploads are multipart; ParseMultipartForm makes FormValue see them.
 			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
-				r.Body = http.MaxBytesReader(w, r.Body, 512<<20)
+				r.Body = http.MaxBytesReader(w, r.Body, limit)
 				if err := r.ParseMultipartForm(32 << 20); err != nil {
 					http.Error(w, "upload prea mare sau invalid", http.StatusBadRequest)
 					return
