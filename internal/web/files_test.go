@@ -253,3 +253,99 @@ func TestDeleteMany(t *testing.T) {
 		t.Error(m)
 	}
 }
+
+func TestArchiveFiles(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	e.post("/sites", url.Values{"domain": {"shop.ro"}, "kind": {"php"}})
+	site := filepath.Join(e.root, "shop.ro")
+	read := func(p string) string {
+		b, _ := os.ReadFile(filepath.Join(site, p))
+		return string(b)
+	}
+	const d = "public_html/shop.ro"
+	write := func(p, s string) {
+		t.Helper()
+		os.MkdirAll(filepath.Dir(filepath.Join(site, p)), 0o755)
+		if err := os.WriteFile(filepath.Join(site, p), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pack := func(to, name, format string, paths ...string) string {
+		t.Helper()
+		_, body := e.post("/sites/1/files/archive", url.Values{"dir": {d}, "to": {to}, "name": {name}, "format": {format}, "path": paths})
+		return body
+	}
+	unpack := func(p, to, replace string) string {
+		t.Helper()
+		_, body := e.post("/sites/1/files/unpack", url.Values{"dir": {d}, "to": {to}, "path": {p}, "replace": {replace}})
+		return body
+	}
+	write(d+"/app/index.php", "i")
+	write(d+"/app/inc/șir nou.txt", "s")
+	os.Symlink("index.php", filepath.Join(site, d, "app/link"))
+	e.post("/sites/1/files/save", url.Values{"path": {d + "/app/.env"}, "content": {"A=1"}})
+
+	for _, format := range []string{"zip", "tar.gz"} {
+		a := "private_html/app." + format
+		if body := pack("private_html", "app", format, d+"/app"); !strings.Contains(body, "Arhivă creată: "+a) {
+			t.Fatal(format, "not made")
+		}
+		to := "private_html/" + format // made by unpacking
+		unpack(a, to, "")
+		if read(to+"/app/index.php") != "i" || read(to+"/app/inc/șir nou.txt") != "s" || read(to+"/app/.env") != "A=1" {
+			t.Error(format, "not unpacked")
+		}
+	}
+	if body := pack("private_html", "app.zip", "zip", d+"/app"); !strings.Contains(body, "există deja: app.zip") {
+		t.Error("archive replaced")
+	}
+	if body := pack(d, "x", "zip", "private_html"); !strings.Contains(body, "e privat") {
+		t.Error("private files in a public archive")
+	}
+	if body := pack("private_html", "../x", "zip", d+"/app"); !strings.Contains(body, "nume de arhivă invalid") {
+		t.Error("bad name accepted")
+	}
+	// The whole public_html, without the secret, in a public place.
+	if body := pack(d, "tot", "zip", "public_html"); !strings.Contains(body, "fără 1 fișier(e) secrete") {
+		t.Error("no note about the secret")
+	}
+	unpack(d+"/tot.zip", "tmp/tot", "")
+	if read("tmp/tot/public_html/shop.ro/app/index.php") != "i" || read("tmp/tot/public_html/shop.ro/app/.env") != "" {
+		t.Error("wrong public archive")
+	}
+
+	// Over what exists: refused whole, or joined.
+	write(d+"/app/index.php", "new")
+	write(d+"/app/mine.txt", "m")
+	os.Remove(filepath.Join(site, d, "app/inc/șir nou.txt"))
+	if body := unpack("private_html/app.zip", d, ""); !strings.Contains(body, "există deja: ") || !strings.Contains(body, "app/index.php") {
+		t.Error("no conflict")
+	}
+	if read(d+"/app/index.php") != "new" || read(d+"/app/inc/șir nou.txt") != "" {
+		t.Fatal("unpacked anyway")
+	}
+	unpack("private_html/app.zip", d, "1")
+	if read(d+"/app/index.php") != "i" || read(d+"/app/inc/șir nou.txt") != "s" || read(d+"/app/mine.txt") != "m" || read(d+"/app/.env") != "A=1" {
+		t.Error("not joined")
+	}
+	if fi, err := os.Lstat(filepath.Join(site, d, "app/.env")); err != nil || fi.Mode().IsRegular() {
+		t.Error("the unpacked secret stayed public")
+	}
+	// A directory where the archive has a file: nothing changes.
+	os.Remove(filepath.Join(site, d, "app/index.php"))
+	write(d+"/app/index.php/x", "x")
+	if body := unpack("private_html/app.zip", d, "1"); !strings.Contains(body, "e un director") || read(d+"/app/index.php/x") != "x" {
+		t.Error("directory replaced")
+	}
+	write(d+"/bad.zip", "no zip")
+	if body := unpack(d+"/bad.zip", d+"/bad", ""); !strings.Contains(body, "nu am dezarhivat nimic") {
+		t.Error("bad archive accepted")
+	}
+	if body := unpack("private_html/app.zip", "logs", ""); !strings.Contains(body, "nu se poate dezarhiva în") {
+		t.Error("unpacked in logs")
+	}
+	if m, _ := filepath.Glob(filepath.Join(site, "tmp/copiere-*")); m != nil {
+		t.Error(m)
+	}
+}

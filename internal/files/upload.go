@@ -186,6 +186,9 @@ func (f *FM) extractZip(zr *zip.Reader, dir string) (int, error) {
 		case !m.IsRegular():
 			continue // links, devices
 		}
+		if e.Flags&1 != 0 {
+			return n, errors.New("arhiva are parolă și nu se poate dezarhiva aici")
+		}
 		if err := b.take(int64(e.UncompressedSize64)); err != nil {
 			return n, err
 		}

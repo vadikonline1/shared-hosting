@@ -679,6 +679,30 @@ func (s *Server) fileOp(w http.ResponseWriter, r *http.Request) {
 			return longDone{to: fmt.Sprintf("/sites/%d/files?p=%s", site.ID, urlq(dst)), msg: fmt.Sprintf("Copiate în %s: %d", dst, n) + s.sweptNote(site.ID)}
 		})
 		return
+	case "archive":
+		paths, dst, name, gz := r.Form["path"], files.Clean(r.FormValue("to")), r.FormValue("name"), r.FormValue("format") == "tar.gz"
+		s.long(w, r, to, site.Domain+": arhivarea", site.ID, func(ctx context.Context) longDone {
+			out, left, err := s.Sites.ArchiveFiles(ctx, site.ID, paths, dst, name, gz)
+			if err != nil {
+				return longDone{to: to, err: err}
+			}
+			msg := "Arhivă creată: " + out
+			if left > 0 {
+				msg += fmt.Sprintf("; fără %d fișier(e) secrete, pentru că arhiva e în public_html/", left)
+			}
+			return longDone{to: fmt.Sprintf("/sites/%d/files?p=%s", site.ID, urlq(dst)), msg: msg}
+		})
+		return
+	case "unpack":
+		p, dst, replace := files.Clean(r.FormValue("path")), files.Clean(r.FormValue("to")), r.FormValue("replace") == "1"
+		s.long(w, r, to, site.Domain+": dezarhivarea "+path.Base(p), site.ID, func(ctx context.Context) longDone {
+			n, err := s.Sites.UnpackFile(ctx, site.ID, p, dst, replace)
+			if err != nil {
+				return longDone{to: to, err: err}
+			}
+			return longDone{to: fmt.Sprintf("/sites/%d/files?p=%s", site.ID, urlq(dst)), msg: fmt.Sprintf("%s: %d fișier(e) dezarhivate în %s", path.Base(p), n, dst) + s.sweptNote(site.ID)}
+		})
+		return
 	case "delete-many":
 		paths := r.Form["path"]
 		s.long(w, r, to, site.Domain+": ștergerea fișierelor", site.ID, func(context.Context) longDone {
