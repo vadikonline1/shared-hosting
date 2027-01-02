@@ -1,4 +1,4 @@
-{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>WordPress</span>{{end}}
+{{define "crumbs"}}{{template "siteCrumbs"}}{{template "hostCrumb" .}}<span>WordPress</span>{{end}}
 
 {{define "wpf"}}<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="tab" value="{{.Tab}}">{{end}}
 
@@ -89,9 +89,6 @@
 {{else}}
 {{$v := .Data.WP}}{{$busy := .Data.Busy}}{{$h := $v.Host}}{{$base := printf "/sites/%d/wordpress" $s.ID}}
 {{$f := dict "CSRF" .CSRF "Host" $h.Host "Tab" $v.Tab}}
-{{if gt (len .Data.Hosts) 1}}<form method="get" action="{{$base}}" class="row wp-row wp-host">
-  <label>Domeniu<select name="host">{{range .Data.Hosts}}<option value="{{.Host}}"{{if eq .Host $h.Host}} selected{{end}}>{{.Host}}{{if .WordPress}} (WordPress){{end}}</option>{{end}}</select></label>
-  <input type="hidden" name="tab" value="{{$v.Tab}}"><button class="ghost">Arată</button></form>{{end}}
 {{with .Data.Run}}
 {{if .Running}}<section class="card">
   <div class="alert info" data-poll="{{$base}}/state"><svg class="i"><use href="/static/icons.svg#clock"/></svg><div>{{.Title}} în {{.Host}}: <span data-step>{{.Step}}</span>…</div></div>

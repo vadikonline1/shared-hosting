@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 )
@@ -15,7 +17,16 @@ func (s *Server) laravelPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]any{"Site": site, "Off": s.Sites.LaravelOff(site)}
 	if data["Off"] == "" {
-		data["Hosts"] = s.Sites.LaravelHosts(r.Context(), site)
+		all := s.Sites.LaravelHosts(r.Context(), site)
+		name := r.URL.Query().Get("host")
+		if name == "" { // old links: the first domain with a project
+			i := slices.IndexFunc(all, func(h sites.LaravelHost) bool { return h.WebDir != "" || len(h.Projects) > 0 })
+			if i > 0 {
+				name = all[i].Host
+			}
+		}
+		h := s.hostView(r, site, name)
+		data["H"], data["Hosts"] = h, slices.DeleteFunc(all, func(x sites.LaravelHost) bool { return x.ID != h.ID })
 		data["Run"] = s.Sites.LaravelRun(site)
 		data["Output"] = s.Sites.LaravelOutput(site.ID)
 		data["Ops"] = sites.LaravelOps
@@ -74,5 +85,5 @@ func (s *Server) laravelOp(w http.ResponseWriter, r *http.Request) {
 		err = s.Sites.StartLaravel(site.ID, host, op, sites.LaravelOpts{
 			Sub: r.FormValue("sub"), NewDB: r.FormValue("newdb") == "1", Migrate: r.FormValue("migrate") == "1"})
 	}
-	back(w, r, fmt.Sprintf("/sites/%d/laravel", site.ID), err, msg)
+	back(w, r, fmt.Sprintf("/sites/%d/laravel?host=%s", site.ID, url.QueryEscape(host)), err, msg)
 }

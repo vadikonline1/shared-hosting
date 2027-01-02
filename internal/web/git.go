@@ -52,7 +52,11 @@ func (s *Server) gitSave(w http.ResponseWriter, r *http.Request) {
 		Token: r.FormValue("token"), KeepToken: r.FormValue("clear_token") != "1",
 		Target: r.FormValue("target"), Keep: r.FormValue("keep"), Interval: iv,
 	})
-	back(w, r, fmt.Sprintf("/sites/%d#git", site.ID), err, "Setările Git au fost salvate")
+	to := fmt.Sprintf("/sites/%d#git", site.ID)
+	if err == nil {
+		to = hostPage(site, s.Sites.GitHost(site, r.FormValue("target")), "git")
+	}
+	back(w, r, to, err, "Setările Git au fost salvate")
 }
 
 func (s *Server) gitDeploy(w http.ResponseWriter, r *http.Request) {

@@ -1,4 +1,4 @@
-{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><a href="/sites/{{.Data.Site.ID}}/files?p={{parent .Data.Path}}">Fișiere</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>{{.Data.Path}}</span>{{end}}
+{{define "crumbs"}}{{template "siteCrumbs"}}{{template "hostCrumb" .}}<a href="/sites/{{.Data.Site.ID}}/files?p={{parent .Data.Path}}">Fișiere</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>{{.Data.Path}}</span>{{end}}
 {{define "content"}}
 {{$s := .Data.Site}}
 <form method="post" action="/sites/{{$s.ID}}/files/save">

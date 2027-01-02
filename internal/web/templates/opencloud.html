@@ -1,4 +1,4 @@
-{{define "crumbs"}}{{template "siteCrumbs"}}<a href="/sites/{{.Data.Site.ID}}">{{.Data.Site.Domain}}</a><svg><use href="/static/icons.svg#chevron-right"/></svg><span>OpenCloud</span>{{end}}
+{{define "crumbs"}}{{template "siteCrumbs"}}{{template "hostCrumb" .}}<span>OpenCloud</span>{{end}}
 {{define "content"}}
 {{$s := .Data.Site}}{{$c := .Data.C}}{{$has := .Data.Has}}{{$on := .Data.Installed}}{{$busy := false}}
 {{template "siteHead" .}}

@@ -157,7 +157,7 @@ func (m *Manager) LaravelHosts(ctx context.Context, site *store.Site) []LaravelH
 	var out []LaravelHost
 	for _, h := range m.Hosts(site) {
 		x := LaravelHost{HostInfo: h, Lost: h.WebDir != ""}
-		for _, p := range laravel.Find(fm, h.Dir) {
+		for _, p := range m.ownLaravel(site, h.Dir, laravel.Find(fm, h.Dir)) {
 			v := LaravelProject{Project: p, On: h.WebDir == p.WebDir(), PHPOK: laravel.AllowsPHP(p.PHP, site.PHPVersion)}
 			if v.On {
 				x.Lost = false
@@ -200,7 +200,7 @@ func (m *Manager) LaravelFound(site *store.Site) (out []string) {
 	defer fm.Close()
 	hosts, _ := m.Store.SiteHosts(site.ID)
 	look := func(host, dir, web string) {
-		if web == "" && len(laravel.Find(fm, dir)) > 0 {
+		if web == "" && len(m.ownLaravel(site, dir, laravel.Find(fm, dir))) > 0 {
 			out = append(out, host)
 		}
 	}

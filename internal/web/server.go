@@ -472,13 +472,14 @@ func clientIP(r *http.Request) string {
 }
 
 type page struct {
-	Path      string
-	Firewall  bool
-	User      string
-	Admin     bool
-	Title     string
-	Apps      bool
-	DockerTab bool // the site on the page has a Docker project
+	Path     string
+	Firewall bool
+	User     string
+	Admin    bool
+	Title    string
+	Apps     bool
+	// H is the domain that a page of a site is about.
+	H         *hostView
 	CSRF      string
 	Login     string // loginMark
 	PanelHost string
@@ -556,7 +557,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	p := page{}
 	if m, ok := data.(map[string]any); ok && s.Sites != nil {
 		if site, ok := m["Site"].(*store.Site); ok && site != nil {
-			p.DockerTab = s.Sites.HasDocker(site)
+			if p.H, _ = m["H"].(*hostView); p.H == nil {
+				p.H = s.hostView(r, site, s.askedHost(r, site))
+			}
+			if p.H.ID != 0 {
+				title = strings.Replace(title, site.Domain, p.H.Host, 1)
+			}
 		}
 	}
 	if u := user(r); u != nil {
@@ -575,7 +581,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 			p.Attacks = s.attacksNow(u)
 		}
 	}
-	if err := s.pages[name].Execute(w, page{DockerTab: p.DockerTab, Limited: p.Limited, AskConfirm: p.AskConfirm, Attacks: p.Attacks, ShieldOn: s.Shield != nil, WAFOn: s.Sites != nil && s.Sites.WAFOn(), Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, Login: loginMark(csrf), PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
+	if err := s.pages[name].Execute(w, page{H: p.H, Limited: p.Limited, AskConfirm: p.AskConfirm, Attacks: p.Attacks, ShieldOn: s.Shield != nil, WAFOn: s.Sites != nil && s.Sites.WAFOn(), Quarantined: p.Quarantined, MailAlerts: p.MailAlerts, Malware: p.Malware, Down: p.Down, Vulnerable: p.Vulnerable, Path: r.URL.Path, User: p.User, Admin: p.Admin, Title: title, Apps: s.Sites != nil && s.Sites.Apps != nil, CSRF: csrf, Login: loginMark(csrf), PanelHost: s.PanelHost, Flash: flash, Error: errMsg, Data: data, Firewall: s.FirewallRules != ""}); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }
@@ -607,7 +613,7 @@ func back(w http.ResponseWriter, r *http.Request, to string, err error, ok strin
 	if v != "" {
 		http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: urlq(v), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	}
-	http.Redirect(w, r, to, http.StatusSeeOther)
+	http.Redirect(w, r, keepHost(r, to), http.StatusSeeOther)
 }
 
 func idParam(r *http.Request, name string) (int64, error) {

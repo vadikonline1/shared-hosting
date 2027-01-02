@@ -290,6 +290,8 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 	data["SSLAuto"] = s.Sites.SSLAuto()
 	s.botData(site, data)
 	s.wafData(site, data)
+	h := s.hostView(r, site, s.askedHost(r, site))
+	data["H"] = h
 	s.hostsData(site, data)
 	s.dockerData(r, site, data)
 	s.pythonData(site, data)
@@ -300,11 +302,11 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request) {
 		data["VulnBlock"] = b
 	}
 	data["MalwareOn"] = s.Sites.MalwareOn()
-	data["LaravelFound"] = s.Sites.LaravelFound(site)
 	data["MalwareOpen"] = s.Store.OpenMalwareCount(site.ID)
 	s.gitData(r, site, data)
 	s.dnsData(r, site, data)
 	s.secretsData(site, data)
+	s.onlyHost(h, data)
 	data["PGOn"] = s.Sites.PG != nil
 	data["DBAdmin"] = s.DBAdmin
 	s.render(w, r, "site", site.Domain, data, "", "")
