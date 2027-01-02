@@ -27,7 +27,8 @@ const SettingBackupHour = "backup_hour"
 // DBDumper dumps and imports databases (dbm.Dumper in production).
 type DBDumper interface {
 	Dump(ctx context.Context, db, path string) error
-	Import(ctx context.Context, db string, r io.Reader) error
+	// Import uses the database's tool account (DBToolAccess).
+	Import(ctx context.Context, db, password string, r io.Reader) error
 }
 
 // Backups holds what the backup feature needs; nil disables it.

@@ -284,7 +284,10 @@ func (s *Server) dbAdmin(w http.ResponseWriter, r *http.Request) {
 			r = whole.WithContext(ctx)
 		}
 	}
-	if t.user, t.pass, err = s.dbToolAccount(r.Context(), d); err != nil {
+	// The panel's button opens "/": that always sets the account right, if
+	// something (a password changed in phpMyAdmin) made it unusable.
+	opening := r.Method == http.MethodGet && t.path == "/"
+	if t.user, t.pass, err = s.dbToolAccount(r.Context(), d, opening); err != nil {
 		log.Printf("dbadmin %s: %v", d.Name, err)
 		http.Error(w, "Baza de date nu poate fi deschisă: "+err.Error(), http.StatusBadGateway)
 		return
@@ -304,14 +307,15 @@ func (s *Server) dbAdmin(w http.ResponseWriter, r *http.Request) {
 	proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), dbTargetKey{}, t)))
 }
 
-// dbToolAccount prepares the database's tool account once per panel start.
-func (s *Server) dbToolAccount(ctx context.Context, d *store.Database) (string, string, error) {
+// dbToolAccount prepares the database's tool account once per panel start,
+// and again each time the tool is opened (fresh).
+func (s *Server) dbToolAccount(ctx context.Context, d *store.Database, fresh bool) (string, string, error) {
 	a := s.DBAdmin
 	key := fmt.Sprintf("%s:%d:%s", d.Engine, d.ID, d.Name)
 	a.mu.Lock()
 	c, ok := a.creds[key]
 	a.mu.Unlock()
-	if ok {
+	if ok && !fresh {
 		return c[0], c[1], nil
 	}
 	user, pass, err := s.Sites.DBToolAccess(ctx, d)
