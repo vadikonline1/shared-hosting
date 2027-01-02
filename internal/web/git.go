@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vadikonline1/shared-hosting/internal/gitsync"
 	"github.com/vadikonline1/shared-hosting/internal/sites"
 	"github.com/vadikonline1/shared-hosting/internal/store"
 )
@@ -45,7 +47,7 @@ func (s *Server) gitSave(w http.ResponseWriter, r *http.Request) {
 	}
 	iv, _ := strconv.Atoi(r.FormValue("interval"))
 	err := s.Sites.SaveGit(site.ID, sites.GitOpts{
-		URL: r.FormValue("url"), Mode: r.FormValue("mode"), Branch: r.FormValue("branch"),
+		URL: r.FormValue("url"), Mode: r.FormValue("mode"), Branch: r.FormValue("branch"), Variant: r.FormValue("variant"),
 		Token: r.FormValue("token"), KeepToken: r.FormValue("clear_token") != "1",
 		Target: r.FormValue("target"), Keep: r.FormValue("keep"), Interval: iv,
 	})
@@ -67,6 +69,9 @@ func (s *Server) gitDeploy(w http.ResponseWriter, r *http.Request) {
 		}
 		msg := "Deploy făcut: commit " + sha + ". Fișierele vechi sunt în backup/git/."
 		if g, gerr := s.Store.SiteGit(site.ID); gerr == nil {
+			if g.Mode == "release" {
+				msg = "Deploy făcut: " + strings.TrimPrefix(g.LastRef, "refs/tags/") + ". Fișierele vechi sunt în backup/git/."
+			}
 			for _, v := range s.Sites.DockerFound(site) {
 				if v.DocRoot == g.Target {
 					msg += " Proiectul are " + v.File() + ": alege în secțiunea Docker dacă rulează în Docker, ca website sau amândouă."
@@ -75,6 +80,27 @@ func (s *Server) gitDeploy(w http.ResponseWriter, r *http.Request) {
 		}
 		return longDone{to, msg, err}
 	})
+}
+
+// gitVariants answers with the archives and tag series of the newest release,
+// for the address in the form (not saved yet).
+func (s *Server) gitVariants(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	list, err := s.Sites.GitVariants(ctx, site.ID, r.FormValue("url"), r.FormValue("token"))
+	out := struct {
+		Variants []gitsync.Variant `json:"variants"`
+		Error    string            `json:"error,omitempty"`
+	}{Variants: list}
+	if err != nil {
+		out.Error = err.Error()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // gitHook is the public webhook: POST /hooks/git/{id}/{secret}. It only

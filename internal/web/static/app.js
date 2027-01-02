@@ -305,6 +305,31 @@
       }).catch(() => { if (wait) wait.hidden = true; });
     });
 
+    // Git form: fields per source, and the archives of the newest release.
+    $$(".git-form").forEach((form) => {
+      const mode = form.elements.mode, pick = form.elements.variant, say = $("[data-found]", form), find = $("[data-find]", form);
+      const show = () => $$("[data-mode]", form).forEach((el) => { el.hidden = el.dataset.mode !== mode.value; });
+      mode.addEventListener("change", show);
+      show();
+      find.addEventListener("click", async () => {
+        if (!form.elements.url.reportValidity()) return;
+        find.disabled = true;
+        say.textContent = "Se caută…";
+        try {
+          const r = await fetch(form.dataset.variants, { method: "POST", body: new URLSearchParams(new FormData(form)), redirect: "error" });
+          if (!r.ok) throw new Error();
+          const j = await r.json(), list = j.variants || [], was = pick.value;
+          if (j.error) { say.textContent = j.error; return; }
+          if (!list.length) { say.textContent = "Release-urile nu au arhive atașate: se ia codul sursă."; return; }
+          const all = list.map((v) => new Option(v.name + " (" + v.from + ")", v.name));
+          if (was && !list.some((v) => v.name === was)) all.push(new Option(was, was));
+          pick.replaceChildren(pick.options[0], ...all);
+          pick.value = was;
+          say.textContent = "Găsite: " + list.map((v) => v.name).join(", ") + ". Alege una și salvează.";
+        } catch { say.textContent = "Lista nu a putut fi citită. Încearcă din nou."; } finally { find.disabled = false; }
+      });
+    });
+
     // Copy buttons: <button data-copy="text"><span>label</span></button>.
     $$("[data-copy]").forEach((b) => b.addEventListener("click", () => {
       if (!navigator.clipboard) return;
