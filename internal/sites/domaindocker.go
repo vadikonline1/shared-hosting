@@ -682,7 +682,7 @@ func (m *Manager) buildDomain(ctx context.Context, x *dockerDomain, d *store.Dom
 		return m.settled(ctx, name)
 	}
 	err = start(false)
-	if err != nil && deniedRe.MatchString(err.Error()) && m.panelOwned(x.site, data) {
+	if err != nil && deniedRe.MatchString(err.Error()) && m.strangers(data) {
 		// Files of the project that the program wants to be its own.
 		log.Printf("%s: %v; datele proiectului trec la utilizatorul containerului", x.host, err)
 		if err := m.runContainers(ctx, x, d, "stop"); err != nil {
@@ -702,8 +702,9 @@ type handover struct {
 	dirs map[string]string // new directory -> the one put aside ("" = none)
 }
 
-// handOver puts aside the directories in data that are still the panel's, so
-// that Docker makes them again: the empty ones, or all of them.
+// handOver puts aside the directories in data that are not the containers' yet, so
+// that Docker makes them again: the empty ones, or all of them. The website
+// refuses names that start with .docker.
 func (m *Manager) handOver(site *store.Site, data []string, all bool) (*handover, error) {
 	h := &handover{dirs: map[string]string{}}
 	pass := map[string]string{}
@@ -717,10 +718,14 @@ func (m *Manager) handOver(site *store.Site, data []string, all bool) (*handover
 			m.passTo(site, pass, filepath.Dir(p), "rwx")
 			continue
 		}
-		if err != nil || !fi.IsDir() || !m.ownedHere(site, fi) || !all && !placeholder(p) {
+		if err != nil || !fi.IsDir() || m.theirs(fi) || !all && !placeholder(p) {
 			continue
 		}
-		old := filepath.Join(filepath.Dir(p), fmt.Sprintf(".hpanel-%s-%d", filepath.Base(p), time.Now().UnixNano()))
+		if err := readable(p); err != nil {
+			h.restore()
+			return nil, err
+		}
+		old := filepath.Join(filepath.Dir(p), fmt.Sprintf(".docker-%s-%d", filepath.Base(p), time.Now().UnixNano()))
 		if err := os.Rename(p, old); err != nil {
 			h.restore()
 			return nil, err
@@ -766,25 +771,71 @@ func (h *handover) done() {
 	}
 }
 
-// panelOwned reports whether some of the data is not the containers' yet.
-func (m *Manager) panelOwned(site *store.Site, data []string) bool {
+// strangers reports whether some of the data is not the containers' yet.
+func (m *Manager) strangers(data []string) bool {
 	return slices.ContainsFunc(data, func(p string) bool {
 		fi, err := os.Lstat(p)
-		return err == nil && fi.IsDir() && m.ownedHere(site, fi)
+		return err == nil && fi.IsDir() && !m.theirs(fi)
 	})
 }
 
-// ownedHere reports whether a file is the panel's or the site user's.
-func (m *Manager) ownedHere(site *store.Site, fi os.FileInfo) bool {
+// theirs reports whether a file belongs to the containers: to the user of the
+// rootless Docker, which is root in them, or to one of its subordinate ids.
+// Anyone else's, such as root's after a copy made on the server, is a
+// stranger's in them: even their root may not change its owner.
+func (m *Manager) theirs(fi os.FileInfo) bool {
 	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok {
+	if !ok || m.AppsUser == "" {
+		return ok && int(st.Uid) != os.Getuid()
+	}
+	u, err := user.Lookup(m.AppsUser)
+	if err != nil {
 		return false
 	}
-	if int(st.Uid) == os.Getuid() {
+	return idOf(st.Uid, u.Uid, "/etc/subuid", u.Username) && idOf(st.Gid, u.Gid, "/etc/subgid", u.Username)
+}
+
+func idOf(id uint32, own, file, name string) bool {
+	if strconv.FormatUint(uint64(id), 10) == own {
 		return true
 	}
-	u, err := user.Lookup(m.siteUser(site))
-	return err == nil && u.Uid == strconv.Itoa(int(st.Uid))
+	b, _ := os.ReadFile(file)
+	return inSubIDs(string(b), name, id)
+}
+
+// inSubIDs looks for id in the lines "name:first:count" of a user.
+func inSubIDs(list, name string, id uint32) bool {
+	for _, l := range strings.Split(list, "\n") {
+		f := strings.Split(strings.TrimSpace(l), ":")
+		if len(f) != 3 || f[0] != name {
+			continue
+		}
+		first, err1 := strconv.ParseUint(f[1], 10, 32)
+		n, err2 := strconv.ParseUint(f[2], 10, 33)
+		if err1 == nil && err2 == nil && uint64(id) >= first && uint64(id) < first+n {
+			return true
+		}
+	}
+	return false
+}
+
+// readable returns an error, with what the administrator can do, when the
+// panel may not read all the files of a directory that it has to copy.
+func readable(dir string) error {
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		f, err := os.Open(p)
+		if err == nil {
+			f.Close()
+		}
+		return err
+	})
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("folderul de date are alt proprietar și panelul nu îi poate citi fișierele (%v). Rulează o dată pe server: sudo chown -R hpanel: %s && sudo chmod -R u+rwX %s, apoi „Construiește din nou”", err, dir, dir)
 }
 
 // placeholder reports whether a directory has no files but those that keep
@@ -919,7 +970,7 @@ func (m *Manager) prepareImage(ctx context.Context, x *dockerDomain, d *store.Do
 		}
 		if real, err := filepath.EvalSymlinks(filepath.Join(m.OLS.SiteRoot(x.site.Domain), "data")); err == nil {
 			p := filepath.Join(real, x.host)
-			if fi, err := os.Lstat(p); err == nil && m.ownedHere(x.site, fi) {
+			if fi, err := os.Lstat(p); err == nil && !m.theirs(fi) {
 				m.grantApps(p)
 			}
 			pass := map[string]string{}
@@ -1118,7 +1169,7 @@ func (m *Manager) dockerKept(site *store.Site, fm *files.FM, target, stage strin
 		}
 		// What is the containers' own stays theirs, whatever the repository has.
 		fi, err := os.Lstat(filepath.Join(root, target, p))
-		if (err != nil || m.ownedHere(site, fi)) && brings(fm, stage+"/"+p) {
+		if (err != nil || !m.theirs(fi)) && brings(fm, stage+"/"+p) {
 			continue
 		}
 		out = append(out, p)
