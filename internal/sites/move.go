@@ -37,22 +37,14 @@ func MoveAllowed(dir string) bool {
 // of them or none, and nothing is overwritten. The secrets that the panel
 // took out of them follow. note is what the user should check afterwards.
 func (m *Manager) MoveFiles(siteID int64, paths []string, dst string) (n int, note string, err error) {
-	gmu, _ := gitLocks.LoadOrStore(siteID, &sync.Mutex{})
-	if !gmu.(*sync.Mutex).TryLock() {
-		return 0, "", errors.New("un import sau un deploy din Git rulează acum: încearcă după ce se termină")
-	}
-	defer gmu.(*sync.Mutex).Unlock()
-	smu, _ := sweepLocks.LoadOrStore(siteID, &sync.Mutex{})
-	smu.(*sync.Mutex).Lock()
-	defer smu.(*sync.Mutex).Unlock()
-
-	site, err := m.Store.Site(siteID)
+	site, unlock, err := m.lockFiles(siteID)
 	if err != nil {
 		return 0, "", err
 	}
-	if site.CMSStatus == "installing" {
-		return 0, "", errors.New("WordPress se instalează acum: încearcă după ce se termină")
-	}
+	defer unlock()
+	smu, _ := sweepLocks.LoadOrStore(siteID, &sync.Mutex{})
+	smu.(*sync.Mutex).Lock()
+	defer smu.(*sync.Mutex).Unlock()
 	if len(paths) == 0 {
 		return 0, "", errors.New("alege ce muți")
 	}
@@ -65,16 +57,9 @@ func (m *Manager) MoveFiles(siteID int64, paths []string, dst string) (n int, no
 		return 0, "", err
 	}
 	defer fm.Close()
-	if fi, err := fm.Stat(dst); err != nil || !fi.IsDir() {
-		return 0, "", fmt.Errorf("directorul %s nu există", dst)
-	}
-	ents, err := fm.ReadDir(dst)
+	taken, err := dirNames(fm, dst)
 	if err != nil {
 		return 0, "", err
-	}
-	taken := map[string]bool{}
-	for _, e := range ents {
-		taken[e.Name()] = true
 	}
 	roots := m.DocRoots(site)
 	var from, exist []string
@@ -96,12 +81,7 @@ func (m *Manager) MoveFiles(siteID int64, paths []string, dst string) (n int, no
 		from = append(from, p)
 	}
 	if len(exist) > 0 {
-		more := ""
-		if len(exist) > 5 {
-			more = fmt.Sprintf(" și încă %d", len(exist)-5)
-			exist = exist[:5]
-		}
-		return 0, "", fmt.Errorf("nu am mutat nimic, în %s există deja: %s%s", dst, strings.Join(exist, ", "), more)
+		return 0, "", existErr("mutat", dst, exist)
 	}
 	secrets, err := m.Store.SiteSecrets(siteID)
 	if err != nil {

@@ -50,7 +50,7 @@ func TestMoveFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(site, sg, "app-1.0/public/index.php"), []byte("i"), 0o644)
 	e.post("/sites/1/files/save", url.Values{"path": {sg + "/app-1.0/.env"}, "content": {"A=1"}})
 
-	if _, body := e.get("/sites/1/files?p=" + sg + "/app-1.0"); strings.Count(body, `form="fm-move-form"`) != 3 || !strings.Contains(body, `name="to" value="`+sg+`"`) {
+	if _, body := e.get("/sites/1/files?p=" + sg + "/app-1.0"); strings.Count(body, `form="fm-move-form" aria-label="Selectează`) != 3 || !strings.Contains(body, `data-to="`+sg+`"`) {
 		t.Fatal("no selection")
 	}
 	if _, body := e.get("/sites/1/files/dirs?p=" + sg); !strings.Contains(body, `"ok":true,"dirs":["app-1.0"]`) {
@@ -100,5 +100,156 @@ func TestMoveFiles(t *testing.T) {
 	}
 	if m, _ := filepath.Glob(filepath.Join(site, "private_html/*link*")); m != nil {
 		t.Fatal(m)
+	}
+}
+
+// Every directory in the path is a link, the current one too.
+func TestPathLinks(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	e.post("/sites", url.Values{"domain": {"shop.ro"}, "kind": {"php"}})
+	os.MkdirAll(filepath.Join(e.root, "shop.ro/private_html/din_public/a b&c"), 0o755)
+	_, body := e.get("/sites/1/files?p=private_html/din_public/a+b%26c")
+	for _, want := range []string{
+		`<a href="/sites/1/files?p=private_html">private_html</a>`,
+		`<a href="/sites/1/files?p=private_html%2fdin_public">din_public</a>`,
+		`<a href="/sites/1/files?p=private_html%2fdin_public%2fa%20b%26c" aria-current="page">a b&amp;c</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %s", want)
+		}
+	}
+	if _, body := e.get("/sites/1/files"); strings.Contains(body, "aria-current=\"page\">.<") {
+		t.Error("the root is a link to itself")
+	}
+}
+
+func TestCopyFiles(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	e.post("/sites", url.Values{"domain": {"shop.ro"}, "kind": {"php"}})
+	site := filepath.Join(e.root, "shop.ro")
+	read := func(p string) string {
+		b, _ := os.ReadFile(filepath.Join(site, p))
+		return string(b)
+	}
+	cp := func(to string, paths ...string) string {
+		t.Helper()
+		_, body := e.post("/sites/1/files/copy", url.Values{"dir": {"public_html"}, "to": {to}, "path": paths})
+		return body
+	}
+	const d = "public_html/shop.ro"
+	os.MkdirAll(filepath.Join(site, d, "app/public"), 0o755)
+	os.MkdirAll(filepath.Join(site, d, "app/storage"), 0o755)
+	os.MkdirAll(filepath.Join(site, d, "nou"), 0o755)
+	os.WriteFile(filepath.Join(site, d, "app/index.php"), []byte("i"), 0o600)
+	os.WriteFile(filepath.Join(site, d, "app/artisan"), []byte("a"), 0o755)
+	os.WriteFile(filepath.Join(site, d, "app/storage/x"), []byte("x"), 0o644)
+	os.Symlink(filepath.Join(site, d, "app/storage"), filepath.Join(site, d, "app/public/storage")) // as Laravel makes it
+	os.Symlink("../../index.html", filepath.Join(site, d, "app/public/out"))
+	e.post("/sites/1/files/save", url.Values{"path": {d + "/app/.env"}, "content": {"A=1"}})
+
+	// Refused, with nothing copied.
+	os.WriteFile(filepath.Join(site, d, "nou/index.php"), []byte("old"), 0o644)
+	for _, c := range []struct{ to, path, want string }{
+		{d + "/nou", d + "/app/index.php", "există deja: index.php"},
+		{d + "/app/public", d + "/app", "în el însuși"},
+		{"tmp", "public_html", "director principal"},
+		{"private_html/din_public", d + "/app/artisan", "nu se poate copia în"},
+		{"../..", d + "/app/artisan", "nu se poate copia în"},
+		{d + "/nope", d + "/app/artisan", "nu există"},
+		{d + "/app", d + "/app/.env", "fișier secret"},
+	} {
+		if body := cp(c.to, d+"/app/storage", c.path); !strings.Contains(body, c.want) {
+			t.Errorf("%s -> %s: no %q", c.path, c.to, c.want)
+		}
+	}
+	os.Remove(filepath.Join(site, d, "nou/index.php"))
+	if m, _ := filepath.Glob(filepath.Join(site, d, "nou/*")); m != nil || read(d+"/app/storage-copie/x") != "" {
+		t.Fatal("copied anyway", m)
+	}
+
+	// Into another public directory: the secret gets its own copy, still private.
+	cp(d+"/nou", d+"/app")
+	for p, want := range map[string]string{"index.php": "i", "artisan": "a", "storage/x": "x", "public/storage/x": "x", ".env": "A=1"} {
+		if got := read(d + "/nou/app/" + p); got != want {
+			t.Errorf("%s: %q", p, got)
+		}
+		if got := read(d + "/app/" + p); got != want {
+			t.Errorf("original %s: %q", p, got)
+		}
+	}
+	for p, want := range map[string]string{
+		"public/storage": "../storage", "public/out": "../../../index.html",
+		".env": "../../../../private_html/din_public/shop.ro/nou/app/.env",
+	} {
+		if got, _ := os.Readlink(filepath.Join(site, d, "nou/app", p)); got != want {
+			t.Errorf("link %s: %q", p, got)
+		}
+	}
+	if fi, _ := os.Stat(filepath.Join(site, d, "nou/app/artisan")); fi.Mode().Perm() != 0o775 {
+		t.Error(fi.Mode())
+	}
+	if list, _ := e.srv.Store.SiteSecrets(1); len(list) != 2 {
+		t.Fatalf("%+v", list)
+	}
+	os.WriteFile(filepath.Join(site, "private_html/din_public/shop.ro/nou/app/.env"), []byte("A=2"), 0o600)
+	if read(d+"/app/.env") != "A=1" {
+		t.Error("the copy's secret is the original's")
+	}
+
+	// Out of what is served: the file itself.
+	cp("private_html", d+"/app/.env")
+	if fi, err := os.Lstat(filepath.Join(site, "private_html/.env")); err != nil || !fi.Mode().IsRegular() || read("private_html/.env") != "A=1" {
+		t.Fatal(err)
+	}
+
+	// Next to the original, twice.
+	cp(d+"/app", d+"/app/index.php", d+"/app/storage")
+	cp(d+"/app", d+"/app/index.php")
+	if read(d+"/app/index-copie.php") != "i" || read(d+"/app/index-copie-2.php") != "i" || read(d+"/app/storage-copie/x") != "x" {
+		t.Error("no copy next to the original")
+	}
+	if m, _ := filepath.Glob(filepath.Join(site, "tmp/copiere-*")); m != nil {
+		t.Error(m)
+	}
+}
+
+func TestDeleteMany(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	e.post("/sites", url.Values{"domain": {"shop.ro"}, "kind": {"php"}})
+	site := filepath.Join(e.root, "shop.ro")
+	del := func(paths ...string) string {
+		t.Helper()
+		_, body := e.post("/sites/1/files/delete-many", url.Values{"dir": {"public_html/shop.ro"}, "path": paths})
+		return body
+	}
+	const d = "public_html/shop.ro"
+	there := func(p string) bool { _, err := os.Lstat(filepath.Join(site, p)); return err == nil }
+	os.MkdirAll(filepath.Join(site, d, "a/b"), 0o755)
+	os.WriteFile(filepath.Join(site, d, "a/b/x"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(site, d, "y"), []byte("y"), 0o644)
+	os.WriteFile(filepath.Join(site, d, "z"), []byte("z"), 0o644)
+	e.post("/sites/1/files/save", url.Values{"path": {d + "/a/.env"}, "content": {"A=1"}})
+	for p, want := range map[string]string{
+		"tmp": "director principal", "public_html": "director principal", d: "folderul unui domeniu",
+		"private_html/din_public": "fișierele secrete", d + "/nope": "nu am șters nimic", "../../etc/x": "nu am șters nimic",
+	} {
+		if body := del(d+"/a", d+"/y", p); !strings.Contains(body, want) {
+			t.Errorf("%s: no %q", p, want)
+		}
+	}
+	if !there(d+"/a/b/x") || !there(d+"/y") {
+		t.Fatal("deleted anyway")
+	}
+	if body := del(d+"/a", d+"/y"); !strings.Contains(body, "Șterse: 2; 1 fișier(e) secrete") {
+		t.Error("no message")
+	}
+	if there(d+"/a") || there(d+"/y") || !there(d+"/z") {
+		t.Error("wrong files deleted")
+	}
+	if m, _ := filepath.Glob(filepath.Join(site, "tmp/golire-*")); m != nil {
+		t.Error(m)
 	}
 }
