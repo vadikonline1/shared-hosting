@@ -118,6 +118,26 @@ secrets:
 	}
 }
 
+func TestOverrideCPU(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "compose.yaml"), []byte(`services:
+  a: {image: x, cpus: 1.5}
+  b: {image: x, deploy: {resources: {limits: {cpus: "0.5", memory: 64M}}}}
+  c: {image: x, deploy: {replicas: 1}}
+`), 0o644)
+	p, err := ParseCompose(d, "compose.yaml")
+	if err != nil || !p.LimitsCPU() {
+		t.Fatal(p, err)
+	}
+	if strings.Contains(string(p.Override("a", 1, 2)), "cpus") {
+		t.Fatal("dropped although the server can apply them")
+	}
+	p.NoCPULimit = true
+	if o := string(p.Override("a", 1, 2)); strings.Count(o, "cpus: !reset null") != 2 || strings.Count(o, "deploy:") != 1 {
+		t.Fatal(o)
+	}
+}
+
 // Programs in a container often do not run as root: they must read what was
 // copied from a folder that is closed to the server's other users.
 func TestOpenProject(t *testing.T) {

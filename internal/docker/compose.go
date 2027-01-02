@@ -177,6 +177,10 @@ type ComposeProject struct {
 	Services map[string]ComposeService `yaml:"services"`
 	Volumes  map[string]any            `yaml:"volumes"`
 	Networks map[string]any            `yaml:"networks"`
+
+	// NoCPULimit: the daemon can't limit the processor and would refuse
+	// containers that ask for it; Override drops these limits.
+	NoCPULimit bool `yaml:"-"`
 }
 
 type ComposeService struct {
@@ -192,6 +196,24 @@ type ComposeService struct {
 	CapAdd      []string  `yaml:"cap_add"`
 	Devices     []any     `yaml:"devices"`
 	Volumes     []any     `yaml:"volumes"`
+	CPUs        any       `yaml:"cpus"`
+	Deploy      any       `yaml:"deploy"`
+}
+
+// cpuLimits tells where a service limits its processor.
+func (s ComposeService) cpuLimits() (direct, deploy bool) {
+	_, deploy = asMap(asMap(asMap(s.Deploy)["resources"])["limits"])["cpus"]
+	return s.CPUs != nil, deploy
+}
+
+// LimitsCPU reports whether a service limits its processor.
+func (p *ComposeProject) LimitsCPU() bool {
+	for _, s := range p.Services {
+		if a, b := s.cpuLimits(); a || b {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseCompose reads a compose file and checks it is safe to run for a
@@ -325,6 +347,14 @@ func (p *ComposeProject) Override(web string, hostPort, port int) []byte {
 			b.WriteString("    ports: !reset []\n")
 		}
 		b.WriteString("    container_name: !reset null\n    restart: unless-stopped\n")
+		if direct, deploy := p.Services[n].cpuLimits(); p.NoCPULimit {
+			if direct {
+				b.WriteString("    cpus: !reset null\n")
+			}
+			if deploy {
+				b.WriteString("    deploy:\n      resources:\n        limits:\n          cpus: !reset null\n")
+			}
+		}
 	}
 	return b.Bytes()
 }

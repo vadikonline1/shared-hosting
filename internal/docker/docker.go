@@ -92,6 +92,17 @@ func (c *Client) Ping(ctx context.Context) error {
 	return nil
 }
 
+// CPULimits reports whether the daemon can limit the processor of a
+// container. A rootless one can only when systemd gives its user that part of
+// the cgroups; without it, it refuses a container that has such a limit.
+func (c *Client) CPULimits(ctx context.Context) (bool, error) {
+	var info struct{ CpuCfsPeriod, CpuCfsQuota bool }
+	if err := c.getJSON(ctx, "/info", &info); err != nil {
+		return false, err
+	}
+	return info.CpuCfsPeriod && info.CpuCfsQuota, nil
+}
+
 // Pull downloads image (name[:tag] or name@digest) and waits for the pull to finish.
 func (c *Client) Pull(ctx context.Context, image string) error {
 	name, tag := image, "latest"

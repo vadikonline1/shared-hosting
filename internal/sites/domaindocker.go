@@ -115,6 +115,7 @@ type DockerView struct {
 	Found, FoundDir string
 	Asked           bool
 	Services        []string
+	NoCPULimit      bool // the limits in the compose file are not applied here
 	State           docker.State
 	StateErr        string
 }
@@ -189,6 +190,7 @@ func (m *Manager) DockerViews(ctx context.Context, site *store.Site, state bool)
 						v.Services = append(v.Services, n)
 					}
 					slices.Sort(v.Services)
+					v.NoCPULimit = state && v.Mode != ModeWebsite && m.noCPULimit(ctx, p)
 				}
 			}
 		}
@@ -911,6 +913,7 @@ func (m *Manager) prepareCompose(ctx context.Context, x *dockerDomain, d *store.
 		return nil, nil, fmt.Errorf("nu știu pe ce port ascultă serviciul %s: adaugă ports/expose în compose sau completează portul", web)
 	}
 	project := dockerKey(x.site, d.HostID)
+	p.NoCPULimit = m.noCPULimit(ctx, p)
 	over := append(p.Override(web, d.HostPort, port), p.OwnNames(project)...)
 	if err := os.WriteFile(m.overrideFile(x, d), over, 0o600); err != nil {
 		return nil, nil, err
@@ -1031,6 +1034,16 @@ func (m *Manager) prepareImage(ctx context.Context, x *dockerDomain, d *store.Do
 		}
 		return m.Apps.Start(ctx, name)
 	}, dirs, nil
+}
+
+// noCPULimit reports whether a project asks for processor limits that the
+// Docker of this server can't apply.
+func (m *Manager) noCPULimit(ctx context.Context, p *docker.ComposeProject) bool {
+	if !p.LimitsCPU() {
+		return false
+	}
+	ok, err := m.Apps.CPULimits(ctx)
+	return err == nil && !ok
 }
 
 // grantBinds lets the containers use what they mount from the project. A

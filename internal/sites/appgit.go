@@ -66,6 +66,7 @@ func (m *Manager) composeUp(ctx context.Context, site *store.Site, file string) 
 	if port == 0 {
 		return fmt.Errorf("nu știu pe ce port ascultă serviciul %s: adaugă ports/expose în compose sau completează portul", web)
 	}
+	p.NoCPULimit = m.noCPULimit(ctx, p)
 	if err := os.WriteFile(filepath.Join(m.GitWork, site.Slug+".override.yml"), p.Override(web, site.HostPort, port), 0o600); err != nil {
 		return err
 	}
