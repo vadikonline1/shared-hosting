@@ -340,8 +340,7 @@
       $("[data-undo]", form).addEventListener("click", () => { store(null); location.reload(); });
       mode.addEventListener("change", () => { show(); if (mode.value === "release" && form.elements.url.value) find.click(); });
       show();
-      find.addEventListener("click", async () => {
-        if (!form.elements.url.reportValidity()) return;
+      const search = async (choose) => {
         find.disabled = true;
         say.textContent = "Se caută…";
         try {
@@ -354,11 +353,20 @@
           if (was && !list.some((v) => v.name === was)) all.push(new Option(was, was));
           pick.replaceChildren(pick.options[0], ...all);
           pick.value = was;
-          if (!was && list.length === 1) pick.value = list[0].name;
+          if (choose && !was && list.length === 1) pick.value = list[0].name;
           mark();
-          say.textContent = "Găsite: " + list.map((v) => v.name).join(", ") + (list.length === 1 && !was ? ". Am ales-o; salvează." : ". Alege una și salvează.");
+          say.textContent = "Găsite: " + list.map((v) => v.name).join(", ") + (choose && list.length === 1 && !was ? ". Am ales-o; salvează." : ". Alege una și salvează.");
         } catch { say.textContent = "Lista nu a putut fi citită. Încearcă din nou."; } finally { find.disabled = false; }
-      });
+      };
+      find.addEventListener("click", () => { if (form.elements.url.reportValidity()) search(true); });
+      // A release saved without an archive: show what there is to choose, once
+      // the form is on the screen.
+      if (mode.value === "release" && !pick.value && form.elements.url.value) {
+        const seen = new IntersectionObserver((es) => {
+          if (es.some((e) => e.isIntersecting)) { seen.disconnect(); search(false); }
+        });
+        seen.observe(find);
+      }
     });
 
     // Copy buttons: <button data-copy="text"><span>label</span></button>.

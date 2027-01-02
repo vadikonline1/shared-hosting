@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"html/template"
-	"io/fs"
 	"log"
 	"net/http"
 	"sync"
@@ -46,12 +45,8 @@ func (p *SetupPage) Handler() (http.Handler, error) {
 		return nil, err
 	}
 	p.tpl = t
-	static, err := fs.Sub(staticFS, "static")
-	if err != nil {
-		return nil, err
-	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	mux.Handle("GET /static/", serveStatic())
 	mux.HandleFunc("GET /{$}", p.show)
 	mux.HandleFunc("POST /cod", p.enterCode)
 	mux.HandleFunc("POST /{$}", p.submit)
