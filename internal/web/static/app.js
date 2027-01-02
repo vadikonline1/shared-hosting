@@ -345,7 +345,8 @@
     // Submitting a form disables its buttons, so a slow action (SSL,
     // deploy, backup) is not sent twice.
     document.addEventListener("submit", (e) => {
-      if (e.defaultPrevented) return;
+      // With the answer in another tab, this page stays as it is.
+      if (e.defaultPrevented || e.target.target === "_blank") return;
       const btn = e.submitter;
       if (btn && btn.tagName === "BUTTON") {
         setTimeout(() => { btn.disabled = true; btn.classList.add("busy"); }, 0);

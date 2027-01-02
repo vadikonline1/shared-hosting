@@ -92,6 +92,8 @@ type Manager struct {
 	// Compose runs docker compose for Docker sites built from Git.
 	Compose *docker.Compose
 
+	webmail webmailLogins // mailboxes opened from the panel
+
 	// Services starts the system services that apps and mail need, and
 	// stops them when unused; nil without systemd.
 	Services *services.Controller

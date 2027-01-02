@@ -40,7 +40,7 @@ usermod -aG "$(id -gn "$EXIM_USER")" "$PANEL_USER"
 VMAIL_UID="$(id -u vmail)"
 
 install -d -o "$PANEL_USER" -g hpmail -m 2750 "$MAIL_DIR" "$MAIL_DIR/dkim" "$MAIL_DIR/tls"
-for f in domains mailboxes aliases dkim_domains passwd outsites sendonly copies_cc copies_bcc tls_names; do
+for f in domains mailboxes aliases dkim_domains passwd outsites sendonly copies_cc copies_bcc tls_names webmail; do
   [[ -f "$MAIL_DIR/$f" ]] || install -o "$PANEL_USER" -g hpmail -m 0640 /dev/null "$MAIL_DIR/$f"
 done
 if [[ ! -f "$MAIL_DIR/tls/cert.pem" ]]; then

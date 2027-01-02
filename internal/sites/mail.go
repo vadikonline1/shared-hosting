@@ -63,7 +63,10 @@ func (m *Manager) writeMail() error {
 			al = append(al, mail.Alias{Address: a.Local + "@" + d, Dest: strings.Split(a.Dest, ",")})
 		}
 	}
-	return m.Mail.Write(list, mb, al)
+	if err := m.Mail.Write(list, mb, al); err != nil {
+		return err
+	}
+	return m.pruneWebmail(mb)
 }
 
 // WriteMail is called at startup so the files always match the store.

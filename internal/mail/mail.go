@@ -16,6 +16,8 @@
 //	dkim_domains   "domain: domain" for domains with a key    (Exim)
 //	dkim/<d>.key   DKIM private key                           (Exim)
 //	passwd         Dovecot passwd-file with $6$ hashes        (Dovecot)
+//	webmail        temporary passwords, mailboxes opened from  (Dovecot)
+//	               the panel (webmail.go)
 //	tls/           certificate and key for IMAP/SMTP          (both)
 //	tls_names      "mail.domain: domain" when tls/<domain>.pem (both)
 //	               and .key are for clients asking for that name

@@ -1108,8 +1108,9 @@ rewrite {
   enable                  1
   rules                   <<<END_rules
 ` + toHTTPS + `
-# Only the entry page and the static files: the rest is its code.
-RewriteCond %{REQUEST_URI} !^/(index\.php)?$
+# Only the entry page, the panel's "Deschide" and the static files: the rest
+# is its code.
+RewriteCond %{REQUEST_URI} !^/(index\.php|hpanel-open\.php)?$
 RewriteCond %{REQUEST_URI} !^/snappymail/v/[0-9.]+/(static|themes)/[^.%][^%]*$
 RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
 RewriteRule ^ - [R=404,L]
