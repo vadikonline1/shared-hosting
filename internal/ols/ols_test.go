@@ -418,3 +418,21 @@ func TestPHPIniDir(t *testing.T) {
 		t.Error("same webmail socket after a change")
 	}
 }
+
+func TestNotFoundPage(t *testing.T) {
+	r := newRenderer(t)
+	r.SuspendedDir = filepath.Join(t.TempDir(), "suspended")
+	if err := r.RenderAll([]Site{{Domain: "a.ro", Slug: "a_ro", Kind: "static"}}); err != nil {
+		t.Fatal(err)
+	}
+	vh := read(t, filepath.Join(r.ConfDir, "vhosts", "site_a_ro.conf"))
+	for _, want := range []string{"errorpage 404 {\n  url                     /_hpanel-404.html", "location                " + r.SuspendedDir + "/404.html"} {
+		if !strings.Contains(vh, want) {
+			t.Errorf("vhost lacks %q", want)
+		}
+	}
+	page := read(t, filepath.Join(r.SuspendedDir, "404.html"))
+	if !strings.Contains(page, "Pagina nu a fost găsită") || strings.Contains(page, "<script") || strings.Contains(page, "://") {
+		t.Error("the page is not the one meant for visitors")
+	}
+}

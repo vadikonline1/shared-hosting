@@ -241,6 +241,37 @@ func TestWordPressOps(t *testing.T) {
 	}
 }
 
+func TestWordPressMaintenance(t *testing.T) {
+	l := newWPEnv(t)
+	l.page("")
+	const pub, page = "wp.ro/public_html/wp.ro/", "wp.ro/public_html/wp.ro/wp-content/maintenance.php"
+	l.put(pub+"wp-content/index.php", "<?php")
+	l.op("maintenance", url.Values{"on": {"1"}})
+	p := l.read(page)
+	for _, want := range []string{"http_response_code(503)", "Revenim imediat", ">wp.ro<"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("lacks %q", want)
+		}
+	}
+	if strings.Contains(p, "<script") || strings.Contains(p, "{{") || strings.Contains(p, "public_html") {
+		t.Error(p)
+	}
+	l.op("maintenance", url.Values{"on": {"0"}})
+	for _, f := range []string{page, pub + ".maintenance"} {
+		if _, err := os.Stat(filepath.Join(l.root, f)); err == nil {
+			t.Error("stays:", f)
+		}
+	}
+
+	// The site's own page is neither replaced nor deleted.
+	l.put(page, "<?php echo 'a mea';")
+	l.op("maintenance", url.Values{"on": {"1"}})
+	l.op("maintenance", url.Values{"on": {"0"}})
+	if p := l.read(page); p != "<?php echo 'a mea';" {
+		t.Error(p)
+	}
+}
+
 // A plugin that breaks the site is turned off again.
 func TestWordPressUndo(t *testing.T) {
 	l := newWPEnv(t)

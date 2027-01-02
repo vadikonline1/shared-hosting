@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>404: pagina nu a fost găsită</title>
+<style>
+:root{--blue:#2039c9;--ribbon:#ffc933;--fold:#e9a900;--ink:#14205e;--coral:#ff6b5e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--blue) radial-gradient(circle at 50% 42%,#3f5cf0,var(--blue) 45%,#101c74) fixed;color:#fff;text-align:center;
+  font:400 1.125rem/1.6 "Avenir Next","Segoe UI Variable Text","Segoe UI",Roboto,system-ui,sans-serif}
+main{position:relative;display:grid;grid-template-columns:100%;align-content:center;min-height:100vh;min-height:100svh;overflow:hidden;padding:3rem 1.25rem 5rem}
+.num{display:flex;justify-content:center;align-items:center;gap:.04em;font-size:clamp(7rem,30vw,17rem);font-weight:800;line-height:1;letter-spacing:-.04em}
+.num b{animation:pop .7s cubic-bezier(.3,1.7,.5,1) both}
+.num b:last-child{animation-delay:.12s}
+.glass{position:relative;z-index:1;width:.86em;height:.86em;overflow:visible;animation:seek 3.4s .3s ease-in-out both,look 7s 4.2s ease-in-out infinite}
+h1{margin:1.6rem 0 0;font-size:clamp(1.5rem,5vw,2.4rem);font-weight:700;line-height:1.2}
+p{max-width:34rem;margin:.6rem auto 0}
+a{justify-self:center;margin-top:2rem;padding:.7rem 1.4rem;border-radius:.4rem;background:var(--ribbon);color:var(--ink);font-weight:600;text-decoration:none}
+a:hover{background:#ffd866}
+a:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@keyframes pop{from{opacity:0;transform:scale(.6)}}
+/* The glass searches the page, then takes the place of the zero. */
+@keyframes seek{0%{transform:translate(-60vw,-20vh) rotate(-30deg)}25%{transform:translate(-28vw,24vh) rotate(8deg)}50%{transform:translate(26vw,-12vh) rotate(-18deg)}
+  72%{transform:translate(20vw,30vh) rotate(14deg)}100%{transform:none}}
+@keyframes look{0%,100%{transform:none}30%{transform:rotate(-9deg)}60%{transform:translate(.03em,-.03em) rotate(7deg)}}
+@media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div class="num" aria-hidden="true"><b>4</b>
+    <svg class="glass" viewBox="0 0 100 100"><path d="M74 76 97 103" stroke="#ff6b5e" stroke-width="15" stroke-linecap="round"/><path d="M70 71 78 80" stroke="#c9352b" stroke-width="9"/>
+      <circle cx="46" cy="44" r="35" fill="#fff" fill-opacity=".14" stroke="#ffc933" stroke-width="13"/><circle cx="46" cy="44" r="28" fill="none" stroke="#e9a900" stroke-width="2"/>
+      <path d="M27 40a20 20 0 0 1 14-15" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg><b>4</b></div>
+  <h1>Pagina nu a fost găsită</h1>
+  <p>Adresa nu există sau pagina a fost mutată.</p>
+  <a href="/">Mergi la prima pagină</a>
+</main>
+</body>
+</html>
