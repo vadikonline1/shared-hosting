@@ -39,13 +39,18 @@ case 'info':
 	}
 
 	$up = get_site_transient('update_plugins');
+	// WPBakery announces versions that it gives only with a licence.
+	$vc = false;
+	try {
+		$vc = function_exists('vc_license') && is_callable([vc_license(), 'getLicenseKey']) && !vc_license()->getLicenseKey();
+	} catch (Throwable $e) {}
 	$auto = (array) get_site_option('auto_update_plugins', []);
 	foreach (get_plugins() as $f => $p) {
 		$n = $up->response[$f] ?? null;
 		$out['plugins'][] = [
 			'slug' => $slug($f), 'name' => $text($p['Name']), 'version' => $text($p['Version'], 40), 'author' => $text($p['Author'], 80),
 			'about' => $text($p['Description']), 'active' => is_plugin_active($f), 'auto' => in_array($f, $auto, true),
-			'new' => $n ? $text($n->new_version ?? '', 40) : '', 'locked' => $n && empty($n->package),
+			'new' => $n ? $text($n->new_version ?? '', 40) : '', 'locked' => $n && (empty($n->package) || ($vc && $f === 'js_composer/js_composer.php')),
 			'known' => $n || isset($up->no_update[$f]),
 		];
 	}

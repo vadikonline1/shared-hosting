@@ -1,6 +1,7 @@
 package sites
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -564,8 +565,6 @@ func (j *wpJob) try(ctx context.Context, change, undo func() error) error {
 // wpSettle is shorter in tests.
 var wpSettle = 2500 * time.Millisecond
 
-var wpNames = map[string]string{"plugin": "plugin", "theme": "temă"}
-
 // wpOp is an operation on a WordPress that exists.
 type wpOp struct {
 	title string
@@ -892,8 +891,18 @@ func (j *wpJob) each(ctx context.Context, doing string, items []string, f func(s
 }
 
 func (j *wpJob) install(ctx context.Context, k string, o WPOpts) error {
-	what, old := "", ""
+	what, old, kept := "", "", ""
+	act := " --activate"
 	if o.Zip != "" {
+		f, err := j.fm.Open(o.Zip)
+		if err != nil {
+			return err
+		}
+		slug, err := zipSlug(f)
+		f.Close()
+		if err != nil {
+			return err
+		}
 		if err := j.prepare(ctx); err != nil {
 			return err
 		}
@@ -904,6 +913,26 @@ func (j *wpJob) install(ctx context.Context, k string, o WPOpts) error {
 			return err
 		}
 		what = `"$HOME/` + j.tmp + `/pachet.zip" --force`
+		// Without the other plugins: a paid one may answer every download,
+		// also this one, with its demand for a licence.
+		what += safeMode
+		if act = ""; wpOnDisk.MatchString(slug) {
+			act = "\nwp " + k + " activate '" + slug + "'"
+		} else if o.Activate {
+			return errors.New("arhiva trebuie să aibă pluginul sau tema într-un director, ca arhivele de pe wordpress.org")
+		}
+		if j.info != nil && wpOnDisk.MatchString(slug) {
+			have := j.info.Plugins
+			if k == "theme" {
+				have = j.info.Themes
+			}
+			if slices.ContainsFunc(have, func(p WPPlugin) bool { return p.Slug == slug }) {
+				if err := j.keep(ctx, k, slug); err != nil {
+					return err
+				}
+				kept = slug
+			}
+		}
 		j.step("Instalez arhiva")
 	} else {
 		what = o.Items[0]
@@ -918,10 +947,19 @@ func (j *wpJob) install(ctx context.Context, k string, o WPOpts) error {
 			}
 		}
 	}
-	if !o.Activate {
-		return j.try(ctx, func() error { return j.wp(ctx, "wp "+k+" install "+what) }, nil)
+	back := func() error { return j.putBack(ctx, k, kept) }
+	if !o.Activate || k == "plugin" && strings.Contains(before, "|"+kept+"|") {
+		if kept == "" {
+			back = nil
+		}
+		return j.try(ctx, func() error { return j.wp(ctx, "wp "+k+" install "+what) }, back)
 	}
 	undo := func() error { // what was not active before
+		if kept != "" {
+			if err := back(); err != nil {
+				return err
+			}
+		}
 		if k == "theme" {
 			if !wpOnDisk.MatchString(old) {
 				return errors.New("tema de dinainte nu e cunoscută")
@@ -945,7 +983,7 @@ func (j *wpJob) install(ctx context.Context, k string, o WPOpts) error {
 		}
 		return nil
 	}
-	return j.try(ctx, func() error { return j.wp(ctx, "wp "+k+" install "+what+" --activate") }, undo)
+	return j.try(ctx, func() error { return j.wp(ctx, strings.Split("wp "+k+" install "+what+act, "\n")...) }, undo)
 }
 
 func (j *wpJob) activate(ctx context.Context, k string, o WPOpts) error {
@@ -983,14 +1021,86 @@ func (j *wpJob) update(ctx context.Context, k string, o WPOpts) error {
 		return err
 	}
 	return j.each(ctx, "Actualizez", o.Items, func(s string) error {
-		at, copied := "wp-content/"+k+"s/"+s, `"$HOME/`+j.tmp+`/vechi/`+s+`"`
-		if err := j.wp(ctx, "mkdir -p \"$HOME/"+j.tmp+"/vechi\"", "if [ -d '"+at+"' ] && [ ! -L '"+at+"' ]; then cp -a '"+at+"' "+copied+"; fi"); err != nil {
-			return fmt.Errorf("copia versiunii de acum: %w", err)
+		if j.locked(k, s) {
+			return errors.New(wpNoLicence)
 		}
-		return j.try(ctx, func() error { return j.wp(ctx, "wp "+k+" update '"+s+"'") }, func() error {
-			return j.wp(ctx, "[ -d "+copied+" ]", "rm -rf '"+at+"'", "mv "+copied+" '"+at+"'")
-		})
+		if err := j.keep(ctx, k, s); err != nil {
+			return err
+		}
+		err := j.try(ctx, func() error { return j.wp(ctx, "wp "+k+" update '"+s+"'") }, func() error { return j.putBack(ctx, k, s) })
+		if err != nil && wpLicenceRe.MatchString(err.Error()) {
+			return fmt.Errorf("%s (răspunsul primit: %w)", wpNoLicence, err)
+		}
+		return err
 	})
+}
+
+// wpLicenceRe is how the sellers of paid plugins refuse a download. WPBakery
+// answers: Malformed URL: "key"" is required.
+var wpLicenceRe = regexp.MustCompile(`(?i)licen[cs]e|purchase code|"key"+ is required|valid URL was not provided`)
+
+const wpNoLicence = "e plătit și nu are o licență activă pe acest site, așa că vânzătorul nu dă versiunea nouă. Activează licența în wp-admin sau urcă arhiva .zip cu versiunea nouă la „Adaugă”: înlocuiește versiunea veche și setările rămân"
+
+// locked reports whether WordPress said that the new version needs a licence.
+func (j *wpJob) locked(k, slug string) bool {
+	if j.info == nil {
+		return false
+	}
+	l := j.info.Plugins
+	if k == "theme" {
+		l = j.info.Themes
+	}
+	return slices.ContainsFunc(l, func(p WPPlugin) bool { return p.Slug == slug && p.Locked })
+}
+
+// wpKept is where a plugin or a theme is, and its copy.
+func (j *wpJob) wpKept(k, s string) (at, copied string) {
+	return "wp-content/" + k + "s/" + s, `"$HOME/` + j.tmp + `/vechi/` + s + `"`
+}
+
+func (j *wpJob) keep(ctx context.Context, k, s string) error {
+	at, copied := j.wpKept(k, s)
+	if err := j.wp(ctx, "mkdir -p \"$HOME/"+j.tmp+"/vechi\"", "if [ -d '"+at+"' ] && [ ! -L '"+at+"' ]; then cp -a '"+at+"' "+copied+"; fi"); err != nil {
+		return fmt.Errorf("copia versiunii de acum: %w", err)
+	}
+	return nil
+}
+
+func (j *wpJob) putBack(ctx context.Context, k, s string) error {
+	at, copied := j.wpKept(k, s)
+	return j.wp(ctx, "[ -d "+copied+" ]", "rm -rf '"+at+"'", "mv "+copied+" '"+at+"'")
+}
+
+// zipSlug is the directory in a plugin's or theme's archive. Sellers also
+// give archives that hold the plugin's own archive next to its manual.
+func zipSlug(f *os.File) (string, error) {
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	z, err := zip.NewReader(f, fi.Size())
+	if err != nil {
+		return "", errors.New("fișierul nu e o arhivă .zip întreagă")
+	}
+	slug, inner, php := "", "", false
+	for _, e := range z.File {
+		top, rest, _ := strings.Cut(e.Name, "/")
+		if top == "__MACOSX" || top == "" {
+			continue
+		}
+		if strings.HasSuffix(strings.ToLower(e.Name), ".zip") && strings.Count(rest, "/") == 0 {
+			inner = path.Base(e.Name)
+		}
+		if name := strings.ToLower(rest); !strings.Contains(name, "/") && (strings.HasSuffix(name, ".php") || name == "style.css") {
+			slug, php = top, true
+		} else if rest == "" && strings.HasSuffix(strings.ToLower(top), ".php") {
+			php = true
+		}
+	}
+	if !php && inner != "" {
+		return "", fmt.Errorf("arhiva e pachetul întreg de la vânzător: despacheteaz-o pe calculator și urcă arhiva dinăuntru, %s", inner)
+	}
+	return slug, nil
 }
 
 func (j *wpJob) remove(ctx context.Context, k string, o WPOpts) error {
